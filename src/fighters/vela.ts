@@ -107,7 +107,7 @@ const moves: MoveDef[] = [
     id: 'hook_high_l', name: 'Turning Hook', kind: 'hook', weight: 'light', level: LV.HIGH,
     startup: 15, active: 4, recovery: 16, damage: 85, chip: 3, guardDmg: 10,
     hitstun: 21, blockstun: 12, pushHit: 0.2, pushBlock: 0.2, hitstop: 8,
-    limb: 'handR', windup: [-0.15, 1.45], from: [0.3, 1.48], to: [0.85, 1.46], r: 0.13, advance: 0.14,
+    limb: 'handR', windup: [0.02, 1.42], from: [0.3, 1.48], to: [0.85, 1.46], r: 0.13, advance: 0.14,
     tracking: true, heavy: 'hook_high_h', note: 'Curved upper swipe. Wide hook that catches slips.',
   }),
   m({

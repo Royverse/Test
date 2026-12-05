@@ -34,3 +34,11 @@
 - **Harness.** The preview server starts vite directly in its own process group, so every gate shuts it down cleanly.
 - **Phone link.** The build is published as a private claude.ai page (D18). In the viewer, WebAssembly, blob workers and the page's own files all work. Without WebGL the game now explains itself (D19).
 
+
+**Third pass: natural kicks.**
+- **The complaint.** Roy said the kick's leg moved unnaturally.
+- **A pose lab.** Debug hooks let a browser script queue player 1's inputs, draw frames one at a time and pin the camera, so any move can be shot frame by frame from the side, the front and above.
+- **What it showed.** The kicking foot slid along straight lines, and the knee pointed forward whatever the kick. The leg stretched 12% to reach. The body barely turned, and the foot dragged back along the floor.
+- **The fix.** Kicks are rebuilt in `src/render/kick.ts` (D20): chamber, snap, re-chamber and set down, with hip turnover, a pivoting standing foot, a lean away from the leg and counterbalancing arms.
+- **Hooks.** The hook now cocks with the elbow up and swings level from the hips, instead of winding the fist out wide behind her.
+- **Deploy.** Live at https://roymootsana.art/strikelight/ through the portfolio (D21).

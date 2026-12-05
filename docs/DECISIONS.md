@@ -54,7 +54,35 @@ Web Audio: hits are a falling sine thump, a noise crack and inharmonic "glass" p
 three r187's KTX2Loader imports its Basis transcoder, so Vite hashes it into `/bundle` (cached forever). The earlier copy in `public/basis` was dropped.
 
 ### D18. The claude.ai link hosts the models as assets
-The claude.ai viewer won't serve `.glb` or `.hdr` among a page's files. For that link only, the two GLBs are uploaded to the artifact's asset store and the HDR goes up base64-encoded as `assets/env.hdr.b64.txt`. A small `assets/hosted.json` tells the loader where each file lives. Netlify and local builds have no `hosted.json` and load `assets/` as usual. Cost: publishing to claude.ai is a manual three-step job (page, assets, map) until Netlify is linked.
+The claude.ai viewer won't serve `.glb` or `.hdr` among a page's files. For that link only, the two GLBs are uploaded to the artifact's asset store and the HDR goes up base64-encoded as `assets/env.hdr.b64.txt`. A small `assets/hosted.json` tells the loader where each file lives. Netlify and local builds ship an empty `hosted.json` (`{}`) and load `assets/` as usual. Cost: publishing to claude.ai is a manual three-step job (page, assets, map) until Netlify is linked.
 
 ### D19. No WebGL 2, no black screen
 If the browser can't create a WebGL 2 context (switched off, blocklisted, or too old), the game says so and suggests a fix instead of failing silently.
+
+### D20. Kicks are posed in angles, from the hip
+Feedback: the kick's leg motion looked unnatural. The foot was dragged along straight lines between data points, and the IK knee always pointed forward. Every kick now comes from `src/render/kick.ts`. It poses the leg as a thigh frame (direction and kneecap), a knee flex and a foot point, and blends between those, so the foot travels the arcs a real hip and knee make. The beats are:
+1. weight onto the standing leg;
+2. chamber;
+3. snap from the knee;
+4. hold;
+5. re-chamber;
+6. set down.
+
+Each style has its own shape:
+- **Front snap kicks** (Ankle Flick, Shin Flick) and the **push kick** (Spine Kick) chamber in front.
+- **Round kicks** (both Crescents) turn the hips over and whip the shin across.
+- The **axe kick** raises a straight leg and drops the heel.
+- **Sweeps** and the **spinning heel** carry the leg round with the turn.
+
+Around the leg:
+- The standing foot pivots on its ball, lifts its heel and slides with the hips instead of stepping.
+- The torso leans away from the leg.
+- One arm guards the chin while the kicking side's arm swings to counter the leg.
+- The hips travel forward just far enough for the ball of the foot to reach the hitbox. The leg barely stretches, where it used to stretch by 12%.
+
+The ankle is measured from the posed hip joint, so the knee's shape survives the torso's springs. The sim and its frame data are unchanged; `tests/kick.test.ts` checks that the leg keeps its length, starts and ends on its own spot, and lands on the hitbox.
+
+### D21. The portfolio is the phone link
+STRIKELIGHT is served at https://roymootsana.art/strikelight/ by Roy's portfolio (`Royverse/portfolio-v1`), the way his other apps are: the build is committed under `src/strikelight` and `scripts/copy-static.js` copies it into the site. Two changes make it safe there:
+- The portfolio caches every `.webp` for a year, so each asset URL carries a hash of its file (`?v=`, computed in `vite.config.ts`).
+- The build ships an empty `hosted.json`, so the console stays clean.

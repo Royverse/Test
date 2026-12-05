@@ -12,6 +12,7 @@ import { ST, LV, PH, type Fighter, type Match } from '../sim/types';
 import { moveOf } from '../fighters';
 import type { MoveDef } from '../fighters/types';
 import { newPose, type Pose, type Euler3 } from './rig';
+import { kick, newKickOut, type KickOut } from './kick';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -42,6 +43,7 @@ class Sp3 {
     return out.set(this.x.to(t.x, dt, time), this.y.to(t.y, dt, time), this.z.to(t.z, dt, time));
   }
   set(v: THREE.Vector3): void { this.x.x = v.x; this.y.x = v.y; this.z.x = v.z; this.x.v = this.y.v = this.z.v = 0; }
+  get value(): THREE.Vector3 { return new THREE.Vector3(this.x.x, this.y.x, this.z.x); }
   kick(v: THREE.Vector3): void { this.x.v += v.x; this.y.v += v.y; this.z.v += v.z; }
 }
 
@@ -60,6 +62,9 @@ interface Strike {
   phase: 'startup' | 'active' | 'recovery' | null;
   level: number;
   smear: number; // 0..1 during the fast part: trails and stretch
+  heavy: boolean;
+  hook: boolean; // a hook swings with the elbow up
+  kick: KickOut | null; // a kick drives the whole body (kick.ts)
 }
 
 export interface AnimOut {
@@ -99,6 +104,11 @@ export class Animator {
   private shakeT = 0;
   private walkPhase = 0;
   private koFade = 0;
+  private kickOut = newKickOut();
+  private kickMove = -1; // the kick in progress (its move), and where its feet were when it began (model space)
+  private kickLastF = 0;
+  private kickRest = new THREE.Vector3();
+  private kickSupport = new THREE.Vector3();
   constructor() {
     const mk = (u: number, w: number, yaw: number): Foot => {
       const p = lv(u, ANKLE_Y, w);
@@ -109,7 +119,7 @@ export class Animator {
   }
 
   private blankStrike(): Strike {
-    return { tip: null, limb: null, yaw: 0, lean: 0, roll: 0, shift: new THREE.Vector3(), spin: 0, other: null, stretch: 1, glow: 0, phase: null, level: 0, smear: 0 };
+    return { tip: null, limb: null, yaw: 0, lean: 0, roll: 0, shift: new THREE.Vector3(), spin: 0, other: null, stretch: 1, glow: 0, phase: null, level: 0, smear: 0, heavy: false, hook: false, kick: null };
   }
 
   /** a hit landed on this fighter: kick the springs (power 0..1, level 0..4) */
@@ -276,8 +286,25 @@ export class Animator {
     else this.koFade = Math.max(0, this.koFade - dt * 2);
 
     // ---------------------------------------------------------------- the strike
-    if (st === ST.ATTACK && f.move >= 0) this.strike(moveOf(f.char, f.move), f, a, sk);
-    if (sk.tip) {
+    if (st === ST.ATTACK && f.move >= 0) {
+      const mv = moveOf(f.char, f.move);
+      if (mv.limb === 'footL' || mv.limb === 'footR') this.kickStrike(mv, f, a, sk, crouch, stanceScale, gL, gR, toModel);
+      else this.strike(mv, f, a, sk);
+    }
+    if (!sk.kick) this.kickMove = -1;
+    if (sk.kick) {
+      const k = sk.kick;
+      // the hips turn over under the shoulders; the lean is wanted in model space, so it goes through the hips' turn
+      H[1] += k.hipYaw + k.spin; S[1] += k.twist * 0.45; C[1] += k.twist * 0.55;
+      const yaw = STANCE.hips[1] + k.hipYaw + k.spin;
+      const pitch = k.leanF * Math.cos(yaw) + k.leanS * Math.sin(yaw);
+      const roll = -(k.leanS * Math.cos(yaw) - k.leanF * Math.sin(yaw));
+      H[0] += pitch * 0.45; S[0] += pitch * 0.25; C[0] += pitch * 0.3;
+      H[2] += roll * 0.45; S[2] += roll * 0.25; C[2] += roll * 0.3;
+      shift.x += k.shift.x; shift.z += k.shift.z; rootY += k.shift.y;
+      gL.copy(k.handL); gR.copy(k.handR);
+      if (k.elbowSame) (sk.limb === 'footL' ? eL : eR).copy(k.elbowSame);
+    } else if (sk.tip) {
       H[1] += sk.yaw * 0.55 + sk.spin; S[1] += sk.yaw * 0.2; C[1] += sk.yaw * 0.25;
       H[0] += sk.lean * 0.5; S[0] += sk.lean * 0.25; C[0] += sk.lean * 0.25;
       H[2] += sk.roll; shift.add(sk.shift);
@@ -291,11 +318,11 @@ export class Animator {
     this.root.to(rT, dt, sk.tip ? 0.05 : 0.07, p.root);
     p.hips[0] = this.hips[0].to(H[0], dt, sk.tip ? 0.05 : ts);
     p.hips[1] = this.hips[1].to(H[1], dt, sk.tip ? 0.04 : ts);
-    p.hips[2] = this.hips[2].to(H[2], dt, ts);
+    p.hips[2] = this.hips[2].to(H[2], dt, sk.kick ? 0.05 : ts);
     p.spine[0] = S[0]; p.spine[1] = S[1]; p.spine[2] = S[2];
     p.chest[0] = this.chest[0].to(C[0], dt, sk.tip ? 0.05 : ts);
     p.chest[1] = this.chest[1].to(C[1], dt, sk.tip ? 0.04 : ts);
-    p.chest[2] = this.chest[2].to(C[2], dt, ts);
+    p.chest[2] = this.chest[2].to(C[2], dt, sk.kick ? 0.05 : ts);
     // head: look at the opponent whatever the torso does
     const torsoYaw = p.hips[1] + p.spine[1] + p.chest[1];
     const torsoPitch = p.hips[0] + p.spine[0] + p.chest[0];
@@ -309,7 +336,9 @@ export class Animator {
       const wristT = sk.tip.clone();
       if (sk.limb === 'handL') { p.wristL.copy(wristT); this.handL.set(wristT); this.handR.to(gR, dt, ht, p.wristR); }
       else { p.wristR.copy(wristT); this.handR.set(wristT); this.handL.to(gL, dt, ht, p.wristL); }
-      if (sk.limb === 'handL') eL.set(0.35, -1, -0.15).normalize(); else eR.set(-0.35, -1, -0.15).normalize();
+      // a straight drives the elbow down behind the fist; a hook lifts it level with the fist and swings from the hips
+      if (sk.hook) { if (sk.limb === 'handL') eL.set(1, 0.3, -0.35).normalize(); else eR.set(-1, 0.3, -0.35).normalize(); }
+      else if (sk.limb === 'handL') eL.set(0.35, -1, -0.15).normalize(); else eR.set(-0.35, -1, -0.15).normalize();
     } else {
       this.handL.to(gL, dt, ht, p.wristL);
       this.handR.to(gR, dt, ht, p.wristR);
@@ -326,6 +355,9 @@ export class Animator {
     this.feetStep(dt, f, stanceScale, stepSpeed, footLift, lie, sk, p, toModel, toWorld, wv, crouch);
     p.kneeL.copy(kL); p.kneeR.copy(kR);
     if (crouch) { p.kneeL.set(0.6, 0, 1).normalize(); p.kneeR.set(-0.5, 0, 1).normalize(); }
+    p.ankleHipL = sk.kick !== null && sk.limb === 'footL';
+    p.ankleHipR = sk.kick !== null && sk.limb === 'footR';
+    if (sk.kick) (sk.limb === 'footL' ? p.kneeL : p.kneeR).copy(sk.kick.pole);
 
     // ---------------------------------------------------------------- lying down (knockdown, KO), blended
     const lb = this.lieBlend.to(lie, dt, lie > this.lieBlend.x ? 0.09 : 0.12);
@@ -369,11 +401,11 @@ export class Animator {
       const s = clamp01(t / Math.max(1, tS));
       if (s < reach) {
         const k = easeOut(s / reach);
-        u = lerp(rest[0], W[0], k); y = lerp(rest[1], W[1], k); w = lerp(rest[2], side * 0.06 + hookW * 0.9, k);
+        u = lerp(rest[0], W[0], k); y = lerp(rest[1], W[1], k); w = lerp(rest[2], side * 0.06 + hookW * (hook && !mv.spin ? 0.6 : 0.9), k);
         coil = k;
       } else {
         const k = easeIn((s - reach) / (1 - reach));
-        u = lerp(W[0], F[0], k); y = lerp(W[1], F[1], k); w = lerp(side * 0.06 + hookW * 0.9, hookW * 0.55 + lineW, k);
+        u = lerp(W[0], F[0], k); y = lerp(W[1], F[1], k); w = lerp(side * 0.06 + hookW * (hook && !mv.spin ? 0.6 : 0.9), hookW * 0.55 + lineW, k);
         coil = 1 - k; drive = k;
         sk.smear = k;
       }
@@ -404,6 +436,8 @@ export class Animator {
     const tip = lv(u, y, w);
     sk.limb = mv.limb;
     sk.level = mv.level;
+    sk.hook = hook && !mv.spin;
+    sk.heavy = heavy;
     if (!isKick) {
       const back = lv(-0.08, 0.01, 0);
       tip.add(back);
@@ -449,6 +483,30 @@ export class Animator {
     }
   }
 
+  // ---------------------------------------------------------------- kicks (kick.ts)
+  private kickStrike(mv: MoveDef, f: Fighter, alpha: number, sk: Strike, crouch: boolean, scale: number,
+    gL: THREE.Vector3, gR: THREE.Vector3, toModel: (v: THREE.Vector3) => THREE.Vector3): void {
+    const t = f.moveF - 1 + alpha;
+    const i = mv.limb === 'footL' ? 0 : 1;
+    // a new kick (or one cancelled into another): where the feet are now is where it starts from and comes back to
+    if (this.kickMove !== f.move || t < this.kickLastF - 0.5) {
+      const grounded = f.py < 0.01 && this.feet[i].plant > 0;
+      if (grounded) this.kickRest.copy(toModel(this.feet[i].pos.clone())).setY(ANKLE_Y);
+      else this.kickRest.copy(this.freeAnkle[i].value);
+      const st = STANCE[i === 0 ? 'footL' : 'footR'];
+      if (grounded && this.kickRest.distanceTo(lv(st[0] * scale, ANKLE_Y, st[1] * scale)) > 0.35) this.kickRest.copy(lv(st[0] * scale, ANKLE_Y, st[1] * scale));
+      this.kickSupport.copy(toModel(this.feet[1 - i].pos.clone())).setY(ANKLE_Y);
+      this.kickMove = f.move;
+    }
+    this.kickLastF = t;
+    const o = kick({
+      mv, t, charging: f.chargeF > 0, crouch, rootY: crouch ? 0.56 : STANCE.rootY, py: f.py,
+      guardL: gL.clone(), guardR: gR.clone(), restAnkle: this.kickRest, supportAnkle: this.kickSupport,
+    }, this.kickOut);
+    sk.kick = o; sk.tip = o.tip; sk.limb = mv.limb; sk.level = mv.level; sk.phase = o.phase;
+    sk.glow = o.glow; sk.smear = o.smear; sk.stretch = o.stretch; sk.heavy = mv.weight === 'heavy'; sk.spin = o.spin;
+  }
+
   // ---------------------------------------------------------------- throws
   private throwPose(m: Match, f: Fighter, o: Fighter, st: number, gL: THREE.Vector3, gR: THREE.Vector3, H: Euler3, C: Euler3, shift: THREE.Vector3): void {
     const tf = 40;
@@ -483,6 +541,29 @@ export class Animator {
       const ft = this.feet[i];
       const target = i === 0 ? p.ankleL : p.ankleR;
       const fp = i === 0 ? p.footL : p.footR;
+      if (i === kickFoot && sk.kick) {
+        // the kicking leg is posed from its hip (kick.ts); the step state follows it so it lands cleanly
+        const k = sk.kick;
+        target.copy(k.ankle);
+        const yawK = Math.atan2(k.foot.x, k.foot.z), pitchK = Math.asin(Math.max(-1, Math.min(1, -k.foot.y)));
+        let dy = yawK - ft.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        fp[0] = yawK - dy * k.restW; fp[1] = lerp(pitchK, FOOT_FLAT, k.restW);
+        ft.pos.copy(toWorld(sk.tip!.clone().setY(ANKLE_Y)));
+        ft.t = 1; ft.plant = 0;
+        this.freeAnkle[i].set(sk.tip!);
+        continue;
+      }
+      if (sk.kick && i !== kickFoot && planted) {
+        // the standing foot: turns on its ball, heel up, and slides with the hips instead of stepping
+        const k = sk.kick;
+        const mp = this.kickSupport.clone().add(k.slide);
+        ft.pos.copy(toWorld(mp.clone())); ft.from.copy(ft.pos); ft.to.copy(ft.pos); ft.t = 1;
+        this.freeAnkle[i].set(mp);
+        target.copy(mp); target.y += k.heel * 0.06;
+        fp[0] = ft.yaw + k.pivot + sk.spin;
+        fp[1] = FOOT_FLAT + k.heel * 0.55;
+        continue;
+      }
       if (i === kickFoot && sk.tip) {
         // the striking foot goes where the move says; the step state follows it so it lands cleanly
         target.copy(sk.tip);

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { PH, type Match } from '../sim/types';
 
-export type CamMode = 'fight' | 'title' | 'ko' | 'intro';
+export type CamMode = 'fight' | 'title' | 'ko' | 'intro' | 'pinned';
 
 export class FightCam {
   cam: THREE.PerspectiveCamera;
@@ -47,6 +47,7 @@ export class FightCam {
 
   update(dt: number, m: Match | null, fighters: { x: number; y: number; z: number }[], koAt: THREE.Vector3 | null): void {
     this.t += dt;
+    if (this.mode === 'pinned') return; // debug: the camera stays where it was put (pose reviews)
     const P = new THREE.Vector3(), L = new THREE.Vector3();
     let smoothT = 0.14;
     if (this.mode === 'title' || !m) {

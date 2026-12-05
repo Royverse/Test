@@ -21,6 +21,8 @@ export interface Pose {
   clavL: Euler3; clavR: Euler3;
   wristL: V3; wristR: V3; elbowL: V3; elbowR: V3; // IK targets and pole directions
   ankleL: V3; ankleR: V3; kneeL: V3; kneeR: V3;
+  /** the ankle target is measured from the posed hip joint instead of the model's origin (kicks) */
+  ankleHipL: boolean; ankleHipR: boolean;
   footL: [number, number]; footR: [number, number]; // yaw (from +Z toward +X), pitch (toes down +)
   handL: number; handR: number; // wrist bend (radians, + = knuckles up)
   /** how far a limb may stretch to reach its target (1 = not at all): the smear of a strike's active frames */
@@ -32,13 +34,13 @@ export function newPose(): Pose {
   return {
     root: v(), hips: [0, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], neck: [0, 0, 0], head: [0, 0, 0], clavL: [0, 0, 0], clavR: [0, 0, 0],
     wristL: v(), wristR: v(), elbowL: v(), elbowR: v(), ankleL: v(), ankleR: v(), kneeL: v(), kneeR: v(),
-    footL: [0, 0.4], footR: [0, 0.4], handL: 0, handR: 0, stretch: { armL: 1, armR: 1, legL: 1, legR: 1 },
+    ankleHipL: false, ankleHipR: false, footL: [0, 0.4], footR: [0, 0.4], handL: 0, handR: 0, stretch: { armL: 1, armR: 1, legL: 1, legR: 1 },
   };
 }
 
 const sanitize = (n: string) => THREE.PropertyBinding.sanitizeNodeName(n);
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4();
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e3 = new THREE.Vector3();
 
 function qEuler(e: Euler3, out: THREE.Quaternion): THREE.Quaternion {
   _e.set(e[0], e[1], e[2], 'YXZ');
@@ -170,7 +172,8 @@ export class Rig {
       dq[`hand${s}`] = new THREE.Quaternion().setFromAxisAngle(axis, hb).multiply(dq[`fore${s}`]);
       P[`handTip.${s}`].copy(P[`wrist.${s}`]).add(off(`handTip.${s}`, `wrist.${s}`, dq[`hand${s}`], _c));
       // leg
-      const aT = s === 'L' ? p.ankleL : p.ankleR, kP = s === 'L' ? p.kneeL : p.kneeR;
+      const aT = _e3.copy(s === 'L' ? p.ankleL : p.ankleR), kP = s === 'L' ? p.kneeL : p.kneeR;
+      if (s === 'L' ? p.ankleHipL : p.ankleHipR) aT.add(P[`hip.${s}`]);
       const sl = this.stretchFor(P[`hip.${s}`], aT, this.len[`thigh${s}`] + this.len[`shin${s}`], s === 'L' ? p.stretch.legL : p.stretch.legR);
       this.setStretch(`shin.${s}`, `foot.${s}`, sl);
       ik2(P[`hip.${s}`], aT, this.len[`thigh${s}`] * sl, this.len[`shin${s}`] * sl, kP, P[`knee.${s}`], P[`ankle.${s}`]);

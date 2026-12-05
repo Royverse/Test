@@ -13,7 +13,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import { createMatch, defaultConfig, step } from './sim/match';
 import { hashMatch } from './sim/hash';
-import { LV, NO_INPUT, PH, ST, type FrameInput, type Match, type SimEvent } from './sim/types';
+import { LV, NO_INPUT, PH, ST, encodeStrike, type FrameInput, type Match, type SimEvent, type StrikeCmd } from './sim/types';
 import { ROSTER, moveOf } from './fighters';
 import { Bot } from './ai/bot';
 import { selfPlay } from './ai/selfplay';
@@ -119,7 +119,7 @@ async function load(): Promise<void> {
   const hosted: Record<string, string> = await fetch(base + 'hosted.json')
     .then((r) => (r.ok ? r.text() : '')).then((t) => (t.trimStart().startsWith('{') ? JSON.parse(t) : {})) // a dev server answers with index.html
     .catch(() => ({}));
-  const src = (name: string) => hosted[name] || base + name;
+  const src = (name: string) => hosted[name] || base + name + (__ASSET_HASH__[name] ? '?v=' + __ASSET_HASH__[name] : '');
   // an HDR the host can only serve as base64 text (see hosted.json above): decoded here, then parsed as usual
   const loadHDR = async (url: string): Promise<THREE.DataTexture> => {
     const loader = new HDRLoader();
@@ -328,9 +328,11 @@ function playerFrame(t: number): FrameInput {
 }
 
 // ------------------------------------------------------------------ the fixed step
+const script: Partial<FrameInput>[] = []; // debug: player 1's inputs, one per sim frame, ahead of the thumbs and bots
 function simStep(t: number): void {
   const live = mode === 'fight' || mode === 'training';
-  const in0 = bots[0] ? bots[0].think(match) : live ? playerFrame(t) : NO_INPUT;
+  const scripted = script.shift();
+  const in0 = scripted ? { ...NO_INPUT, ...scripted } : bots[0] ? bots[0].think(match) : live ? playerFrame(t) : NO_INPUT;
   const in1 = bots[1] ? bots[1].think(match) : NO_INPUT;
   for (const v of views) v.beforeStep(match.f[v.id]);
   step(match, in0, in1);
@@ -508,8 +510,12 @@ const perfEl = params.has('perf') ? Object.assign(document.createElement('pre'),
 if (perfEl) app.append(perfEl);
 let fpsAcc = 0, fpsN = 0, fps = 60;
 
+let manual = false; // debug: frames are drawn only when __sl.tick() asks (pose reviews, frame by frame)
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  if (!manual) draw(now);
+}
+function draw(now: number): void {
   // ?fixed: every drawn frame is exactly 1/60 s (screenshots and tests on slow software renderers)
   const dt = FIXED ? 1 / 60 : Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
@@ -535,7 +541,7 @@ function frame(now: number): void {
   for (const v of views) v.update(vdt, time, m, m.f[v.id], m.f[1 - v.id], alpha, cam.cam);
   // the camera
   const koIdx = m.f[0].st === ST.KO ? 0 : m.f[1].st === ST.KO ? 1 : -1;
-  if (mode !== 'title') {
+  if (mode !== 'title' && cam.mode !== 'pinned') {
     if (m.phase === PH.KO && koIdx >= 0) cam.mode = 'ko';
     else if (m.phase === PH.INTRO) cam.mode = 'intro';
     else if (cam.mode !== 'intro' || m.phase === PH.FIGHT) cam.mode = 'fight';
@@ -647,6 +653,15 @@ window.__sl = {
     return -1;
   },
   setTime: (t: number) => { time = t; },
+  /** pose reviews: queue player 1's inputs (one per sim frame), draw frames by hand, pin the camera */
+  script: (inputs: Partial<FrameInput>[]) => { script.push(...inputs); },
+  encodeStrike: (c: StrikeCmd) => encodeStrike(c),
+  manual: (on: boolean) => { manual = on; },
+  tick: (n = 1) => { for (let i = 0; i < n; i++) { last = performance.now(); draw(last); } },
+  pin(pos: [number, number, number], at: [number, number, number], fov = 30) {
+    cam.mode = 'pinned';
+    cam.cam.position.set(...pos); cam.cam.lookAt(...at); cam.cam.fov = fov; cam.cam.updateProjectionMatrix();
+  },
   /** look tuning: exposure, bloom, vignette, grain, environment intensity, sky brightness */
   look(o: { exp?: number; bloom?: number; vig?: number; grain?: number; env?: number; sky?: number; floor?: number; thr?: number }) {
     if (o.exp !== undefined) juice.exposure = o.exp;

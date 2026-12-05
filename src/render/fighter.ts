@@ -281,7 +281,7 @@ export class FighterView {
     if (this.trailPts.length >= 2) {
       this.trail.mesh.visible = true;
       const pts = this.trailPts.map((q) => q.p);
-      const heavy = sk.stretch > 1.1;
+      const heavy = sk.heavy;
       this.trail.build(pts, (i) => (heavy ? 0.2 : 0.13) * (1 - i / 14), camPos);
       (this.trail.mat.uniforms.uColor.value as THREE.Color).copy(col).multiplyScalar(2.5);
       this.trail.mat.uniforms.uAlpha.value = 1;
