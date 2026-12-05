@@ -11,13 +11,18 @@ export const PHONE = { width: 844, height: 390 }; // iPhone 12-15 in landscape, 
 
 export async function serve(port = 4173): Promise<{ url: string; stop: () => void }> {
   if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) throw new Error('no dist/: run `npm run build` first');
-  const p: ChildProcess = spawn('npx', ['vite', 'preview', '--port', String(port), '--strictPort'], { cwd: ROOT, stdio: 'pipe' });
+  // vite itself, in its own process group, so stop() takes the whole server down (killing an npx wrapper leaves it running)
+  const vite = path.join(ROOT, 'node_modules/vite/bin/vite.js');
+  const p: ChildProcess = spawn(process.execPath, [vite, 'preview', '--port', String(port), '--strictPort'], { cwd: ROOT, stdio: 'ignore', detached: true });
+  const stop = () => { try { process.kill(-p.pid!, 'SIGTERM'); } catch { /* already gone */ } };
   const url = `http://localhost:${port}/`;
-  for (let i = 0; i < 100; i++) {
-    try { const r = await fetch(url); if (r.ok) break; } catch { /* not yet */ }
+  for (let i = 0; i < 300; i++) {
+    try { const r = await fetch(url); if (r.ok) return { url, stop }; } catch { /* not yet */ }
+    if (p.exitCode !== null) break;
     await new Promise((r) => setTimeout(r, 200));
   }
-  return { url, stop: () => p.kill() };
+  stop();
+  throw new Error(`vite preview did not come up on port ${port}`);
 }
 
 export interface Session { browser: Browser; page: Page; errors: string[] }

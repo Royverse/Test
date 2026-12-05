@@ -429,10 +429,10 @@ function onEvent(ev: SimEvent): void {
       const v = views[ev.p];
       fx.motes(v.chestWorld, v.hue, 70);
       fx.shatter(v.chestWorld, tmpV2.set(0, 0.5, 0), 20);
-      fx.ring(tmpV.set(ev.x, ev.y, ev.z), WHITE, 3.5, 0.6, false, 0.03);
-      stage.flash(ev.x, ev.y, ev.z, WHITE, 14, 9, 1.4);
-      juice.flash.setRGB(0.2, 0.2, 0.24);
-      juice.aberration = 0.02;
+      fx.ring(tmpV.set(ev.x, ev.y, ev.z), WHITE, 2.4, 0.6, false, 0.022);
+      stage.flash(ev.x, ev.y, ev.z, v.hue, 7, 5, 2.4); // a burst of her own light on the roof, not a white-out
+      juice.flash.setRGB(0.08, 0.08, 0.1);
+      juice.aberration = 0.014;
       juice.zoom = 0.05;
       juice.satTarget = 0.35;
       cam.impact(tmpV.set(ev.x, ev.y, ev.z), 1);
