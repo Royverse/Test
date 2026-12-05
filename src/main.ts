@@ -554,7 +554,7 @@ function frame(now: number): void {
     hud.show(false);
     const won = m.winner === 2 ? null : m.winner === 0;
     menus.showResults(won, won ? (settings.level < 5 ? `Try bot level ${settings.level + 1}?` : 'Champion level, beaten.') : `Bot level ${settings.level}`, [
-      ['hits landed', String(stats.hits[0])], ['best combo', String(stats.maxCombo[0])], ['counters', String(stats.counters[0])], ['blocked', String(stats.blocks[0])],
+      ['hits landed', String(stats.hits[0])], ['best combo', stats.maxCombo[0] >= 2 ? String(stats.maxCombo[0]) : '–'], ['counters', String(stats.counters[0])], ['blocked', String(stats.blocks[0])],
     ]);
   }
   fpsAcc += dt; fpsN++;
