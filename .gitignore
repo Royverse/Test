@@ -8,3 +8,4 @@ Thumbs.db
 /test-results/
 tools/blender/__pycache__/
 .netlify/
+build/
