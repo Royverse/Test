@@ -63,9 +63,10 @@ export class FightCam {
       const sep = Math.hypot(b.x - a.x, b.z - a.z);
       const nx = m.az, nz = -m.ax; // into the screen
       const air = Math.max(a.y, b.y);
-      const D = Math.min(7.2, Math.max(3.4, 2.5 + sep * 0.95));
-      L.set(mx, 1.0 + air * 0.45, mz);
-      P.set(mx - nx * D, 1.32 + sep * 0.06 + air * 0.4, mz - nz * D);
+      // far enough that an overhead's wind-up (hands ~2.3 m up) stays under the HUD
+      const D = Math.min(7.6, Math.max(4.2, 3.1 + sep * 0.9));
+      L.set(mx, 1.06 + air * 0.45, mz);
+      P.set(mx - nx * D, 1.36 + sep * 0.05 + air * 0.4, mz - nz * D);
       if (this.mode === 'intro' && m.phase === PH.INTRO) {
         // sweep in from wide and high, round to the side
         const k = Math.min(1, m.phaseF / Math.max(1, m.cfg.introFrames * 0.85));

@@ -27,7 +27,7 @@ export class Hud {
   private annSub: HTMLElement;
   private annT = 0;
   pauseBtn: HTMLButtonElement;
-  private lastTimer = -1;
+  private lastTimer = -2;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud');

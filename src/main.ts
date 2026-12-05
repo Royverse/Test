@@ -16,6 +16,7 @@ import { hashMatch } from './sim/hash';
 import { LV, NO_INPUT, PH, ST, type FrameInput, type Match, type SimEvent } from './sim/types';
 import { ROSTER, moveOf } from './fighters';
 import { Bot } from './ai/bot';
+import { selfPlay } from './ai/selfplay';
 import { InputFrame, type GestureEvent } from './input/frame';
 import { KeyboardMapper, GamepadMapper, type PadState } from './input/devices';
 import { probeDevice, chooseTier } from './render/device';
@@ -70,6 +71,7 @@ let acc = 0;
 let time = 0;
 let last = performance.now();
 let resultsAt = -1;
+let simHold = false; // debug: keep rendering, stop stepping (screenshots)
 let seed = Number(params.get('seed')) || ((Date.now() & 0xffff) | 1);
 const stats = { hits: [0, 0], maxCombo: [0, 0], counters: [0, 0], blocks: [0, 0] };
 const juice = { flash: new THREE.Color(), aberration: 0, zoom: 0, sat: 1, exposure: 1, satTarget: 1 };
@@ -312,7 +314,10 @@ function screenX(x: number, z: number): number {
 function sfx(): boolean { return mode !== 'title' || Math.random() < 0.5; }
 function you(p: number): boolean { return (mode === 'fight' || mode === 'training') && p === 0; }
 
+const eventLog: (SimEvent & { f: number })[] = [];
 function onEvent(ev: SimEvent): void {
+  eventLog.push({ ...ev, f: match.frame });
+  if (eventLog.length > 400) eventLog.shift();
   if (!fx || !stage) return;
   const live = mode === 'fight' || mode === 'training';
   switch (ev.t) {
@@ -333,9 +338,9 @@ function onEvent(ev: SimEvent): void {
       stage.flash(ev.x, ev.y, ev.z, col, 2 + p * 4 + (ev.counter ? 2 : 0), 2.5 + p * 2.5, 6);
       views[ev.d].hit(p, ev.level, false);
       cam.impact(at, p * (live ? 1 : 0.5) + (ev.counter ? 0.2 : 0));
-      juice.flash.copy(col).multiplyScalar(0.04 + p * 0.08 + (ev.counter ? 0.08 : 0));
-      juice.aberration = Math.max(juice.aberration, 0.004 + p * 0.008);
-      juice.zoom = Math.max(juice.zoom, p > 0.55 || ev.counter ? 0.05 + p * 0.05 : 0);
+      juice.flash.copy(col).multiplyScalar(0.015 + p * 0.03 + (ev.counter ? 0.03 : 0));
+      juice.aberration = Math.max(juice.aberration, 0.002 + p * 0.005);
+      juice.zoom = Math.max(juice.zoom, p > 0.55 || ev.counter ? 0.012 + p * 0.022 : 0);
       if (sfx()) audio.impact(p, ev.level, ev.counter, screenX(ev.x, ev.z));
       stats.hits[ev.a]++;
       stats.maxCombo[ev.a] = Math.max(stats.maxCombo[ev.a], ev.combo);
@@ -367,8 +372,8 @@ function onEvent(ev: SimEvent): void {
       fx.guardBreak(at);
       stage.flash(ev.x, ev.y, ev.z, new THREE.Color(0.55, 0.75, 1), 8, 5, 3);
       cam.impact(at, 0.8);
-      juice.flash.setRGB(0.08, 0.12, 0.2);
-      juice.zoom = 0.1;
+      juice.flash.setRGB(0.03, 0.05, 0.08);
+      juice.zoom = 0.035;
       if (sfx()) audio.guardBreak(screenX(ev.x, ev.z));
       if (live) { hud.callout(1 - ev.p, 'GUARD BREAK', 'break'); if (you(ev.p)) touch.haptic([30, 30, 50]); }
       break;
@@ -423,9 +428,9 @@ function onEvent(ev: SimEvent): void {
       fx.shatter(v.chestWorld, tmpV2.set(0, 0.5, 0), 20);
       fx.ring(tmpV.set(ev.x, ev.y, ev.z), WHITE, 3.5, 0.6, false, 0.03);
       stage.flash(ev.x, ev.y, ev.z, WHITE, 14, 9, 1.4);
-      juice.flash.setRGB(0.5, 0.5, 0.55);
+      juice.flash.setRGB(0.2, 0.2, 0.24);
       juice.aberration = 0.02;
-      juice.zoom = 0.16;
+      juice.zoom = 0.05;
       juice.satTarget = 0.35;
       cam.impact(tmpV.set(ev.x, ev.y, ev.z), 1);
       audio.ko(screenX(ev.x, ev.z));
@@ -461,6 +466,7 @@ function onEvent(ev: SimEvent): void {
 
 // ------------------------------------------------------------------ the frame
 const SIM_DT = 1 / 60;
+const FIXED = params.has('fixed');
 const rimFrom = new THREE.Vector3();
 const perfEl = params.has('perf') ? Object.assign(document.createElement('pre'), { className: 'perf' }) : null;
 if (perfEl) app.append(perfEl);
@@ -468,13 +474,14 @@ let fpsAcc = 0, fpsN = 0, fps = 60;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+  // ?fixed: every drawn frame is exactly 1/60 s (screenshots and tests on slow software renderers)
+  const dt = FIXED ? 1 / 60 : Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   time += dt;
   if (mode === 'loading' || !stage || !fx) return;
   renderer.info.reset();
   const running = mode !== 'paused';
-  if (running) {
+  if (running && !simHold) {
     // slow motion on the last hit of a round (the sim keeps its own 60 Hz; we just feed it slower)
     const scale = match.slowmo > 0 ? 0.28 : match.phase === PH.KO ? 0.6 : 1;
     acc += dt * scale;
@@ -516,7 +523,7 @@ function frame(now: number): void {
   const k = Math.min(1, dt * 9);
   juice.flash.multiplyScalar(1 - k);
   juice.aberration *= 1 - Math.min(1, dt * 6);
-  juice.zoom *= 1 - Math.min(1, dt * 7);
+  juice.zoom *= 1 - Math.min(1, dt * 10);
   if (m.phase !== PH.KO && m.phase !== PH.ROUND_END) juice.satTarget = 1;
   juice.sat += (juice.satTarget - juice.sat) * Math.min(1, dt * 3);
   post.fx.flash.copy(juice.flash);
@@ -583,6 +590,25 @@ window.__sl = {
   bots: (a: number, b: number) => { bots = [a ? new Bot(0, a, seed) : null, b ? new Bot(1, b, seed + 1) : null]; },
   stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, fps, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }),
   freezeCamera: () => { cam.mode = 'fight'; },
+  hold: (on: boolean) => { simHold = on; },
+  get fx() { return fx; },
+  get events() { return eventLog; },
+  /** determinism check: a headless bot match from a seed, its final state hash (compare with Node) */
+  selfPlayHash: (seed: number, a: number, b: number, frames: number) => {
+    const r = selfPlay(seed, [a, b], { maxFrames: frames });
+    return hashMatch(r.m);
+  },
+  fxTest() {
+    if (!fx) return;
+    const at = new THREE.Vector3(0, 1.3, 0);
+    fx.hit(at, new THREE.Vector3(1, 0.1, 0), LEVEL_COLOR[LV.MID], 1, true);
+    stage?.flash(0, 1.3, 0, LEVEL_COLOR[LV.MID], 6, 5, 6);
+  },
+  /** step until something happens (a hit, a block, a KO): for screenshots of the moment */
+  until(kind: string, max = 3000) {
+    for (let i = 0; i < max; i++) { simStep(performance.now()); if (match.events.some((e) => e.t === kind)) return i + 1; }
+    return -1;
+  },
   setTime: (t: number) => { time = t; },
   /** look tuning: exposure, bloom, vignette, grain, environment intensity, sky brightness */
   look(o: { exp?: number; bloom?: number; vig?: number; grain?: number; env?: number; sky?: number; thr?: number }) {

@@ -211,7 +211,7 @@ export class FighterView {
 
   hit(power: number, level: number, blocked: boolean): void {
     this.anim.impact(power, level, blocked);
-    if (!blocked) this.flash = Math.max(this.flash, 0.5 + power * 0.8);
+    if (!blocked) this.flash = Math.max(this.flash, 0.3 + power * 0.45);
   }
 
   private toModel = (v: THREE.Vector3): THREE.Vector3 => {
@@ -309,7 +309,7 @@ export class FighterView {
       const anchor = _tmp.copy(P.headTop).lerp(P.head, 0.35).add(_tmp2.set(0, 0, -0.09)).applyMatrix4(mw);
       const pts = this.ribbonPts, prev = this.ribbonPrev;
       if (pts[0].lengthSq() === 0) for (let i = 0; i < pts.length; i++) { pts[i].copy(anchor).y -= i * 0.06; prev[i].copy(pts[i]); }
-      const seg = 0.045, g = -3.2 * dt * dt, drag = 0.06;
+      const seg = 0.03, g = -3.2 * dt * dt, drag = 0.06;
       const wind = _tmp2.set(Math.sin(time * 1.3 + this.id) * 0.6 + 0.4, 0, Math.cos(time * 0.9) * 0.4).multiplyScalar(dt * dt * 2.5);
       pts[0].copy(anchor); prev[0].copy(anchor);
       for (let i = 1; i < pts.length; i++) {
@@ -319,7 +319,7 @@ export class FighterView {
         p.x += vx + wind.x; p.y += vy + g; p.z += vz + wind.z;
         if (p.y < 0.02) p.y = 0.02;
       }
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 6; k++) {
         for (let i = 1; i < pts.length; i++) {
           const a0 = pts[i - 1], b0 = pts[i];
           const dx = b0.x - a0.x, dy = b0.y - a0.y, dz = b0.z - a0.z;

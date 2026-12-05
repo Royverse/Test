@@ -152,7 +152,7 @@ const RAIN_VERT = /* glsl */ `
     wp.y = p.y - 0.4;
     vec3 dir = normalize(vec3(uWind.x * 0.08, -1.0, uWind.z * 0.08));
     float len = 0.25 + aSeed.w * 0.2;
-    vec3 side = normalize(cross(dir, normalize(wp - uCam))) * 0.006;
+    vec3 side = normalize(cross(dir, normalize(wp - uCam))) * 0.008;
     vec3 v = wp + dir * position.y * len + side * position.x;
     vA = (1.0 - position.y) * 0.5 * smoothstep(0.0, 0.5, wp.y) * smoothstep(30.0, 4.0, length(wp - uCam));
     gl_Position = projectionMatrix * viewMatrix * vec4(v, 1.0);
@@ -286,7 +286,7 @@ export class Stage {
     rg.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
     rg.instanceCount = n;
     this.rain = new THREE.Mesh(rg, new THREE.ShaderMaterial({
-      vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(22, 12, 22) },
         uWind: { value: new THREE.Vector3(0.6, 0, 0.25) }, uColor: { value: new THREE.Color(0.55, 0.62, 0.8).multiplyScalar(0.55) } },
     }));
@@ -301,7 +301,7 @@ export class Stage {
     sg.setAttribute('aSeed', new THREE.InstancedBufferAttribute(ss, 3));
     sg.instanceCount = sn;
     this.splash = new THREE.Mesh(sg, new THREE.ShaderMaterial({
-      vertexShader: SPLASH_VERT, fragmentShader: SPLASH_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: SPLASH_VERT, fragmentShader: SPLASH_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0.5, 0.55, 0.7).multiplyScalar(0.35) } },
     }));
     this.splash.frustumCulled = false;

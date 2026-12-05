@@ -10,10 +10,11 @@ const P_VERT = /* glsl */ `
     vec4 c = viewMatrix * vec4(aPos, 1.0);
     vec3 vv = mat3(viewMatrix) * aVel;
     vec2 dir = length(vv.xy) > 1e-4 ? normalize(vv.xy) : vec2(0.0, 1.0);
-    vec2 side = vec2(-dir.y, dir.x);
-    float stretch = 1.0 + length(vv.xy) * aSize.y;
+    vec2 side = vec2(dir.y, -dir.x); // (side, dir) keeps the quad's winding facing the camera
+    // a streak as long as the distance it covers in ~1/40 s (aSize.y), never shorter than it is wide
+    float len = max(aSize.x, length(vv.xy) * aSize.y);
     vec2 q = position.xy;
-    c.xy += (dir * q.y * stretch + side * q.x) * aSize.x;
+    c.xy += dir * q.y * len + side * q.x * aSize.x;
     vQ = q; vCol = aCol;
     gl_Position = projectionMatrix * c;
   }`;
@@ -64,7 +65,7 @@ export class FX {
     g.setAttribute('aCol', at(this.col, 4)); g.setAttribute('aSize', at(this.size, 2));
     g.instanceCount = 0;
     this.geo = g;
-    const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: P_VERT, fragmentShader: P_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: P_VERT, fragmentShader: P_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
     this.group.add(mesh);
@@ -108,17 +109,17 @@ export class FX {
       const sp = (3 + Math.random() * 6) * (0.7 + power * 0.8);
       v.multiplyScalar(sp);
       c.copy(col).multiplyScalar(2 + Math.random() * 3);
-      this.emit(at, v, c, 0.012 + Math.random() * 0.012, 0.045, 0.18 + Math.random() * 0.25 * (0.6 + power), 4, 6, 0.9);
+      this.emit(at, v, c, 0.009 + Math.random() * 0.008, 0.028, 0.2 + Math.random() * 0.3 * (0.6 + power), 3, 7, 1.0);
     }
-    for (let i = 0; i < 6 + power * 8; i++) {
+    for (let i = 0; i < 4 + power * 6; i++) {
       v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(1.4);
-      c.copy(col).multiplyScalar(1.2);
-      this.emit(at, v, c, 0.03 + Math.random() * 0.03, 0.0, 0.5 + Math.random() * 0.5, 2.5, -0.4, 0.3);
+      c.copy(col).multiplyScalar(1.6);
+      this.emit(at, v, c, 0.014 + Math.random() * 0.014, 0.0, 0.5 + Math.random() * 0.6, 2.5, -0.4, 0.5);
     }
     // the flash at the point of contact
-    this.emit(at, v.set(0, 0, 0), c.copy(col).multiplyScalar(3), 0.22 + power * 0.25, 0, 0.09, 0, 0, 1.2);
-    this.ring(at, col, 0.7 + power * 1.3, 0.22 + power * 0.12, false);
-    if (power > 0.6 || counter) this.ring(at, new THREE.Color(1, 1, 1), 1.2 + power, 0.3, false, 0.04);
+    this.emit(at, v.set(0, 0, 0), c.copy(col).multiplyScalar(3), 0.28 + power * 0.3, 0, 0.12, 0, 0, 1.2);
+    this.ring(at, col, 0.35 + power * 0.55, 0.16 + power * 0.1, false, 0.06);
+    if (power > 0.6 || counter) this.ring(at, new THREE.Color(1, 1, 1), 0.7 + power * 0.5, 0.22, false, 0.03);
     if ((power > 0.65 || counter) && this.shardMesh) this.shatter(at, dir, Math.round(4 + power * 8));
   }
 
@@ -129,19 +130,19 @@ export class FX {
     for (let i = 0; i < 10 + power * 14; i++) {
       v.set(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize().sub(dir).normalize().multiplyScalar(2 + Math.random() * 4);
       c.copy(col).multiplyScalar(2.5);
-      this.emit(at, v, c, 0.01, 0.04, 0.12 + Math.random() * 0.12, 6, 4, 0.8);
+      this.emit(at, v, c, 0.008, 0.025, 0.14 + Math.random() * 0.14, 5, 5, 1.0);
     }
-    this.ring(at, col, 0.6 + power * 0.6, 0.16, false, 0.12);
+    this.ring(at, col, 0.4 + power * 0.35, 0.14, false, 0.1);
   }
 
   guardBreak(at: THREE.Vector3): void {
     const col = new THREE.Color(0.55, 0.75, 1.0);
-    this.ring(at, col, 2.4, 0.4, false, 0.06);
-    this.ring(at, new THREE.Color(1, 1, 1), 1.6, 0.25, false, 0.05);
+    this.ring(at, col, 1.5, 0.35, false, 0.05);
+    this.ring(at, new THREE.Color(1, 1, 1), 1.0, 0.22, false, 0.04);
     const v = new THREE.Vector3(), c = new THREE.Color();
     for (let i = 0; i < 40; i++) {
       v.set(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(3 + Math.random() * 4);
-      this.emit(at, v, c.copy(col).multiplyScalar(3), 0.014, 0.05, 0.3 + Math.random() * 0.3, 3, 7, 0.8);
+      this.emit(at, v, c.copy(col).multiplyScalar(3), 0.01, 0.03, 0.3 + Math.random() * 0.3, 3, 7, 1.0);
     }
     this.shatter(at, new THREE.Vector3(0, 0.3, 0), 10);
   }
@@ -152,7 +153,7 @@ export class FX {
     for (let i = 0; i < 10 + power * 26; i++) {
       const a = Math.random() * Math.PI * 2, s = 0.8 + Math.random() * 2.2 * (0.5 + power);
       v.set(Math.cos(a) * s, 1.2 + Math.random() * 2.5 * power, Math.sin(a) * s);
-      this.emit(at, v, c, 0.01 + Math.random() * 0.01, 0.03, 0.4 + Math.random() * 0.3, 1, 9.8, 0.4, 0.9);
+      this.emit(at, v, c, 0.008 + Math.random() * 0.008, 0.02, 0.4 + Math.random() * 0.3, 1, 9.8, 0.4, 0.9);
     }
     this.ring(at.clone().setY(0.01), new THREE.Color(0.45, 0.55, 0.8), 0.8 + power * 1.2, 0.5, true, 0.05);
   }
@@ -163,7 +164,7 @@ export class FX {
     for (let i = 0; i < n; i++) {
       const p = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.9, Math.random() * 0.4, (Math.random() - 0.5) * 0.5));
       v.set((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 0.3);
-      this.emit(p, v, c.copy(col).multiplyScalar(2 + Math.random() * 2), 0.018 + Math.random() * 0.02, 0, 1.8 + Math.random() * 1.6, 0.3, -0.15, 0.4);
+      this.emit(p, v, c.copy(col).multiplyScalar(2 + Math.random() * 2), 0.014 + Math.random() * 0.016, 0, 1.8 + Math.random() * 1.6, 0.3, -0.15, 0.6);
     }
   }
 
@@ -173,7 +174,7 @@ export class FX {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       v.set(Math.cos(a) * 1.2, 0.2 + Math.random() * 0.5, Math.sin(a) * 1.2);
-      this.emit(at, v, c.copy(col).multiplyScalar(0.6), 0.04, 0, 0.35, 5, 0, 0.1);
+      this.emit(at, v, c.copy(col).multiplyScalar(0.5), 0.07, 0, 0.35, 5, 0, 0.1);
     }
   }
 
@@ -182,7 +183,7 @@ export class FX {
     for (const q of this.rings) if (q.t >= 1) { r = q; break; }
     r.t = 0; r.dur = dur; r.size = size; r.flat = flat;
     r.mesh.position.copy(at);
-    (r.mat.uniforms.uColor.value as THREE.Color).copy(col).multiplyScalar(2);
+    (r.mat.uniforms.uColor.value as THREE.Color).copy(col).multiplyScalar(1.4);
     r.mat.uniforms.uWidth.value = width;
     r.mesh.visible = true;
   }
