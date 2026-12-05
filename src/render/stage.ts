@@ -21,7 +21,7 @@ const ARENA_VERT = /* glsl */ `
   }`;
 
 const ARENA_FRAG = /* glsl */ `
-  uniform sampler2D tLight; uniform float uRange;
+  uniform sampler2D tLight; uniform float uRange; uniform float uGain;
   #ifdef REFLECT
   uniform sampler2D tRefl; uniform vec2 uReflTexel;
   #endif
@@ -58,7 +58,7 @@ const ARENA_FRAG = /* glsl */ `
 
   void main(){
     vec4 lm = texture2D(tLight, vUv);
-    vec3 base = pow(lm.rgb, vec3(2.2)) * uRange;
+    vec3 base = pow(lm.rgb, vec3(2.2)) * uRange * uGain;
     float wet = lm.a;
     vec3 N = normalize(vNormalW);
     float up = smoothstep(0.85, 0.98, N.y);
@@ -236,7 +236,8 @@ export class Stage {
     const lite = tier.reflection <= 0;
     for (let i = 0; i < MAX_DYN; i++) this.dyn.push({ pos: new THREE.Vector4(0, 0, 0, 0), col: new THREE.Color(0, 0, 0), base: new THREE.Color(), life: 0, decay: 1 });
     const uniforms = {
-      tLight: { value: lightTex }, uRange: { value: RANGES.lightmap }, tEnv: { value: envCube }, uEnvMax: { value: 6 },
+      tLight: { value: lightTex }, uRange: { value: RANGES.lightmap }, uGain: { value: 0.72 }, // uGain: the bake is lit for the eye in Blender; the fighters need a darker stage to stand out
+      tEnv: { value: envCube }, uEnvMax: { value: 6 },
       uCam: { value: new THREE.Vector3() }, uTime: { value: 0 }, uRain: { value: 1 },
       uDynPos: { value: this.dyn.map((d) => d.pos) }, uDynCol: { value: this.dyn.map((d) => d.col) },
       uBlobs: { value: this.blobs }, uReflMatrix: { value: new THREE.Matrix4() },

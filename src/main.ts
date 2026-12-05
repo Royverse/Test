@@ -615,7 +615,7 @@ window.__sl = {
   },
   setTime: (t: number) => { time = t; },
   /** look tuning: exposure, bloom, vignette, grain, environment intensity, sky brightness */
-  look(o: { exp?: number; bloom?: number; vig?: number; grain?: number; env?: number; sky?: number; thr?: number }) {
+  look(o: { exp?: number; bloom?: number; vig?: number; grain?: number; env?: number; sky?: number; floor?: number; thr?: number }) {
     if (o.exp !== undefined) juice.exposure = o.exp;
     const u = post.comp.uniforms;
     if (o.bloom !== undefined) u.uBloom.value = o.bloom;
@@ -623,6 +623,7 @@ window.__sl = {
     if (o.grain !== undefined) u.uGrain.value = o.grain;
     if (o.env !== undefined) scene.environmentIntensity = o.env;
     if (o.sky !== undefined && stage) (stage.sky.material as THREE.ShaderMaterial).uniforms.uBright.value = o.sky;
+    if (o.floor !== undefined && stage) stage.arenaMat.uniforms.uGain.value = o.floor;
   },
 };
 

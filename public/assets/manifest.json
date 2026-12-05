@@ -14,7 +14,7 @@
       "bytes": 1577964
     },
     "arena.glb": {
-      "tris": 9508,
+      "tris": 10436,
       "meshes": {
         "Cube": 7292,
         "Sphere": 120,
@@ -25,7 +25,12 @@
         "chev2": 32,
         "chev3": 32,
         "door_light": 16,
-        "duel_star": 256,
+        "duel_line1": 16,
+        "duel_line-1": 16,
+        "duel_ring0": 288,
+        "duel_ring1": 288,
+        "duel_ring2": 288,
+        "duel_ring3": 288,
         "edge1": 16,
         "edge-1": 16,
         "sign_bolt": 48,
@@ -38,14 +43,14 @@
         "sign_tick4": 16,
         "sign_tick5": 16
       },
-      "bytes": 2873580
+      "bytes": 2842996
     },
     "backdrop.webp": {
-      "bytes": 25928
+      "bytes": 181814
     },
     "env.hdr": {
-      "bytes": 108103
+      "bytes": 1392453
     }
   },
-  "totalBytes": 4585575
+  "totalBytes": 5995227
 }
