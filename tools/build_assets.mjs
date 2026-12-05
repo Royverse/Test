@@ -147,10 +147,7 @@ async function main() {
       report.files['env.hdr'] = { bytes: fs.statSync(env).size };
     }
   }
-  // the KTX2 transcoder the browser needs, from three's own copy
-  const basisSrc = path.join(ROOT, 'node_modules/three/examples/jsm/libs/basis');
-  fs.mkdirSync(path.join(ROOT, 'public/basis'), { recursive: true });
-  for (const f of ['basis_transcoder.js', 'basis_transcoder.wasm']) fs.copyFileSync(path.join(basisSrc, f), path.join(ROOT, 'public/basis', f));
+  // (the KTX2 transcoder ships in the JS bundle: three's KTX2Loader imports it, and Vite hashes it)
 
   const total = Object.values(report.files).reduce((a, f) => a + f.bytes, 0);
   report.totalBytes = total;

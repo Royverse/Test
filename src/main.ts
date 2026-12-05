@@ -97,7 +97,7 @@ hud.pauseBtn.addEventListener('click', () => pause());
 // ------------------------------------------------------------------ loading
 async function load(): Promise<void> {
   const base = 'assets/';
-  const ktx2 = new KTX2Loader().setTranscoderPath('basis/').detectSupport(renderer);
+  const ktx2 = new KTX2Loader().detectSupport(renderer); // its transcoder comes in the bundle
   const gltfLoader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
   const progress = new Map<string, number>();
   const weights: Record<string, number> = { arena: 0.45, vela: 0.25, sky: 0.15, env: 0.1, rig: 0.05 };
@@ -592,6 +592,7 @@ window.__sl = {
   freezeCamera: () => { cam.mode = 'fight'; },
   hold: (on: boolean) => { simHold = on; },
   get fx() { return fx; },
+  get views() { return views; },
   get events() { return eventLog; },
   /** determinism check: a headless bot match from a seed, its final state hash (compare with Node) */
   selfPlayHash: (seed: number, a: number, b: number, frames: number) => {
