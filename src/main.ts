@@ -39,7 +39,24 @@ const app = document.getElementById('app')!;
 const canvas = document.createElement('canvas');
 canvas.className = 'gl';
 app.append(canvas);
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
+/** no WebGL 2 (switched off, blocklisted, or an old browser): say so plainly instead of leaving a black screen */
+async function noWebGL(): Promise<never> {
+  canvas.remove();
+  const box = document.createElement('div');
+  box.className = 'nogl';
+  box.innerHTML = `<div class="logo small"><span>STRIKE</span><span>LIGHT</span></div>
+    <p>This browser couldn't start 3D graphics (WebGL 2), so the game can't run here.</p>
+    <p class="mute">Try the latest Chrome, Safari or Firefox. On a computer, turn on hardware acceleration in the browser's settings.</p>`;
+  app.append(box);
+  return new Promise<never>(() => { /* stop here: nothing below can run without a renderer */ });
+}
+let renderer: THREE.WebGLRenderer;
+try {
+  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('no webgl2');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
+} catch {
+  renderer = await noWebGL();
+}
 const device = probeDevice(renderer.getContext() as WebGL2RenderingContext);
 const tier = chooseTier(device, params.get('q') || (settings.quality !== 'auto' ? settings.quality : null));
 renderer.setPixelRatio(tier.pixelRatio);
@@ -97,6 +114,22 @@ hud.pauseBtn.addEventListener('click', () => pause());
 // ------------------------------------------------------------------ loading
 async function load(): Promise<void> {
   const base = 'assets/';
+  // where a host can't serve a file type from the page's own files (the claude.ai viewer won't serve .glb or .hdr),
+  // the publish step adds assets/hosted.json: { "vela.glb": "<url>", ... }. Everywhere else it is absent.
+  const hosted: Record<string, string> = await fetch(base + 'hosted.json')
+    .then((r) => (r.ok ? r.text() : '')).then((t) => (t.trimStart().startsWith('{') ? JSON.parse(t) : {})) // a dev server answers with index.html
+    .catch(() => ({}));
+  const src = (name: string) => hosted[name] || base + name;
+  // an HDR the host can only serve as base64 text (see hosted.json above): decoded here, then parsed as usual
+  const loadHDR = async (url: string): Promise<THREE.DataTexture> => {
+    const loader = new HDRLoader();
+    if (!url.endsWith('.b64.txt')) return loader.loadAsync(url);
+    const txt = (await (await fetch(url)).text()).replace(/\s+/g, '');
+    const bin = Uint8Array.from(atob(txt), (c) => c.charCodeAt(0));
+    const tex = new THREE.DataTexture();
+    (loader as unknown as { _applyTexData: (t: THREE.DataTexture, d: unknown) => void })._applyTexData(tex, loader.parse(bin.buffer));
+    return tex;
+  };
   const ktx2 = new KTX2Loader().detectSupport(renderer); // its transcoder comes in the bundle
   const gltfLoader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
   const progress = new Map<string, number>();
@@ -108,13 +141,13 @@ async function load(): Promise<void> {
     menus.setLoading(t);
   };
   const glb = (name: string, key: string) => new Promise<GLTF>((res, rej) =>
-    gltfLoader.load(base + name, res, (e) => e.total && bump(key, e.loaded / e.total), rej));
+    gltfLoader.load(src(name), res, (e) => e.total && bump(key, e.loaded / e.total), rej));
   const [arena, vela, rig, sky, env] = await Promise.all([
     glb('arena.glb', 'arena'),
     glb('vela.glb', 'vela'),
-    fetch(base + 'vela_rig.json').then((r) => r.json() as Promise<RigData>).then((r) => { bump('rig', 1); return r; }),
-    new THREE.TextureLoader().loadAsync(base + 'backdrop.webp').then((t) => { bump('sky', 1); return t; }),
-    new HDRLoader().loadAsync(base + 'env.hdr').then((t) => { bump('env', 1); return t; }),
+    fetch(src('vela_rig.json')).then((r) => r.json() as Promise<RigData>).then((r) => { bump('rig', 1); return r; }),
+    new THREE.TextureLoader().loadAsync(src('backdrop.webp')).then((t) => { bump('sky', 1); return t; }),
+    loadHDR(src('env.hdr')).then((t) => { bump('env', 1); return t; }),
   ]);
   menus.setLoading(1, 'Lighting the rooftop…');
   // the lightmap and the masks hold encoded data, not colours

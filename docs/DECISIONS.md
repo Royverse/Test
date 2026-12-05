@@ -52,3 +52,9 @@ Web Audio: hits are a falling sine thump, a noise crack and inharmonic "glass" p
 
 ### D17. The KTX2 transcoder ships in the bundle
 three r187's KTX2Loader imports its Basis transcoder, so Vite hashes it into `/bundle` (cached forever). The earlier copy in `public/basis` was dropped.
+
+### D18. The claude.ai link hosts the models as assets
+The claude.ai viewer won't serve `.glb` or `.hdr` among a page's files. For that link only, the two GLBs are uploaded to the artifact's asset store and the HDR goes up base64-encoded as `assets/env.hdr.b64.txt`. A small `assets/hosted.json` tells the loader where each file lives. Netlify and local builds have no `hosted.json` and load `assets/` as usual. Cost: publishing to claude.ai is a manual three-step job (page, assets, map) until Netlify is linked.
+
+### D19. No WebGL 2, no black screen
+If the browser can't create a WebGL 2 context (switched off, blocklisted, or too old), the game says so and suggests a fix instead of failing silently.

@@ -25,3 +25,12 @@
   - pause works;
   - a full match plays to the results screen.
 - A `?fixed` timestep makes screenshots deterministic, even on a software renderer.
+
+**Second pass.**
+- **Rebake.** The rooftop now has a 2048² lightmap with deep shadows and pools of light, and a broken ring instead of the star. The city is a crisp 4096×2048 panorama (the earlier one was a 1024² quick build). A gain on the baked light (0.72) darkens the stage so the obsidian fighters stand out.
+- **Torso lean.** A suspected sign error in the rig turned out to be a misread screenshot. Measured in world space, positive pitch leans her toward the opponent, as the animator assumes.
+- **KO.** It no longer whites out the frame: a smaller ring, a burst of the loser's own colour on the roof, and a gentler flash.
+- **Menus.** The how-to sheet fits a phone held sideways, BACK sits in the corner, and the grab tell is listed. A best combo under two hits shows a dash.
+- **Harness.** The preview server starts vite directly in its own process group, so every gate shuts it down cleanly.
+- **Phone link.** The build is published as a private claude.ai page (D18). In the viewer, WebAssembly, blob workers and the page's own files all work. Without WebGL the game now explains itself (D19).
+
