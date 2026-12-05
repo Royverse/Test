@@ -195,10 +195,13 @@ function attract(): void {
 function startMatch(training: boolean): void {
   audio.unlock();
   if (device.handheld && document.documentElement.requestFullscreen && !document.fullscreenElement) {
-    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => {
-      const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-      return o.lock ? o.lock('landscape') : undefined;
-    }).catch(() => { /* not allowed: fine */ });
+    // refused inside a sandboxed frame (the claude.ai viewer) and by some browsers: playing on is fine
+    try {
+      Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).then(() => {
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        return o && o.lock ? o.lock('landscape') : undefined;
+      }).catch(() => { /* not allowed */ });
+    } catch { /* not allowed */ }
   }
   newMatch(training, [0, training ? 0 : settings.level]);
   menus.hide();

@@ -89,10 +89,11 @@ export class Menus {
             <h3>Read the tell</h3>
             <p>Every strike lights the limb and shows its height before it lands. Guard high or crouch to meet it.</p>
             <div class="tells">
-              <span style="--c:#38e4ff"><i class="tri"></i>HIGH · crouch under it</span>
-              <span style="--c:#ff4fd8"><i class="dot"></i>MID · stand and guard</span>
+              <span style="--c:#38e4ff"><i class="tri"></i>HIGH · crouch under</span>
+              <span style="--c:#ff4fd8"><i class="dot"></i>MID · stand guard</span>
               <span style="--c:#ffb534"><i class="chev"></i>LOW · crouch guard</span>
-              <span style="--c:#ffffff"><i class="dia"></i>OVERHEAD · stand and guard</span>
+              <span style="--c:#ffffff"><i class="dia"></i>OVERHEAD · stand guard</span>
+              <span style="--c:#8cff4d"><i class="claw"></i>GRAB · strike back</span>
             </div>
           </section>
           <section>
