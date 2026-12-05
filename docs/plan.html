@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRIKELIGHT plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a fight-night briefing written by the lead: direct, confident, short.
+   IDEA: the page behaves like a lit move-list card from the game itself, glow on obsidian.
+   PICTURE: a landscape phone where the right thumb draws a strike and its tell, the left thumb steers the body.
+   COLOUR and TYPE: obsidian ink, the four tell colours used only for meaning (cyan high, magenta mid, amber low, white overhead); Chakra Petch titles, Inter body.
+   LAYOUT: title over a full-width picture, then plan in two columns, risks as a table, changes, names, research. */
+:root{color-scheme:dark;--bg:#080a12;--panel:#10131f;--line:#232a3d;--ink:#e8ecf6;--mute:#9aa3ba;--hi:#38e4ff;--mid:#ff4fd8;--low:#ffb534;--ovh:#ffffff}
+:root[data-theme=light]{color-scheme:dark}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--hi)}
+h1,h2,h3{font-family:"Chakra Petch",Inter,sans-serif;line-height:1.08;text-wrap:balance;margin:0 0 .5em}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:clamp(24px,3.4vw,32px);margin-top:.2em}h3{font-size:19px;margin-top:1.2em}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:17px;color:var(--mute);max-width:70ch}
+.fig{position:relative;margin-top:22px;border-radius:22px;background:radial-gradient(120% 90% at 70% 40%,#1b1036 0%,#0b0d18 60%,#07080e 100%);border:1px solid var(--line);aspect-ratio:2.16/1;overflow:hidden}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px 22px 10px}
+ul{padding-left:1.2em;margin:.4em 0 1em}li{margin:.3em 0}
+.tag{font-weight:600;color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:12px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:600}
+.names{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.name{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+.name b{display:block;font-family:"Chakra Petch",sans-serif;font-size:28px;letter-spacing:.02em}
+.pick{border-color:var(--mid);box-shadow:0 0 0 1px var(--mid),0 0 28px -8px var(--mid)}
+.src{font-size:14px;color:var(--mute)}
+.key{display:flex;flex-wrap:wrap;gap:16px;margin-top:12px;font-size:14px;color:var(--mute)}
+.key span::before{content:"";display:inline-block;width:22px;height:4px;border-radius:3px;margin-right:8px;vertical-align:middle;background:var(--c)}
+.glow{animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.glow{animation:none}}
+@media(max-width:760px){.cols,.names{grid-template-columns:minmax(0,1fr)}.fig{aspect-ratio:1.6/1}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band"><div class="wrap">
+<h1>STRIKELIGHT: the plan for M0 and M1</h1>
+<p class="lede">Your thumb draws the strike. The left thumb steers the body like a trackpad. The right thumb's stroke <em>starts</em> the strike the moment its direction is clear, and the rest of the stroke shapes it, the way a fighter cancels a normal into a special.</p>
+<div class="fig" role="img" aria-label="A landscape phone. The left zone shows the left thumb sliding forward. The right zone shows a long magenta mid-level swipe toward the opponent, whose dotted tell traces where the strike will land.">
+<svg viewBox="0 0 1080 500" preserveAspectRatio="xMidYMid meet">
+<defs>
+<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<linearGradient id="trail" x1="0" x2="1"><stop offset="0" stop-color="#ff4fd8" stop-opacity="0"/><stop offset="1" stop-color="#ff4fd8"/></linearGradient>
+<linearGradient id="floor" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#1a1430"/><stop offset="1" stop-color="#07080e"/></linearGradient>
+</defs>
+<rect x="60" y="40" width="960" height="420" rx="46" fill="#05060b" stroke="#2c3550" stroke-width="3"/>
+<rect x="86" y="62" width="908" height="376" rx="30" fill="url(#floor)"/>
+<g opacity=".35"><rect x="120" y="150" width="60" height="230" fill="#141a2e"/><rect x="190" y="110" width="44" height="270" fill="#121628"/><rect x="820" y="130" width="70" height="250" fill="#141a2e"/><rect x="900" y="170" width="50" height="210" fill="#111526"/></g>
+<line x1="86" y1="382" x2="994" y2="382" stroke="#2a3350" stroke-width="2"/>
+<line x1="449" y1="62" x2="449" y2="438" stroke="#38e4ff" stroke-opacity=".18" stroke-dasharray="6 10"/>
+<line x1="449" y1="187" x2="994" y2="187" stroke="#fff" stroke-opacity=".08"/>
+<line x1="449" y1="312" x2="994" y2="312" stroke="#fff" stroke-opacity=".08"/>
+<text x="110" y="96" fill="#9aa3ba" font-size="17" font-family="Inter">body: left 40%</text>
+<text x="472" y="96" fill="#9aa3ba" font-size="17" font-family="Inter">strikes: right 60%</text>
+<g filter="url(#g)">
+<path d="M410 382 c-6-40 -4-90 6-118 l16-36 -10-34 c-6-18 4-32 18-30 c14 2 18 18 10 32 l-6 30 30 18 64 -6" fill="none" stroke="#ff4fd8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="434" cy="166" r="15" fill="#140b1e" stroke="#ff4fd8" stroke-width="4"/>
+<path d="M710 382 c4-44 2-92 -8-120 l-14-36 12-34 c6-18 -4-30 -18-28 c-14 2 -18 18 -10 32 l4 30 -22 26" fill="none" stroke="#38e4ff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="680" cy="168" r="15" fill="#06121a" stroke="#38e4ff" stroke-width="4"/>
+</g>
+<path class="glow" d="M528 254 C 585 250 630 248 676 246" fill="none" stroke="#ff4fd8" stroke-width="4" stroke-dasharray="2 12" stroke-linecap="round" opacity=".9"/>
+<circle cx="676" cy="246" r="8" fill="none" stroke="#ff4fd8" stroke-width="3"/>
+<path d="M560 268 C 650 262 760 252 900 244" fill="none" stroke="url(#trail)" stroke-width="16" stroke-linecap="round" filter="url(#g)"/>
+<circle cx="900" cy="244" r="26" fill="#ff4fd8" fill-opacity=".16" stroke="#ff4fd8" stroke-width="3"/>
+<text x="756" y="222" fill="#ffd6f6" font-size="16" font-family="Inter">mid band, long sweep: heavy straight</text>
+<path d="M180 330 C 210 328 240 327 280 326" fill="none" stroke="#38e4ff" stroke-width="12" stroke-linecap="round" stroke-opacity=".7" filter="url(#g)"/>
+<circle cx="280" cy="326" r="22" fill="#38e4ff" fill-opacity=".14" stroke="#38e4ff" stroke-width="3"/>
+<text x="150" y="368" fill="#cdf6ff" font-size="16" font-family="Inter">slide forward: steps 1:1</text>
+</svg>
+</div>
+<div class="key"><span style="--c:var(--hi)">high: cyan, triangle</span><span style="--c:var(--mid)">mid: magenta, dot</span><span style="--c:var(--low)">low: amber, chevron</span><span style="--c:var(--ovh)">overhead: white, diamond</span></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+<div class="card">
+<h2>M0, Foundation</h2>
+<ul>
+<li><span class="tag">This repo, rewritten.</span> The Angular icon library goes; Vite, strict TypeScript and three.js come in. The work happens on a branch and arrives as one pull request.</li>
+<li><span class="tag">Deterministic sim.</span> <code>src/sim</code> runs at a fixed 60 Hz with no three.js and no DOM. It uses a seeded PRNG, lookup-table trig and a state hash on every frame. Vitest runs it in Node.</li>
+<li><span class="tag">Moves are data.</span> Each fighter is one file. Frame advantage on hit and on block is computed from the data, and <code>docs/MOVES.md</code> is generated from it.</li>
+<li><span class="tag">Blender pipeline.</span> <code>npm run assets</code> runs headless Blender scripts that build, rig, bake and export GLBs, then render a Cycles preview of each into <code>docs/assets/</code>.</li>
+<li><span class="tag">Title screen and docs.</span> GAME_BIBLE, DECISIONS, MOVES and DEVLOG.</li>
+<li><span class="tag">A link you can open.</span> A Netlify deploy preview per pull request (Netlify needs one tap from you to link the repo), and a claude.ai link to every build so you're never blocked.</li>
+</ul>
+</div>
+<div class="card">
+<h2>M1, the Feel slice</h2>
+<ul>
+<li><span class="tag">Vela vs Vela</span> on the Upper Ward rooftop, against a bot that reacts on a human delay and uses the same input layer you do.</li>
+<li><span class="tag">Body:</span> walk 1:1, dash, backdash, jump in three directions, crouch, guard, crouch guard and slip into depth.</li>
+<li><span class="tag">Strikes:</span> tap jab; straight, rising, overhead and hook across three bands, each light or heavy; grab, and the grab break.</li>
+<li><span class="tag">Commit, then refine:</span> the strike fires about 16 px into the swipe. A long stroke upgrades it to heavy during startup, a bend turns it into a hook, and a hold charges it.</li>
+<li><span class="tag">Feel:</span> tells, 4–12 frames of hitstop, camera punch, shake, light bursts, glow trails, a guard shield, knockouts that shatter into motes, and best-of-3 rounds with a slow-motion final hit.</li>
+<li><span class="tag">Gates:</span> determinism replays, frame-data checks, gesture tests, 1,000+ bot matches, phone screenshots and a performance report.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Top 5 risks</h2>
+<table class="stack">
+<thead><tr><th style="width:30%">Risk</th><th>How I reduce it</th></tr></thead>
+<tbody>
+<tr><td><b>A swipe means two things at once.</b> Firing at about 16 px means we don't yet know whether the stroke will be long, curved or a glyph.</td><td>Commit, then refine. The light version starts at once, and the rest of the stroke upgrades it during startup (heavy, hook, charge, and from M2 a special cancel). Every upgrade is a separate input event on a later frame, so replays and rollback stay exact. Synthetic-stroke tests and Playwright drags at 844×390 prove it.</td></tr>
+<tr><td><b>Fairness on a 6-inch screen.</b> Tells must read at thumb distance, mid-fight, on a bright phone.</td><td>A tell lasts at least 10 frames (a lint fails the build if it doesn't), and heavies get 16 or more. Colour comes with shape, the camera keeps both bodies large, and the silhouettes are made to read.</td></tr>
+<tr><td><b>60 fps on a 2022 mid-range Android</b> with bloom, trails and particles.</td><td>Lighting is baked in Blender and the arena is unlit. Bloom runs at half resolution, and quality tiers adjust from measured frame time (overridable with <code>?q=</code>). A draw-call and triangle report runs on every milestone, and <code>?perf</code> shows the numbers live.</td></tr>
+<tr><td><b>Scripted Blender bodies look like mannequins.</b></td><td>Lean into the concept: obsidian glass with veins of light, silhouette first, and an exaggerated pose layer in code. If it still falls short, I'll propose a CC0 base mesh and cleaning it up in Blender, and ask you before using anything paid.</td></tr>
+<tr><td><b>Mobile browsers steal gestures.</b> iOS edge-swipe back, the home bar, no Fullscreen API on iPhone, no vibration on iOS.</td><td><code>touch-action:none</code>, edge dead-zones, a landscape lock prompt and safe-area insets. Haptics are optional. The PWA in M6 removes the browser chrome.</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+<div>
+<h2>What I'd change in the brief</h2>
+<h3>Light versus heavy can't wait for the stroke to end</h3>
+<p>The brief asks for strikes to fire mid-swipe but decides light or heavy by length. So the stroke starts the light move, and finishing it long upgrades the move to heavy within the startup window. Your thumb's length still decides; it just decides a few frames later.</p>
+<h3>Flick down slips; a slow slide down crouches</h3>
+<p>Down and down-back are about 45° apart under a moving thumb, so they're easy to confuse. Speed is easier to tell apart than angle: a fast flick down (or down-back) slips toward the camera, and a slow slide down crouches. That merges duck and crouch guard, which a held thumb already gives you.</p>
+</div>
+<div>
+<h3>Three backward swipes, separated by state</h3>
+<p>Grab, feint and Flicker all use a backward stroke. Grab is a back swipe from neutral. Feint is a stroke that reverses during its own startup, a "V". Flicker is a back swipe while blocking or being hit, where a grab isn't possible anyway. No timing guesswork.</p>
+<h3>Parrying a jab is a read, not a reaction</h3>
+<p>With a 10-frame minimum tell and a parry window in the last few frames, a jab gives you about 100 ms. Keep the rule, but make a parried jab worth little and a parried heavy worth a full punish, so reading tells pays off where reacting is possible.</p>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Three alternative names</h2>
+<div class="names">
+<div class="name pick"><b>KINDLED</b>The lore word and a verb of light. One word, easy to say, and it names the player. My pick if we rename.</div>
+<div class="name"><b>UNDERGLOW</b>The glowing underworld you fall through, with a nod to neon street culture.</div>
+<div class="name"><b>TRACELINE</b>The mechanic in a word: you draw a trace to strike and cut one to parry.</div>
+</div>
+<p class="src">I'm keeping STRIKELIGHT as the working title. Whichever name you choose needs a store and trademark search before M6.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Research that shaped the plan</h2>
+<table class="stack">
+<thead><tr><th style="width:24%">Topic</th><th>Finding</th><th style="width:26%">What we do with it</th></tr></thead>
+<tbody>
+<tr><td>Frame data</td><td>Startup is the frames before a move can hit, active is how long it can hit, and recovery is the return to neutral. Advantage is the defender's hitstun or blockstun minus the attacker's remaining recovery, at 60 fps. Sources: <a href="https://www.forums.dustloop.com/index.html/home/reading-and-using-frame-data-part-1-r62/">Dustloop</a>, <a href="https://esports.gg/guides/tekken-8/tekken-8-frame-data-beginners-guide/">esports.gg Tekken 8 guide</a>.</td><td>Advantage is computed from the data and never typed by hand. A test checks the data against what the sim actually does.</td></tr>
+<tr><td>Hit levels</td><td>Standing guard blocks highs and mids but not lows. Crouch guard blocks lows, makes highs whiff, and gets hit by mids. Homing moves catch sidesteps. Source: <a href="https://tekken.fandom.com/wiki/Move_Terminology">Tekken Wiki: move terminology</a>.</td><td>Our hit-level table follows this. The hook is our homing strike, and curved strokes catch slips.</td></tr>
+<tr><td>Determinism</td><td>Basic IEEE arithmetic is deterministic across browsers, but <code>Math.sin</code> and similar functions are not. Fixes are custom tables or fixed point. Sources: <a href="https://arxiv.org/pdf/1705.09704">"Lock-step simulation is child's play"</a>, <a href="https://rapier.rs/docs/user_guides/javascript/determinism">Rapier</a>, <a href="https://box2d.org/posts/2024/08/determinism/">Box2D</a>.</td><td>The sim uses only + − × ÷ and √, with lookup-table trig. A lint forbids <code>Math.random</code>, <code>Date</code> and transcendental functions in <code>src/sim</code>.</td></tr>
+<tr><td>Rollback in the browser</td><td>There's no drop-in GGPO for JavaScript. <a href="https://www.npmjs.com/package/@tboyt/telegraph">Telegraph</a> is an early TypeScript port over PeerJS. <a href="https://docsearch.algolia.com/mcp/docs/repo/rameshvarun/netplayjs">NetplayJS</a> uses reliable, ordered data channels. <a href="https://github.com/gschup/ggrs">GGRS</a> with Matchbox is the mature option in Rust/WASM.</td><td>Our state is a few hundred bytes, so we'll write a small GGRS-style rollback over an unordered, unreliable data channel with redundant inputs (M5).</td></tr>
+<tr><td>Swipe fighters on phones</td><td>The usual mobile scheme is tap for light, swipe for medium, hold for heavy, and hold the left side to block. Reviews call it accessible but shallow. Sources: <a href="https://www.pocketgamer.com/marvel-contest-of-champions/review">PocketGamer</a>, <a href="https://www.commonsensemedia.org/app-reviews/marvel-contest-of-champions">Common Sense Media</a>. A design analysis argues that toward/away movement alone already creates spacing play: <a href="https://lawofgamedesign.com/tag/contest-of-champions/">Law of Game Design</a>.</td><td>We give a swipe's direction, band, length, speed, bend and hold each a meaning, and keep spacing 1:1 under the left thumb.</td></tr>
+<tr><td>Gesture recognisers</td><td>$1 reaches 97% with one template and 99% with three or more. $P averages 98% and handles any stroke order. $Q is 142× faster than $P. Sources: <a href="https://depts.washington.edu/acelab/proj/dollar/index.html">UW $-family</a>, <a href="https://faculty.washington.edu/wobbrock/pubs/icmi-12.pdf">$P paper (ICMI 2012)</a>.</td><td>Use a $1-style matcher, but sensitive to orientation and direction, because a quarter-circle forward and one backward must differ. Templates get tuned on your recorded strokes (M2).</td></tr>
+</tbody></table>
+</div></section>
+</body>
+</html>
