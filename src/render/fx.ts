@@ -1,0 +1,259 @@
+// Impact effects. One particle pool (sparks, embers, splashes, KO motes) drawn in one instanced call, a handful of
+// shockwave rings, and shards of obsidian that break off on the big hits. CPU-simulated: a few hundred particles is
+// nothing, and it keeps every effect easy to tune.
+import * as THREE from 'three';
+
+const P_VERT = /* glsl */ `
+  attribute vec3 aPos; attribute vec3 aVel; attribute vec4 aCol; attribute vec2 aSize;
+  varying vec2 vQ; varying vec4 vCol;
+  void main(){
+    vec4 c = viewMatrix * vec4(aPos, 1.0);
+    vec3 vv = mat3(viewMatrix) * aVel;
+    vec2 dir = length(vv.xy) > 1e-4 ? normalize(vv.xy) : vec2(0.0, 1.0);
+    vec2 side = vec2(-dir.y, dir.x);
+    float stretch = 1.0 + length(vv.xy) * aSize.y;
+    vec2 q = position.xy;
+    c.xy += (dir * q.y * stretch + side * q.x) * aSize.x;
+    vQ = q; vCol = aCol;
+    gl_Position = projectionMatrix * c;
+  }`;
+const P_FRAG = /* glsl */ `
+  varying vec2 vQ; varying vec4 vCol;
+  void main(){
+    float d = length(vQ);
+    float a = smoothstep(1.0, 0.0, d);
+    vec3 c = vCol.rgb * a * a + vec3(1.0) * smoothstep(0.35, 0.0, d) * vCol.a;
+    gl_FragColor = vec4(c, 1.0);
+  }`;
+
+const RING_FRAG = /* glsl */ `
+  uniform vec3 uColor; uniform float uT; uniform float uWidth; varying vec2 vUv;
+  void main(){
+    vec2 p = vUv * 2.0 - 1.0; float d = length(p);
+    float r = mix(0.15, 1.0, 1.0 - pow(1.0 - uT, 3.0));
+    float ring = smoothstep(uWidth, 0.0, abs(d - r)) * (1.0 - uT) * (1.0 - uT);
+    float fill = smoothstep(r, 0.0, d) * (1.0 - uT) * 0.15;
+    gl_FragColor = vec4(uColor * (ring * 1.6 + fill), 1.0);
+  }`;
+
+interface Ring { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; t: number; dur: number; size: number; flat: boolean }
+interface Shard { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; life: number }
+
+export class FX {
+  group = new THREE.Group();
+  private n: number;
+  private pos: Float32Array; private vel: Float32Array; private col: Float32Array; private size: Float32Array;
+  private life: Float32Array; private maxLife: Float32Array; private drag: Float32Array; private grav: Float32Array; private fade: Float32Array;
+  private base: Float32Array;
+  private geo: THREE.InstancedBufferGeometry;
+  private next = 0;
+  private rings: Ring[] = [];
+  private shards: Shard[] = [];
+  private shardMesh: THREE.InstancedMesh | null = null;
+
+  constructor(max: number, shards: boolean) {
+    this.n = max;
+    this.pos = new Float32Array(max * 3); this.vel = new Float32Array(max * 3); this.col = new Float32Array(max * 4);
+    this.size = new Float32Array(max * 2); this.life = new Float32Array(max); this.maxLife = new Float32Array(max);
+    this.drag = new Float32Array(max); this.grav = new Float32Array(max); this.fade = new Float32Array(max); this.base = new Float32Array(max * 4);
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const at = (a: Float32Array, k: number) => new THREE.InstancedBufferAttribute(a, k).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aPos', at(this.pos, 3)); g.setAttribute('aVel', at(this.vel, 3));
+    g.setAttribute('aCol', at(this.col, 4)); g.setAttribute('aSize', at(this.size, 2));
+    g.instanceCount = 0;
+    this.geo = g;
+    const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: P_VERT, fragmentShader: P_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    this.group.add(mesh);
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: RING_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        uniforms: { uColor: { value: new THREE.Color() }, uT: { value: 1 }, uWidth: { value: 0.08 } },
+      });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      m.visible = false; m.frustumCulled = false; m.renderOrder = 6;
+      this.group.add(m);
+      this.rings.push({ mesh: m, mat, t: 1, dur: 0.3, size: 1, flat: false });
+    }
+    if (shards) {
+      const geo = new THREE.TetrahedronGeometry(1, 0);
+      geo.scale(1, 1.8, 0.6);
+      const mat = new THREE.MeshPhysicalMaterial({ color: 0x050508, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, emissive: new THREE.Color(0.25, 0.05, 0.18), envMapIntensity: 1.6 });
+      this.shardMesh = new THREE.InstancedMesh(geo, mat, 48);
+      this.shardMesh.count = 0;
+      this.shardMesh.frustumCulled = false;
+      this.group.add(this.shardMesh);
+    }
+  }
+
+  private emit(p: THREE.Vector3, v: THREE.Vector3, c: THREE.Color, size: number, stretch: number, life: number, drag: number, grav: number, core: number, fade = 1): void {
+    const i = this.next;
+    this.next = (this.next + 1) % this.n;
+    this.pos.set([p.x, p.y, p.z], i * 3); this.vel.set([v.x, v.y, v.z], i * 3);
+    this.base.set([c.r, c.g, c.b, core], i * 4);
+    this.size.set([size, stretch], i * 2);
+    this.life[i] = life; this.maxLife[i] = life; this.drag[i] = drag; this.grav[i] = grav; this.fade[i] = fade;
+  }
+
+  /** a strike connects: sparks spray away from the attacker, a ring, a few embers */
+  hit(at: THREE.Vector3, dir: THREE.Vector3, col: THREE.Color, power: number, counter: boolean): void {
+    const n = Math.round(14 + power * 34 + (counter ? 14 : 0));
+    const v = new THREE.Vector3(), c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      v.set(Math.random() - 0.5, Math.random() - 0.35, Math.random() - 0.5).normalize().multiplyScalar(0.9).add(dir).normalize();
+      const sp = (3 + Math.random() * 6) * (0.7 + power * 0.8);
+      v.multiplyScalar(sp);
+      c.copy(col).multiplyScalar(2 + Math.random() * 3);
+      this.emit(at, v, c, 0.012 + Math.random() * 0.012, 0.045, 0.18 + Math.random() * 0.25 * (0.6 + power), 4, 6, 0.9);
+    }
+    for (let i = 0; i < 6 + power * 8; i++) {
+      v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(1.4);
+      c.copy(col).multiplyScalar(1.2);
+      this.emit(at, v, c, 0.03 + Math.random() * 0.03, 0.0, 0.5 + Math.random() * 0.5, 2.5, -0.4, 0.3);
+    }
+    // the flash at the point of contact
+    this.emit(at, v.set(0, 0, 0), c.copy(col).multiplyScalar(3), 0.22 + power * 0.25, 0, 0.09, 0, 0, 1.2);
+    this.ring(at, col, 0.7 + power * 1.3, 0.22 + power * 0.12, false);
+    if (power > 0.6 || counter) this.ring(at, new THREE.Color(1, 1, 1), 1.2 + power, 0.3, false, 0.04);
+    if ((power > 0.65 || counter) && this.shardMesh) this.shatter(at, dir, Math.round(4 + power * 8));
+  }
+
+  /** a block: a hard, bright clack of a shield; sparks scatter and die fast */
+  block(at: THREE.Vector3, dir: THREE.Vector3, power: number): void {
+    const col = new THREE.Color(0.55, 0.75, 1.0);
+    const v = new THREE.Vector3(), c = new THREE.Color();
+    for (let i = 0; i < 10 + power * 14; i++) {
+      v.set(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize().sub(dir).normalize().multiplyScalar(2 + Math.random() * 4);
+      c.copy(col).multiplyScalar(2.5);
+      this.emit(at, v, c, 0.01, 0.04, 0.12 + Math.random() * 0.12, 6, 4, 0.8);
+    }
+    this.ring(at, col, 0.6 + power * 0.6, 0.16, false, 0.12);
+  }
+
+  guardBreak(at: THREE.Vector3): void {
+    const col = new THREE.Color(0.55, 0.75, 1.0);
+    this.ring(at, col, 2.4, 0.4, false, 0.06);
+    this.ring(at, new THREE.Color(1, 1, 1), 1.6, 0.25, false, 0.05);
+    const v = new THREE.Vector3(), c = new THREE.Color();
+    for (let i = 0; i < 40; i++) {
+      v.set(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(3 + Math.random() * 4);
+      this.emit(at, v, c.copy(col).multiplyScalar(3), 0.014, 0.05, 0.3 + Math.random() * 0.3, 3, 7, 0.8);
+    }
+    this.shatter(at, new THREE.Vector3(0, 0.3, 0), 10);
+  }
+
+  /** rain water thrown up where a body hits the floor */
+  splash(at: THREE.Vector3, power: number): void {
+    const v = new THREE.Vector3(), c = new THREE.Color(0.55, 0.62, 0.8);
+    for (let i = 0; i < 10 + power * 26; i++) {
+      const a = Math.random() * Math.PI * 2, s = 0.8 + Math.random() * 2.2 * (0.5 + power);
+      v.set(Math.cos(a) * s, 1.2 + Math.random() * 2.5 * power, Math.sin(a) * s);
+      this.emit(at, v, c, 0.01 + Math.random() * 0.01, 0.03, 0.4 + Math.random() * 0.3, 1, 9.8, 0.4, 0.9);
+    }
+    this.ring(at.clone().setY(0.01), new THREE.Color(0.45, 0.55, 0.8), 0.8 + power * 1.2, 0.5, true, 0.05);
+  }
+
+  /** a knockout: the light leaves the body as motes */
+  motes(at: THREE.Vector3, col: THREE.Color, n = 40): void {
+    const v = new THREE.Vector3(), c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const p = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.9, Math.random() * 0.4, (Math.random() - 0.5) * 0.5));
+      v.set((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 0.3);
+      this.emit(p, v, c.copy(col).multiplyScalar(2 + Math.random() * 2), 0.018 + Math.random() * 0.02, 0, 1.8 + Math.random() * 1.6, 0.3, -0.15, 0.4);
+    }
+  }
+
+  /** dust of light kicked up on a dash or a landing */
+  puff(at: THREE.Vector3, col: THREE.Color, n = 8): void {
+    const v = new THREE.Vector3(), c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      v.set(Math.cos(a) * 1.2, 0.2 + Math.random() * 0.5, Math.sin(a) * 1.2);
+      this.emit(at, v, c.copy(col).multiplyScalar(0.6), 0.04, 0, 0.35, 5, 0, 0.1);
+    }
+  }
+
+  ring(at: THREE.Vector3, col: THREE.Color, size: number, dur: number, flat: boolean, width = 0.08): void {
+    let r = this.rings[0];
+    for (const q of this.rings) if (q.t >= 1) { r = q; break; }
+    r.t = 0; r.dur = dur; r.size = size; r.flat = flat;
+    r.mesh.position.copy(at);
+    (r.mat.uniforms.uColor.value as THREE.Color).copy(col).multiplyScalar(2);
+    r.mat.uniforms.uWidth.value = width;
+    r.mesh.visible = true;
+  }
+
+  shatter(at: THREE.Vector3, dir: THREE.Vector3, n: number): void {
+    for (let i = 0; i < n; i++) {
+      if (this.shards.length >= 48) this.shards.shift();
+      this.shards.push({
+        p: at.clone(),
+        v: new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.1, Math.random() - 0.5).multiplyScalar(3).addScaledVector(dir, 2.5),
+        r: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6),
+        w: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(30),
+        s: 0.012 + Math.random() * 0.022, life: 1.4 + Math.random(),
+      });
+    }
+  }
+
+  update(dt: number, cam: THREE.Camera): void {
+    let alive = 0;
+    // compact the live particles to the front of the attribute arrays as we go
+    for (let i = 0; i < this.n; i++) {
+      if (this.life[i] <= 0) continue;
+      this.life[i] -= dt;
+      if (this.life[i] <= 0) continue;
+      const k = this.life[i] / this.maxLife[i];
+      const dr = Math.exp(-this.drag[i] * dt);
+      this.vel[i * 3] *= dr; this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * dr - this.grav[i] * dt; this.vel[i * 3 + 2] *= dr;
+      this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
+      if (this.pos[i * 3 + 1] < 0.005) { this.pos[i * 3 + 1] = 0.005; this.vel[i * 3 + 1] *= -0.3; this.vel[i * 3] *= 0.6; this.vel[i * 3 + 2] *= 0.6; }
+      const f = Math.pow(k, this.fade[i]);
+      this.col[i * 4] = this.base[i * 4] * f; this.col[i * 4 + 1] = this.base[i * 4 + 1] * f; this.col[i * 4 + 2] = this.base[i * 4 + 2] * f;
+      this.col[i * 4 + 3] = this.base[i * 4 + 3] * f;
+      alive = i + 1;
+    }
+    // dead slots inside the live range draw as nothing (zero colour)
+    for (let i = 0; i < alive; i++) if (this.life[i] <= 0) { this.col[i * 4] = this.col[i * 4 + 1] = this.col[i * 4 + 2] = this.col[i * 4 + 3] = 0; this.size[i * 2] = 0; }
+    this.geo.instanceCount = alive;
+    for (const k of ['aPos', 'aVel', 'aCol', 'aSize']) {
+      const a = this.geo.getAttribute(k) as THREE.InstancedBufferAttribute;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, alive * a.itemSize);
+      a.needsUpdate = true;
+    }
+    for (const r of this.rings) {
+      if (r.t >= 1) { r.mesh.visible = false; continue; }
+      r.t = Math.min(1, r.t + dt / r.dur);
+      r.mat.uniforms.uT.value = r.t;
+      const s = r.size;
+      r.mesh.scale.set(s, s, s);
+      if (r.flat) r.mesh.rotation.set(-Math.PI / 2, 0, 0);
+      else r.mesh.quaternion.copy(cam.quaternion);
+    }
+    if (this.shardMesh) {
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      let n = 0;
+      for (const s of this.shards) {
+        s.life -= dt;
+        if (s.life <= 0) continue;
+        s.v.y -= 9.8 * dt;
+        s.p.addScaledVector(s.v, dt);
+        if (s.p.y < s.s) { s.p.y = s.s; s.v.y *= -0.35; s.v.x *= 0.7; s.v.z *= 0.7; s.w.multiplyScalar(0.7); }
+        s.r.x += s.w.x * dt; s.r.y += s.w.y * dt; s.r.z += s.w.z * dt;
+        q.setFromEuler(s.r);
+        const k = Math.min(1, s.life * 2);
+        sc.set(s.s * k, s.s * k, s.s * k);
+        m4.compose(s.p, q, sc);
+        this.shardMesh.setMatrixAt(n++, m4);
+      }
+      this.shards = this.shards.filter((s) => s.life > 0);
+      this.shardMesh.count = n;
+      this.shardMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}

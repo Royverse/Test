@@ -176,8 +176,8 @@ export const VELA: FighterDef = {
   name: 'VELA',
   title: 'the Lantern Dancer',
   glyph: 'star',
-  hue: [1.0, 0.24, 0.78], // magenta-rose light
-  altHue: [0.16, 0.85, 1.0], // mirror-match colourway: ice cyan
+  hue: [0.5, 0.3, 1.0], // violet lantern-light (kept outside the four tell colours so a tell always reads)
+  altHue: [1.0, 0.14, 0.1], // mirror-match colourway: ember crimson
   hp: 1000,
   walkFwd: 0.032,
   walkBack: 0.026,

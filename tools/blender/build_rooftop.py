@@ -11,7 +11,7 @@
 #   long sides (z = +-4.6..4.9)  parapets, low enough for the camera to look over
 #   east (x > 6.95)              the stairwell bulkhead with its door and sign, AC units either side
 #   west (x < -6.95)             ductwork and crates; behind them the big sign on its scaffold, and the water tank
-#   centre                       the duel circle: a star inlaid in the concrete; two skylights glow from below
+#   centre                       the duel circle: a broken ring and two start lines inlaid in the concrete; two skylights glow from below
 import sys, os, random
 sys.path.insert(0, os.path.dirname(__file__))
 from common import *  # noqa
@@ -254,12 +254,16 @@ tube("door_light", [(6.85, -0.5, 2.48), (6.85, 0.5, 2.48)], 0.025, N_AMBER)
 # strips along the parapets' inner foot: the fight area's edge glows faintly cyan
 for s in (-1, 1):
     tube(f"edge{s}", [(-9.0, 4.6 * s, 0.06), (9.0, 4.6 * s, 0.06)], 0.018, N_CYAN, res=1)
-# the duel circle's star, very dim (it brightens in the game when a round starts)
-star = []
-for i in range(17):
-    a = math.radians(90 + i * 135)
-    star.append((1.9 * math.cos(a), 1.9 * math.sin(a), 0.004))
-tube("duel_star", star, 0.012, N_STAR, res=1)
+# the duel circle: a thin ring inlaid in the concrete, broken at the four quarters, and a start line for each
+# fighter (very dim; the light of the fight does the rest)
+for q in range(4):
+    arc = []
+    for i in range(19):
+        a = math.radians(q * 90 + 6 + i * (78 / 18))
+        arc.append((1.95 * math.cos(a), 1.95 * math.sin(a), 0.004))
+    tube(f"duel_ring{q}", arc, 0.011, N_STAR, res=1)
+for sx in (-1, 1):
+    tube(f"duel_line{sx}", [(sx * 0.75, -0.3, 0.004), (sx * 0.75, 0.3, 0.004)], 0.016, N_STAR, res=1)
 
 # ---------------------------------------------------------------- lights for the bake (where the neon is)
 def area(name, loc, rgb, energy, size, target, shape="RECTANGLE", sy=None):
@@ -271,13 +275,14 @@ def area(name, loc, rgb, energy, size, target, shape="RECTANGLE", sy=None):
     return o
 
 
-area("L_sign", G(-8.3, 0, 4.7), MAGENTA, 2600, 4.4, G(0, 0, 0), sy=4.4)
+L_sign = area("L_sign", G(-8.3, 0, 4.7), MAGENTA, 1300, 4.4, G(0, 0, 0), sy=4.4)
+L_sign.data.spread = math.radians(75)  # a pool of magenta under the sign, not a flood over the whole roof
 area("L_door", G(6.6, 0, 2.5), AMBER, 260, 1.0, G(4.5, 0, 0), sy=0.3)
 area("L_chev", G(6.7, 1.4, 1.8), CYAN, 140, 0.5, G(3.5, 1.4, 0.5), sy=1.6)
 for sx in (-1, 1):
     area(f"L_sky{sx}", G(4.3 * sx, 0, 0.02), AMBER, 220, 1.7, G(4.3 * sx, 0, 4), sy=1.7)
     area(f"L_edge{sx}", G(0, 4.5 * sx, 0.12), CYAN, 420, 18, G(0, 0, 0.0), sy=0.1)
-area("L_city", G(0, 0, 30), (0.32, 0.38, 0.8), 650, 30, G(0, 0, 0), sy=30)
+area("L_city", G(0, 0, 30), (0.32, 0.38, 0.8), 300, 30, G(0, 0, 0), sy=30)  # the night sky: just enough to read the roof
 
 
 # ---------------------------------------------------------------- the city (for the backdrop and the reflections)

@@ -1,0 +1,203 @@
+// Title, how-to, settings, pause and results: plain DOM panels over the live 3D scene.
+export type Quality = 'auto' | 'lite' | 'medium' | 'high';
+export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number }
+
+const KEY = 'strikelight.settings.v1';
+export function loadSettings(): Settings {
+  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2 };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return d; }
+}
+export function saveSettings(s: Settings): void {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ }
+}
+
+const el = (html: string): HTMLElement => {
+  const t = document.createElement('template');
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild as HTMLElement;
+};
+
+const LEVEL_NAMES = ['', 'Rookie', 'Contender', 'Fighter', 'Veteran', 'Champion'];
+
+export interface MenuHooks {
+  fight(): void;
+  training(): void;
+  resume(): void;
+  restart(): void;
+  quit(): void;
+  settings(s: Settings, changed: keyof Settings): void;
+  sound(kind: 'move' | 'select' | 'back'): void;
+}
+
+export class Menus {
+  title: HTMLElement;
+  how: HTMLElement;
+  opts: HTMLElement;
+  pause: HTMLElement;
+  results: HTMLElement;
+  rotate: HTMLElement;
+  loading: HTMLElement;
+  private s: Settings;
+
+  constructor(private parent: HTMLElement, settings: Settings, private hooks: MenuHooks) {
+    this.s = settings;
+    this.loading = el(`<div class="loading on"><div class="logo small"><span>STRIKE</span><span>LIGHT</span></div><div class="load-bar"><i></i></div><div class="load-msg">Loading the rooftop…</div></div>`);
+    this.title = el(`
+      <div class="panel title">
+        <div class="title-left">
+          <div class="logo"><span>STRIKE</span><span>LIGHT</span></div>
+          <p class="tag">Your thumb draws the strike.</p>
+        </div>
+        <nav class="title-menu">
+          <button class="btn primary" data-a="fight"><b>FIGHT</b><small>Vela vs Vela · Upper Ward rooftop</small></button>
+          <div class="level" role="group" aria-label="Bot level">
+            <span class="level-label">BOT</span>
+            <div class="level-pips">${[1, 2, 3, 4, 5].map((i) => `<button data-l="${i}" aria-label="Level ${i}"></button>`).join('')}</div>
+            <span class="level-name"></span>
+          </div>
+          <button class="btn" data-a="training"><b>TRAINING</b><small>A dummy, no clock</small></button>
+          <div class="row">
+            <button class="btn small" data-a="how">HOW TO PLAY</button>
+            <button class="btn small" data-a="opts">SETTINGS</button>
+          </div>
+        </nav>
+        <div class="foot">M1 · the feel slice</div>
+      </div>`);
+    this.how = el(`
+      <div class="panel sheet how">
+        <h2>How to fight</h2>
+        <div class="how-grid">
+          <section>
+            <h3>Left thumb: your body</h3>
+            <ul>
+              <li><b>Slide</b> to walk. You move as fast as your thumb, and stop when it stops.</li>
+              <li><b>Rest</b> your thumb to guard. Slide below where you touched to crouch and guard low.</li>
+              <li><b>Flick</b> up to jump (up-forward, up-back too); sideways to dash or backdash; down to slip out of the line.</li>
+              <li><b>Lift</b> your thumb and you stop guarding.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Right thumb: your strikes</h3>
+            <ul>
+              <li><b>Tap</b> for a jab: the fastest thing you have.</li>
+              <li><b>Swipe</b> toward or away: a straight. The third of the screen you cross picks the height: high, mid or low.</li>
+              <li><b>Up</b> for a rising strike, <b>down</b> for an overhead. Swipe back toward yourself, close in, to grab.</li>
+              <li>Keep the swipe going and it turns <b>heavy</b>; bend it into a <b>hook</b> that chases a slip; hold still at the end to <b>charge</b>.</li>
+            </ul>
+          </section>
+          <section class="key">
+            <h3>Read the tell</h3>
+            <p>Every strike lights the limb and shows its height before it lands. Guard high or crouch to meet it.</p>
+            <div class="tells">
+              <span style="--c:#38e4ff"><i class="tri"></i>HIGH · crouch under it</span>
+              <span style="--c:#ff4fd8"><i class="dot"></i>MID · stand and guard</span>
+              <span style="--c:#ffb534"><i class="chev"></i>LOW · crouch guard</span>
+              <span style="--c:#ffffff"><i class="dia"></i>OVERHEAD · stand and guard</span>
+            </div>
+          </section>
+          <section>
+            <h3>Keys and pads</h3>
+            <p class="keys"><kbd>A</kbd><kbd>D</kbd> walk, back guards · <kbd>S</kbd> crouch · <kbd>W</kbd> jump · double-tap to dash · <kbd>E</kbd><kbd>Q</kbd> slip<br>
+            <kbd>Space</kbd> jab · <kbd>J</kbd> straight · <kbd>I</kbd> rising · <kbd>K</kbd> overhead · <kbd>U</kbd> hook · <kbd>L</kbd> grab · hold for heavy · <kbd>Shift</kbd> high, <kbd>S</kbd> low<br>
+            Gamepad: left stick moves, right stick flicks are swipes.</p>
+          </section>
+        </div>
+        <button class="btn small close" data-a="close">BACK</button>
+      </div>`);
+    this.opts = el(`
+      <div class="panel sheet opts">
+        <h2>Settings</h2>
+        <div class="opt"><span>Graphics</span><div class="seg" data-k="quality">${['auto', 'lite', 'medium', 'high'].map((q) => `<button data-v="${q}">${q}</button>`).join('')}</div></div>
+        <div class="opt"><span>Sound</span><div class="seg" data-k="sound"><button data-v="true">on</button><button data-v="false">off</button></div></div>
+        <div class="opt"><span>Vibration</span><div class="seg" data-k="haptics"><button data-v="true">on</button><button data-v="false">off</button></div></div>
+        <p class="note">Graphics changes apply on the next reload.</p>
+        <button class="btn small close" data-a="close">BACK</button>
+      </div>`);
+    this.pause = el(`
+      <div class="panel sheet pause">
+        <h2>Paused</h2>
+        <div class="col">
+          <button class="btn primary" data-a="resume"><b>RESUME</b></button>
+          <button class="btn" data-a="restart"><b>RESTART</b></button>
+          <button class="btn small" data-a="how">HOW TO PLAY</button>
+          <button class="btn small" data-a="opts">SETTINGS</button>
+          <button class="btn small" data-a="quit">QUIT TO TITLE</button>
+        </div>
+      </div>`);
+    this.results = el(`
+      <div class="panel results">
+        <div class="res-title"></div>
+        <div class="res-sub"></div>
+        <div class="res-stats"></div>
+        <div class="row">
+          <button class="btn primary" data-a="restart"><b>REMATCH</b></button>
+          <button class="btn" data-a="quit"><b>TITLE</b></button>
+        </div>
+      </div>`);
+    this.rotate = el(`<div class="rotate"><div class="phone"></div><p>Turn your phone sideways to fight</p></div>`);
+    parent.append(this.loading, this.title, this.how, this.opts, this.pause, this.results, this.rotate);
+
+    let back: HTMLElement = this.title;
+    const open = (p: HTMLElement) => { for (const x of [this.title, this.how, this.opts, this.pause, this.results]) x.classList.toggle('on', x === p); };
+    this.parent.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+      if (!b || !this.parent.contains(b)) return;
+      const a = b.dataset.a;
+      if (b.dataset.l) { this.s.level = Number(b.dataset.l); this.hooks.settings(this.s, 'level'); this.sync(); this.hooks.sound('move'); return; }
+      const seg = b.closest('.seg') as HTMLElement | null;
+      if (seg && b.dataset.v) {
+        const k = seg.dataset.k as keyof Settings;
+        const v = b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v;
+        (this.s as unknown as Record<string, unknown>)[k] = v;
+        this.hooks.settings(this.s, k);
+        this.sync();
+        this.hooks.sound('move');
+        return;
+      }
+      if (!a) return;
+      this.hooks.sound(a === 'close' ? 'back' : 'select');
+      switch (a) {
+        case 'fight': open(this.title); this.hide(); this.hooks.fight(); break;
+        case 'training': this.hide(); this.hooks.training(); break;
+        case 'how': back = this.pause.classList.contains('on') ? this.pause : this.title; open(this.how); break;
+        case 'opts': back = this.pause.classList.contains('on') ? this.pause : this.title; open(this.opts); break;
+        case 'close': open(back); break;
+        case 'resume': this.hide(); this.hooks.resume(); break;
+        case 'restart': this.hide(); this.hooks.restart(); break;
+        case 'quit': this.hooks.quit(); break;
+      }
+    });
+    this.sync();
+  }
+
+  private sync(): void {
+    const s = this.s;
+    this.title.querySelectorAll<HTMLButtonElement>('.level-pips button').forEach((b) => b.classList.toggle('on', Number(b.dataset.l) <= s.level));
+    (this.title.querySelector('.level-name') as HTMLElement).textContent = LEVEL_NAMES[s.level];
+    this.opts.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
+      const k = seg.dataset.k as keyof Settings;
+      seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', String(s[k]) === b.dataset.v));
+    });
+  }
+
+  showTitle(): void { this.hide(); this.title.classList.add('on'); }
+  showPause(): void { this.hide(); this.pause.classList.add('on'); }
+  hide(): void { for (const x of [this.title, this.how, this.opts, this.pause, this.results]) x.classList.remove('on'); }
+  get open(): boolean { return [this.title, this.how, this.opts, this.pause, this.results].some((x) => x.classList.contains('on')); }
+
+  showResults(won: boolean | null, sub: string, stats: [string, string][]): void {
+    this.hide();
+    const t = this.results.querySelector('.res-title') as HTMLElement;
+    t.textContent = won === null ? 'DRAW' : won ? 'VICTORY' : 'DEFEAT';
+    t.className = 'res-title ' + (won === null ? 'draw' : won ? 'win' : 'lose');
+    (this.results.querySelector('.res-sub') as HTMLElement).textContent = sub;
+    (this.results.querySelector('.res-stats') as HTMLElement).innerHTML = stats.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
+    this.results.classList.add('on');
+  }
+
+  setLoading(frac: number, msg?: string): void {
+    (this.loading.querySelector('.load-bar i') as HTMLElement).style.transform = `scaleX(${frac.toFixed(3)})`;
+    if (msg) (this.loading.querySelector('.load-msg') as HTMLElement).textContent = msg;
+  }
+  doneLoading(): void { this.loading.classList.remove('on'); }
+}

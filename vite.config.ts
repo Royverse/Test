@@ -5,6 +5,8 @@ export default defineConfig({
   base: './',
   build: {
     target: 'es2022',
+    // hashed bundles go to /bundle (cached forever); /assets holds the game's own models, which keep their names
+    assetsDir: 'bundle',
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 900,
     rollupOptions: {

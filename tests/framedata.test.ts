@@ -17,7 +17,7 @@ function fightReady(gap: number): Match {
 /** The strike command (and refines) that produce a move. */
 function commandFor(mv: MoveDef): { strike: number; refines: number[]; crouch: boolean } | null {
   const band = mv.level === 0 ? BAND.HIGH : mv.level === 2 ? BAND.LOW : BAND.MID;
-  const s = (kind: number, b = BAND.MID, dir = 1) => encodeStrike({ kind, band: b, dir, speed: 0 });
+  const s = (kind: number, b: number = BAND.MID, dir = 1) => encodeStrike({ kind, band: b, dir, speed: 0 });
   switch (mv.id) {
     case 'jab': return { strike: s(SK.TAP), refines: [], crouch: false };
     case 'crouch_jab': return { strike: s(SK.TAP), refines: [], crouch: true };

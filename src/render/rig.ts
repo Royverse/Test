@@ -23,6 +23,8 @@ export interface Pose {
   ankleL: V3; ankleR: V3; kneeL: V3; kneeR: V3;
   footL: [number, number]; footR: [number, number]; // yaw (from +Z toward +X), pitch (toes down +)
   handL: number; handR: number; // wrist bend (radians, + = knuckles up)
+  /** how far a limb may stretch to reach its target (1 = not at all): the smear of a strike's active frames */
+  stretch: { armL: number; armR: number; legL: number; legR: number };
 }
 
 export function newPose(): Pose {
@@ -30,7 +32,7 @@ export function newPose(): Pose {
   return {
     root: v(), hips: [0, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], neck: [0, 0, 0], head: [0, 0, 0], clavL: [0, 0, 0], clavR: [0, 0, 0],
     wristL: v(), wristR: v(), elbowL: v(), elbowR: v(), ankleL: v(), ankleR: v(), kneeL: v(), kneeR: v(),
-    footL: [0, 0.4], footR: [0, 0.4], handL: 0, handR: 0,
+    footL: [0, 0.4], footR: [0, 0.4], handL: 0, handR: 0, stretch: { armL: 1, armR: 1, legL: 1, legR: 1 },
   };
 }
 
@@ -81,6 +83,7 @@ export class Rig {
   parent = new Map<string, string | null>();
   len: Record<string, number> = {};
   hipsRestLocal = new THREE.Vector3();
+  restPos = new Map<string, THREE.Vector3>();
   /** posed joint positions (model space), for effects that need them (trails, ribbon, tells) */
   P: Record<string, THREE.Vector3> = {};
   private Q = new Map<string, THREE.Quaternion>();
@@ -105,6 +108,7 @@ export class Rig {
       this.Q.set(name, q.clone());
     }
     this.hipsRestLocal.copy(this.bones.get('hips')!.position);
+    for (const [name, b] of this.bones) this.restPos.set(name, b.position.clone());
     const L = (a: string, b: string) => this.J[a].distanceTo(this.J[b]);
     this.len = {
       upperL: L('shoulder.L', 'elbow.L'), foreL: L('elbow.L', 'wrist.L'), upperR: L('shoulder.R', 'elbow.R'), foreR: L('elbow.R', 'wrist.R'),
@@ -113,6 +117,18 @@ export class Rig {
   }
 
   private dir(a: string, b: string, out: V3): V3 { return out.subVectors(this.J[b], this.J[a]).normalize(); }
+
+  private stretchFor(a: V3, t: V3, len: number, max: number): number {
+    if (max <= 1) return 1;
+    const need = a.distanceTo(t) / (len * 0.995);
+    return Math.min(max, Math.max(1, need));
+  }
+
+  /** lengthen both segments of a chain by moving the child bones further along their parents */
+  private setStretch(mid: string, end: string, s: number): void {
+    this.bones.get(mid)!.position.copy(this.restPos.get(mid)!).multiplyScalar(s);
+    this.bones.get(end)!.position.copy(this.restPos.get(end)!).multiplyScalar(s);
+  }
 
   /** Solve a pose onto the bones. */
   apply(p: Pose): void {
@@ -138,7 +154,9 @@ export class Rig {
       P[`hip.${s}`].copy(P.root).add(off(`hip.${s}`, 'root', dq.hips, _c));
       // arm
       const wT = s === 'L' ? p.wristL : p.wristR, eP = s === 'L' ? p.elbowL : p.elbowR;
-      ik2(P[`shoulder.${s}`], wT, this.len[`upper${s}`], this.len[`fore${s}`], eP, P[`elbow.${s}`], P[`wrist.${s}`]);
+      const sa = this.stretchFor(P[`shoulder.${s}`], wT, this.len[`upper${s}`] + this.len[`fore${s}`], s === 'L' ? p.stretch.armL : p.stretch.armR);
+      this.setStretch(`forearm.${s}`, `hand.${s}`, sa);
+      ik2(P[`shoulder.${s}`], wT, this.len[`upper${s}`] * sa, this.len[`fore${s}`] * sa, eP, P[`elbow.${s}`], P[`wrist.${s}`]);
       const bendA = new THREE.Vector3().subVectors(P[`elbow.${s}`], P[`shoulder.${s}`]).normalize();
       const bendRef = new THREE.Vector3().copy(eP);
       dq[`upper${s}`] = alignFrame(this.dir(`shoulder.${s}`, `elbow.${s}`, new THREE.Vector3()), new THREE.Vector3(0, 0, -1), bendA, bendRef, new THREE.Quaternion());
@@ -153,7 +171,9 @@ export class Rig {
       P[`handTip.${s}`].copy(P[`wrist.${s}`]).add(off(`handTip.${s}`, `wrist.${s}`, dq[`hand${s}`], _c));
       // leg
       const aT = s === 'L' ? p.ankleL : p.ankleR, kP = s === 'L' ? p.kneeL : p.kneeR;
-      ik2(P[`hip.${s}`], aT, this.len[`thigh${s}`], this.len[`shin${s}`], kP, P[`knee.${s}`], P[`ankle.${s}`]);
+      const sl = this.stretchFor(P[`hip.${s}`], aT, this.len[`thigh${s}`] + this.len[`shin${s}`], s === 'L' ? p.stretch.legL : p.stretch.legR);
+      this.setStretch(`shin.${s}`, `foot.${s}`, sl);
+      ik2(P[`hip.${s}`], aT, this.len[`thigh${s}`] * sl, this.len[`shin${s}`] * sl, kP, P[`knee.${s}`], P[`ankle.${s}`]);
       const thD = new THREE.Vector3().subVectors(P[`knee.${s}`], P[`hip.${s}`]).normalize();
       dq[`thigh${s}`] = alignFrame(this.dir(`hip.${s}`, `knee.${s}`, new THREE.Vector3()), new THREE.Vector3(0, 0, 1), thD, kP, new THREE.Quaternion());
       const shD = new THREE.Vector3().subVectors(P[`ankle.${s}`], P[`knee.${s}`]).normalize();

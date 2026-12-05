@@ -7,9 +7,14 @@
   NODE_VERSION = "22"
 
 [[headers]]
-  for = "/assets/*"
+  for = "/bundle/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=3600"
 
 [[headers]]
   for = "/*.glb"

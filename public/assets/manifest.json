@@ -1,0 +1,51 @@
+{
+  "built": "2026-12-05",
+  "quick": false,
+  "ranges": {
+    "lightmap": 6,
+    "backdrop": 4
+  },
+  "files": {
+    "vela.glb": {
+      "tris": 14000,
+      "meshes": {
+        "torso.001": 14000
+      },
+      "bytes": 1577964
+    },
+    "arena.glb": {
+      "tris": 9508,
+      "meshes": {
+        "Cube": 7292,
+        "Sphere": 120,
+        "Sphere.001": 120,
+        "Sphere.002": 120,
+        "chev0": 32,
+        "chev1": 32,
+        "chev2": 32,
+        "chev3": 32,
+        "door_light": 16,
+        "duel_star": 256,
+        "edge1": 16,
+        "edge-1": 16,
+        "sign_bolt": 48,
+        "sign_ring": 640,
+        "sign_ring_inner": 640,
+        "sign_tick0": 16,
+        "sign_tick1": 16,
+        "sign_tick2": 16,
+        "sign_tick3": 16,
+        "sign_tick4": 16,
+        "sign_tick5": 16
+      },
+      "bytes": 2873580
+    },
+    "backdrop.webp": {
+      "bytes": 25928
+    },
+    "env.hdr": {
+      "bytes": 108103
+    }
+  },
+  "totalBytes": 4585575
+}

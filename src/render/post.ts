@@ -14,7 +14,12 @@ export const GLSL_AGX = /* glsl */ `
     const float minEv = -12.47393, maxEv = 4.026069;
     c = inset * (toRec2020 * c);
     c = clamp((log2(max(c, 1e-10)) - minEv) / (maxEv - minEv), 0.0, 1.0);
-    c = outset * agxContrast(c);
+    c = agxContrast(c);
+    // a "punchy" look in AgX's own space (as Blender's AgX Punchy): deeper blacks, neon that stays saturated
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = pow(max(c, vec3(0.0)), vec3(1.3));
+    c = max(vec3(0.0), l + 1.3 * (c - l));
+    c = outset * c;
     return clamp(toSRGB * pow(max(vec3(0.0), c), vec3(2.2)), 0.0, 1.0);
   }`;
 
@@ -91,6 +96,9 @@ const COMPOSITE = /* glsl */ `
     col = mix(vec3(l), col, uSat);
     float v = smoothstep(1.15, 0.35, length(d * vec2(1.25, 1.0)));
     col *= mix(1.0, v, uVignette);
+    // the display: sRGB, then film grain on the encoded value so it is even across the range
+    col = clamp(col, 0.0, 1.0);
+    col = mix(col * 12.92, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), col));
     col += (hash(vUv * 1000.0 + uTime) - 0.5) * uGrain;
     gl_FragColor = vec4(col, 1.0);
   }`;
