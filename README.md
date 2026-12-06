@@ -1,27 +1,43 @@
-# OnesourceIcons
+# STRIKELIGHT
 
-This project was generated with [Angular CLI](https://github.com/angular/angular-cli) version 13.3.0.
+*Your thumb draws the strike.* A phone-first 3D fighting game for the browser: two thumbs, landscape. The left thumb steers the body like a trackpad; the right thumb's stroke starts a strike the moment its direction is clear, and the rest of the stroke shapes it.
 
-## Development server
+M1, the feel slice: Vela vs Vela on the Upper Ward rooftop, against a bot that reacts on a human delay.
 
-Run `ng serve` for a dev server. Navigate to `http://localhost:4200/`. The application will automatically reload if you change any of the source files.
+## Play
 
-## Code scaffolding
+`npm install`, then `npm run dev` and open the URL it prints (add `--host` to reach it from a phone on the same network). Keyboard: <kbd>A</kbd>/<kbd>D</kbd> walk, <kbd>W</kbd> jump, <kbd>S</kbd> crouch, <kbd>Space</kbd> jab, <kbd>J</kbd> <kbd>I</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>L</kbd> strikes and grab (hold for heavy). Full controls are on the title screen under *How to play* and in [docs/GAME_BIBLE.md](docs/GAME_BIBLE.md).
 
-Run `ng generate component component-name` to generate a new component. You can also use `ng generate directive|pipe|service|class|guard|interface|enum|module`.
+URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw calls and frame rate, `?seed=N` fixes the match seed.
 
-## Build
+## Layout
 
-Run `ng build` to build the project. The build artifacts will be stored in the `dist/` directory.
+| Path | What |
+|---|---|
+| `src/sim` | the fight: fixed 60 Hz, deterministic, no three.js, no DOM |
+| `src/fighters` | move data, one file per fighter |
+| `src/input` | thumbs, keys, pads → one input per frame |
+| `src/ai` | bots (same input layer) and headless self-play |
+| `src/render` | stage, fighters, procedural animation, effects, camera, post |
+| `src/audio`, `src/ui` | synthesised sound; HUD, touch overlay, menus |
+| `tools/blender` | headless Blender scripts that build every 3D asset and the key art |
+| `public/assets` | exported, optimised GLBs and textures (generated: never edit by hand) |
+| `docs` | game bible, decisions, moves, balance, performance, devlog, previews |
 
-## Running unit tests
+## Scripts
 
-Run `ng test` to execute the unit tests via [Karma](https://karma-runner.github.io).
+| Command | Does |
+|---|---|
+| `npm run dev` / `build` / `preview` | develop, build to `dist/`, serve the build |
+| `npm test` | Vitest: sim determinism, frame data, gestures, Light powers |
+| `npm run assets` | rebuild every 3D asset in Blender and render the loading screen's key art, optimise to meshopt + KTX2 + WebP, check budgets (`-- --quick` for fast previews, `-- --only vela,rooftop,keyart`) |
+| `npm run moves` | regenerate `docs/MOVES.md` from the move data |
+| `npm run balance` | 1,200+ bot matches: side balance and bot ladder → `docs/BALANCE.md` |
+| `npm run e2e` | the build in Chromium at 844×390: loads, browser/Node determinism, gestures, pause, a full match |
+| `npm run shots` | phone screenshots of title, fight, tell, hit and KO → `docs/shots/` |
+| `npm run report` | draw calls, triangles and download size against the budgets → `docs/PERF.md` |
+| `npm run gates` | all of the above that gate a merge |
 
-## Running end-to-end tests
+`npm run assets` needs Blender 5.x: set `BLENDER=/path/to/blender`, or unpack it to `~/tools/blender-<version>/`.
 
-Run `ng e2e` to execute the end-to-end tests via a platform of your choice. To use this command, you need to first add a package that implements end-to-end testing capabilities.
-
-## Further help
-
-To get more help on the Angular CLI use `ng help` or go check out the [Angular CLI Overview and Command Reference](https://angular.io/cli) page.
+Everything here is original. Fonts: Chakra Petch (SIL Open Font License).

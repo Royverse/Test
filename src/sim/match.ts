@@ -1,0 +1,813 @@
+// The fight itself: a fixed 60 Hz step, deterministic, with no three.js and no DOM.
+//
+// Space: fighters stand on the floor plane (px, pz) and jump in y. The fight axis (ax, az) is the unit vector between
+// them; "u" is distance along it and "w" across it. Walking, dashing and strikes move along the axis; a slip moves
+// across it, and the axis follows, so the pair circles the way a Tekken sidestep does.
+//
+// Order of a frame: intro/hitstop gates -> each fighter thinks (input, state machine) in fixed order 0 then 1 ->
+// movement and collision -> hits are detected for both, then applied -> throws -> round logic.
+import { ROSTER, moveIndex, moveOf, totalFrames } from '../fighters';
+import type { MoveDef } from '../fighters/types';
+import { abs, clamp, segSegDist2 } from './fmath';
+import {
+  ACT, BAND, LV, NO_INPUT, PH, REFINE, SK, SPEED, ST, decodeStrike,
+  type FrameInput, type Fighter, type Match, type MatchConfig, type SimEvent,
+} from './types';
+
+// ------------------------------------------------------------------ tuning (all in metres and frames)
+export const TUNE = {
+  arenaX: 6.6, arenaZ: 4.2,
+  startGap: 1.5,
+  minSep: 0.52,
+  gravity: 0.0056,
+  jumpVy: 0.106, jumpVu: 0.036, prejump: 4, landRec: 4,
+  dashFrames: 16, dashV: 0.082, dashStrikeFrom: 6, dashGuardFrom: 12,
+  backdashFrames: 20, backdashV: 0.072, backdashGuardFrom: 15,
+  slipFrames: 18, slipV: 0.07, slipStrikeFrom: 10, slipGuardFrom: 12,
+  buffer: 8, refineWindow: 8,
+  lateralTol: 0.36, trackingTol: 1.1,
+  knockdownFrames: 30, getupFrames: 18, getupInvul: 18,
+  guardMax: 100, guardRegen: 0.3, guardRegenDelay: 45, guardBreakFrames: 46, guardAfterBreak: 45,
+  meterMax: 300,
+  // Light: what fills it (per point of damage dealt / taken, per point of guard drained) and what it buys
+  meterHit: 0.16, meterHurt: 0.12, meterBlockA: 0.8, meterBlockD: 0.5,
+  flashCost: 100, flashWindow: 20, flashVanish: 14, flashRecover: 8, flashStrikeFrom: 3, flashBehind: 0.7, fadeDist: 2.6,
+  backHit: 1.15, // a strike that lands on someone's back
+  chargeMax: 48, chargeFull: 28,
+  stunDecay: 0.8, // pushback velocity decays by this each frame
+  juggleGravity: 0.12, // each juggle hit makes gravity this much heavier: every combo ends
+  comboScale: 0.15, comboFloor: 0.3,
+  counterDamage: 1.2, counterStun: 6,
+  koFrames: 170, roundEndFrames: 70,
+} as const;
+
+const RISE_FRAMES = TUNE.getupFrames;
+
+// ------------------------------------------------------------------ construction
+export function defaultConfig(seed = 1, chars: [number, number] = [0, 0]): MatchConfig {
+  return { chars, roundFrames: 60 * 60, roundsToWin: 2, introFrames: 96, seed };
+}
+
+function newFighter(id: number, char: number): Fighter {
+  const def = ROSTER[char];
+  return {
+    id, char, px: 0, pz: 0, py: 0, vu: 0, vw: 0, vy: 0, facing: id === 0 ? 1 : -1,
+    hp: def.hp, guard: TUNE.guardMax, meter: 0,
+    st: ST.IDLE, stF: 0, stun: 0, move: -1, moveF: 0, moveHit: 0, speed: 0, dmgMul: 1, windF: 0, chargeF: 0,
+    atkX: 1, atkZ: 0, crouch: 0, guarding: 0, juggle: 0, comboHits: 0, comboDmg: 0,
+    buf: 0, bufF: 0, bufRefine: 0, grabF: 0, sinceBlock: 999, invul: 0, slipDir: 0, walk: 0, wall: -1, flashDir: 0, flashX: 0, flashZ: 0,
+    airAttacked: 0, knockdowns: 0, lastHitBy: -1, hitDir: 0, jdir: 0,
+  };
+}
+
+export function createMatch(cfg: MatchConfig): Match {
+  const m: Match = {
+    frame: 0, seed: cfg.seed, rng: { s: cfg.seed | 0 }, ax: 1, az: 0,
+    f: [newFighter(0, cfg.chars[0]), newFighter(1, cfg.chars[1])],
+    phase: PH.INTRO, phaseF: 0, round: 1, wins: [0, 0], timer: cfg.roundFrames,
+    hitstop: 0, slowmo: 0, winner: -1, roundWinner: -1, cfg, events: [],
+  };
+  resetRound(m);
+  return m;
+}
+
+function resetRound(m: Match): void {
+  m.ax = 1; m.az = 0;
+  for (const f of m.f) {
+    const keepMeter = f.meter;
+    Object.assign(f, newFighter(f.id, f.char));
+    f.meter = keepMeter;
+    f.px = f.id === 0 ? -TUNE.startGap / 2 : TUNE.startGap / 2;
+    f.facing = f.id === 0 ? 1 : -1;
+  }
+  m.phase = PH.INTRO; m.phaseF = 0; m.timer = m.cfg.roundFrames; m.hitstop = 0; m.slowmo = 0; m.roundWinner = -1;
+  m.events.push({ t: 'round', n: m.round });
+}
+
+// ------------------------------------------------------------------ geometry helpers
+/** distance along the axis from a to b */
+function du(m: Match, a: Fighter, b: Fighter): number {
+  return (b.px - a.px) * m.ax + (b.pz - a.pz) * m.az;
+}
+function isGrounded(f: Fighter): boolean {
+  return f.py <= 0 && f.vy <= 0;
+}
+
+// ------------------------------------------------------------------ the step
+export function step(m: Match, in0: FrameInput, in1: FrameInput): void {
+  m.events.length = 0;
+  m.frame++;
+  if (m.slowmo > 0) m.slowmo--;
+
+  if (m.phase === PH.MATCH_END) { m.phaseF++; return; }
+  if (m.phase === PH.INTRO) {
+    m.phaseF++;
+    for (const f of m.f) { f.stF++; }
+    if (m.phaseF >= m.cfg.introFrames) { m.phase = PH.FIGHT; m.phaseF = 0; m.events.push({ t: 'fight' }); }
+    return;
+  }
+  const live = m.phase === PH.FIGHT;
+  const inputs = live ? [in0, in1] : [NO_INPUT, NO_INPUT];
+
+  if (m.hitstop > 0) {
+    // the world is frozen, but what the thumbs draw now is kept for the moment it thaws
+    m.hitstop--;
+    for (let i = 0; i < 2; i++) bufferInput(m.f[i], inputs[i]);
+    return;
+  }
+
+  for (let i = 0; i < 2; i++) think(m, m.f[i], m.f[1 - i], inputs[i]);
+  integrate(m);
+  resolveHits(m);
+  for (let i = 0; i < 2; i++) throwStep(m, m.f[i], m.f[1 - i]);
+  roundLogic(m);
+}
+
+// ------------------------------------------------------------------ input buffering
+function bufferInput(f: Fighter, inp: FrameInput): void {
+  if (inp.strike) { f.buf = inp.strike; f.bufF = TUNE.buffer; f.bufRefine = 0; }
+  if (inp.refine) {
+    if (!applyRefine(f, inp.refine) && f.bufF > 0) f.bufRefine = inp.refine;
+  }
+}
+
+function applyRefine(f: Fighter, how: number): boolean {
+  if (f.st !== ST.ATTACK || f.move < 0 || f.moveHit !== 0) return false;
+  if (f.moveF > TUNE.refineWindow) return false;
+  const mv = moveOf(f.char, f.move);
+  const target = how === REFINE.HEAVY ? mv.heavy : how === REFINE.HOOK ? mv.hook : undefined;
+  if (!target) return false;
+  const next = moveIndex(ROSTER[f.char], target);
+  if (moveOf(f.char, next).startup <= f.moveF) return false;
+  f.move = next;
+  return true;
+}
+
+// ------------------------------------------------------------------ the state machine
+function think(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
+  f.stF++;
+  if (f.invul > 0) f.invul--;
+  if (f.bufF > 0) { f.bufF--; if (f.bufF === 0) { f.buf = 0; f.bufRefine = 0; } }
+  const hadRefine = inp.refine;
+  if (inp.strike) { f.buf = inp.strike; f.bufF = TUNE.buffer; f.bufRefine = 0; }
+  if (hadRefine && !applyRefine(f, hadRefine) && f.bufF > 0) f.bufRefine = hadRefine;
+  f.sinceBlock++;
+  if (f.sinceBlock > TUNE.guardRegenDelay && f.guard < TUNE.guardMax) f.guard = Math.min(TUNE.guardMax, f.guard + TUNE.guardRegen);
+
+  const def = ROSTER[f.char];
+  switch (f.st) {
+    case ST.IDLE: case ST.WALK: case ST.CROUCH:
+      neutral(m, f, o, inp);
+      break;
+    case ST.PREJUMP:
+      f.vu = 0;
+      if (f.stF >= TUNE.prejump) {
+        setState(f, ST.JUMP);
+        f.vy = TUNE.jumpVy;
+        f.vu = f.jdir * TUNE.jumpVu;
+        f.airAttacked = 0;
+        m.events.push({ t: 'jump', p: f.id });
+      }
+      break;
+    case ST.JUMP:
+      f.vy -= TUNE.gravity;
+      if (f.bufF > 0 && !f.airAttacked && f.py > 0.15) startStrike(m, f, o, f.buf);
+      break;
+    case ST.LAND:
+      f.vu = 0; f.vw = 0;
+      if (f.stF >= TUNE.landRec) neutral(m, f, o, inp);
+      break;
+    case ST.DASH: {
+      // a second flick the same way, with a cell of Light: Flashstep, behind them
+      if (inp.act && f.stF <= TUNE.flashWindow && dashWay(inp.act, f.facing) === 1 && f.meter >= TUNE.flashCost) { startFlash(m, f, o, 1); break; }
+      const k = 1 - f.stF / (TUNE.dashFrames + 2);
+      f.vu = f.facing * TUNE.dashV * k;
+      if (f.stF >= TUNE.dashStrikeFrom && f.bufF > 0) { startStrike(m, f, o, f.buf); break; }
+      if (f.stF >= TUNE.dashFrames || (f.stF >= TUNE.dashGuardFrom && (inp.act || inp.crouch))) neutral(m, f, o, inp);
+      break;
+    }
+    case ST.BACKDASH: {
+      // a second flick back: Fade, out of reach
+      if (inp.act && f.stF <= TUNE.flashWindow && dashWay(inp.act, f.facing) === -1 && f.meter >= TUNE.flashCost) { startFlash(m, f, o, -1); break; }
+      const k = 1 - f.stF / (TUNE.backdashFrames + 2);
+      f.vu = -f.facing * TUNE.backdashV * k;
+      if (f.stF >= TUNE.backdashFrames || (f.stF >= TUNE.backdashGuardFrom && inp.act)) neutral(m, f, o, inp);
+      break;
+    }
+    case ST.SLIP: {
+      const k = 1 - f.stF / (TUNE.slipFrames + 1);
+      f.vw = f.slipDir * TUNE.slipV * k;
+      f.vu = 0;
+      if (f.stF >= TUNE.slipStrikeFrom && f.bufF > 0) { f.vw = 0; startStrike(m, f, o, f.buf); break; }
+      if (f.stF >= TUNE.slipFrames) { f.vw = 0; neutral(m, f, o, inp); }
+      break;
+    }
+    case ST.ATTACK:
+      advanceAttack(m, f, o, inp);
+      break;
+    case ST.FLASH:
+      f.vu = 0; f.vw = 0; f.vy = 0;
+      if (f.stF === TUNE.flashVanish) {
+        // behind them as they are now, not where they were when she vanished
+        if (f.flashDir > 0) { const t = flashTarget(m, f, o, 1); f.flashX = t[0]; f.flashZ = t[1]; }
+        f.px = f.flashX; f.pz = f.flashZ;
+        const d = du(m, f, o);
+        if (abs(d) > 0.02) f.facing = d > 0 ? 1 : -1;
+        m.events.push({ t: 'appear', p: f.id, x: f.px, z: f.pz });
+      }
+      if (f.stF >= TUNE.flashVanish + TUNE.flashStrikeFrom && f.bufF > 0) { startStrike(m, f, o, f.buf); break; }
+      if (f.stF >= TUNE.flashVanish + TUNE.flashRecover) neutral(m, f, o, inp);
+      break;
+    case ST.HITSTUN: case ST.BLOCKSTUN: case ST.GUARDBREAK: case ST.TECH:
+      f.vu *= TUNE.stunDecay;
+      if (f.st === ST.BLOCKSTUN) f.guarding = inp.hold ? (inp.crouch ? 2 : 1) : f.guarding;
+      // stun N means N frames after the impact frame; the fighter acts on the frame after that
+      if (f.stun <= 0) {
+        if (f.st === ST.HITSTUN || f.st === ST.GUARDBREAK) endCombo(f);
+        neutral(m, f, o, inp);
+      } else f.stun--;
+      break;
+    case ST.AIR:
+      f.vy -= TUNE.gravity * (1 + TUNE.juggleGravity * f.juggle);
+      f.vu *= 0.985;
+      break;
+    case ST.KNOCKDOWN:
+      f.vu *= 0.85;
+      if (--f.stun <= 0) { setState(f, ST.GETUP); f.invul = TUNE.getupInvul; }
+      break;
+    case ST.GETUP:
+      if (f.stF >= RISE_FRAMES) { endCombo(f); neutral(m, f, o, inp); }
+      break;
+    case ST.KO:
+      f.vu *= 0.9;
+      if (!isGrounded(f)) f.vy -= TUNE.gravity;
+      break;
+    case ST.WIN:
+      f.vu = 0;
+      break;
+    default:
+      break; // THROW / GRABBED run in throwStep
+  }
+  void def;
+}
+
+/** +1 if a dash act goes toward the opponent, -1 away, 0 if it isn't a dash. */
+function dashWay(act: number, facing: number): number {
+  if (act === ACT.DASH_R) return facing > 0 ? 1 : -1;
+  if (act === ACT.DASH_L) return facing < 0 ? 1 : -1;
+  return 0;
+}
+
+/** Vanish into light: invulnerable while gone, back a moment later behind them (or, for a Fade, well away). */
+function startFlash(m: Match, f: Fighter, o: Fighter, dir: number): void {
+  f.meter -= TUNE.flashCost;
+  setState(f, ST.FLASH);
+  f.flashDir = dir; f.vu = 0; f.vw = 0; f.vy = 0; f.crouch = 0; f.guarding = 0;
+  f.invul = TUNE.flashVanish + 2;
+  const t = flashTarget(m, f, o, dir);
+  f.flashX = t[0]; f.flashZ = t[1];
+  m.events.push({ t: 'flash', p: f.id, dir, x: f.px, z: f.pz, tx: f.flashX, tz: f.flashZ });
+}
+
+/** Where a Flashstep lands (just behind them) or a Fade ends (well back). Facing is frozen while she is gone. */
+function flashTarget(m: Match, f: Fighter, o: Fighter, dir: number): [number, number] {
+  const sx = m.ax * f.facing, sz = m.az * f.facing; // toward the opponent
+  let tx: number, tz: number;
+  if (dir > 0) {
+    tx = o.px + sx * TUNE.flashBehind; tz = o.pz + sz * TUNE.flashBehind;
+    // their back is to the wall: there is no behind, so arrive right in front of them instead
+    if (abs(clamp(tx, -TUNE.arenaX, TUNE.arenaX) - tx) + abs(clamp(tz, -TUNE.arenaZ, TUNE.arenaZ) - tz) > 0.15) {
+      tx = o.px - sx * 0.9; tz = o.pz - sz * 0.9;
+    }
+  } else {
+    tx = f.px - sx * TUNE.fadeDist; tz = f.pz - sz * TUNE.fadeDist;
+  }
+  return [clamp(tx, -TUNE.arenaX, TUNE.arenaX), clamp(tz, -TUNE.arenaZ, TUNE.arenaZ)];
+}
+
+/** Out of the push boxes: vanished, or a pass-through strike on its way through. */
+function ghost(f: Fighter): boolean {
+  if (f.st === ST.FLASH) return f.stF < TUNE.flashVanish;
+  if (f.st !== ST.ATTACK || f.move < 0) return false;
+  const mv = moveOf(f.char, f.move);
+  return !!mv.passThrough && f.moveF <= mv.startup + mv.active + 4;
+}
+
+function setState(f: Fighter, st: number): void {
+  f.st = st; f.stF = 0;
+  if (st !== ST.ATTACK) { f.move = f.st === ST.THROW ? f.move : -1; }
+}
+
+function endCombo(f: Fighter): void {
+  f.comboHits = 0; f.comboDmg = 0; f.juggle = 0;
+}
+
+/** Standing, walking or crouching: the left thumb steers, the right thumb strikes. */
+function neutral(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
+  const def = ROSTER[f.char];
+  f.vw = 0; f.vy = 0;
+  if (f.bufF > 0) { startStrike(m, f, o, f.buf); return; }
+  if (inp.act) {
+    const a = inp.act;
+    if (a === ACT.JUMP_UP || a === ACT.JUMP_R || a === ACT.JUMP_L) {
+      setState(f, ST.PREJUMP);
+      f.jdir = a === ACT.JUMP_R ? 1 : a === ACT.JUMP_L ? -1 : 0;
+      f.crouch = 0; f.guarding = 0;
+      return;
+    }
+    if (a === ACT.DASH_R || a === ACT.DASH_L) {
+      const dir = a === ACT.DASH_R ? 1 : -1;
+      setState(f, dir === f.facing ? ST.DASH : ST.BACKDASH);
+      f.crouch = 0; f.guarding = 0;
+      m.events.push({ t: 'dash', p: f.id, dir: dir === f.facing ? 1 : -1 });
+      return;
+    }
+    if (a === ACT.SLIP_NEAR || a === ACT.SLIP_FAR) {
+      setState(f, ST.SLIP);
+      f.slipDir = a === ACT.SLIP_NEAR ? -1 : 1;
+      f.crouch = 0; f.guarding = 0;
+      m.events.push({ t: 'slip', p: f.id, dir: f.slipDir });
+      return;
+    }
+  }
+  if (inp.crouch) {
+    if (f.st !== ST.CROUCH) setState(f, ST.CROUCH);
+    f.crouch = 1; f.vu = 0; f.walk = 0;
+    f.guarding = inp.hold ? 2 : 0;
+    return;
+  }
+  f.crouch = 0;
+  const intent = clamp(inp.walk / 100, -1, 1);
+  if (intent > 0.04 || intent < -0.04) {
+    const toward = (intent > 0 ? 1 : -1) === f.facing;
+    f.vu = intent * (toward ? def.walkFwd : def.walkBack);
+    if (f.st !== ST.WALK) setState(f, ST.WALK);
+    f.walk = intent * f.facing; // + = forward
+    f.guarding = inp.hold && !toward ? 1 : 0;
+    if (toward) f.meter = Math.min(TUNE.meterMax, f.meter + 0.02);
+  } else {
+    f.vu = 0; f.walk = 0;
+    if (f.st !== ST.IDLE) setState(f, ST.IDLE);
+    f.guarding = inp.hold ? 1 : 0;
+  }
+}
+
+/** Which move a stroke means, here and now. */
+export function resolveStrike(f: Fighter, code: number): MoveDef | null {
+  const c = decodeStrike(code);
+  const def = ROSTER[f.char];
+  const id = (s: string) => def.moves[moveIndex(def, s)];
+  const airborne = f.st === ST.JUMP;
+  if (c.kind === SK.SUPER) {
+    const sup = def.moves.find((x) => x.kind === 'super');
+    return sup && !airborne && f.meter >= (sup.meterCost ?? 0) ? sup : null;
+  }
+  if (airborne) return c.kind === SK.DOWN ? id('air_axe') : id('air_kick');
+  const band = c.band === BAND.HIGH ? 'high' : c.band === BAND.LOW ? 'low' : 'mid';
+  switch (c.kind) {
+    case SK.TAP: return f.crouch ? id('crouch_jab') : id('jab');
+    case SK.HORIZ: return c.dir === f.facing ? id(`straight_${band}_l`) : id('grab');
+    case SK.UP: return id('rising_l');
+    case SK.DOWN: return id('overhead_l');
+    case SK.HOOK: return id(`hook_${band}_l`);
+    case SK.GRAB: return id('grab');
+    default: return null;
+  }
+}
+
+function startStrike(m: Match, f: Fighter, o: Fighter, code: number): void {
+  const mv = resolveStrike(f, code);
+  f.buf = 0; f.bufF = 0;
+  if (!mv) return;
+  const c = decodeStrike(code);
+  const idx = moveIndex(ROSTER[f.char], mv.id);
+  const wasJump = f.st === ST.JUMP;
+  f.st = ST.ATTACK; f.stF = 0;
+  f.move = idx; f.moveHit = 0; f.chargeF = 0; f.windF = 0;
+  f.crouch = mv.kind === 'crouch' ? 1 : 0;
+  f.guarding = 0;
+  // how the stroke was drawn: fast strokes start sooner but land softer, slow ones wind up bigger
+  const canSpeed = mv.kind !== 'jab' && mv.kind !== 'crouch' && mv.kind !== 'air' && mv.kind !== 'grab' && mv.kind !== 'super';
+  f.speed = canSpeed ? c.speed : SPEED.NORMAL;
+  f.moveF = f.speed === SPEED.FAST ? 3 : 1;
+  f.windF = f.speed === SPEED.SLOW ? 3 : 0;
+  f.dmgMul = f.speed === SPEED.FAST ? 0.88 : f.speed === SPEED.SLOW ? 1.12 : 1;
+  f.atkX = m.ax * f.facing; f.atkZ = m.az * f.facing;
+  if (wasJump) f.airAttacked = 1;
+  else { f.vu = 0; f.vy = 0; }
+  f.vw = 0;
+  if (mv.meterCost) {
+    // the light gathers: everything freezes, and she can't be touched until the strike is through
+    f.meter -= mv.meterCost;
+    f.invul = mv.startup + mv.active + 1;
+    m.hitstop = Math.max(m.hitstop, mv.superFreeze ?? 0);
+    m.events.push({ t: 'super', p: f.id });
+  }
+  m.events.push({ t: 'start', p: f.id, move: idx });
+  if (f.bufRefine) { const r = f.bufRefine; f.bufRefine = 0; if (applyRefine(f, r)) m.events.push({ t: 'refine', p: f.id, move: f.move, how: r === REFINE.HEAVY ? 'heavy' : 'hook' }); }
+  void o;
+}
+
+function advanceAttack(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
+  let mv = moveOf(f.char, f.move);
+  if (inp.refine && f.moveHit === 0) {
+    // (applied in think(); report it here so audio and the trail overlay know)
+  }
+  const inAir = mv.air;
+  if (inAir) {
+    f.vy -= TUNE.gravity;
+  } else {
+    f.vy = 0;
+  }
+  if (f.windF > 0) { f.windF--; return; }
+  const chargeAt = mv.startup - 5;
+  if (mv.chargeable && f.moveF === chargeAt && inp.charge && f.chargeF < TUNE.chargeMax) {
+    f.chargeF++;
+    f.vu = 0;
+    return;
+  }
+  f.moveF++;
+  mv = moveOf(f.char, f.move);
+  const total = totalFrames(mv);
+  // the step into the strike goes where the strike was aimed (not where the axis has turned since): a slip
+  // that has stepped off the line stays off it
+  if (!inAir) {
+    // a pass-through strike stands still while it gathers, then the whole distance goes in the active frames: a streak
+    const first = mv.passThrough ? mv.startup : 1, last = mv.startup + mv.active - 1;
+    f.vu = 0;
+    if (f.moveF >= first && f.moveF <= last) { const s = mv.advance / (last - first + 1); f.px += f.atkX * s; f.pz += f.atkZ * s; }
+  }
+  // homing strikes keep finding their target until they're out
+  if (mv.tracking && f.moveF < mv.startup) {
+    const dx = o.px - f.px, dz = o.pz - f.pz;
+    const d = Math.sqrt(dx * dx + dz * dz);
+    if (d > 0.05) { f.atkX = dx / d; f.atkZ = dz / d; }
+  }
+  // STRIKELIGHT cancels any strike on the ground, at any point: full Light and a bolt always answer
+  if (f.bufF > 0 && !mv.air && mv.kind !== 'super' && decodeStrike(f.buf).kind === SK.SUPER && resolveStrike(f, f.buf)) {
+    startStrike(m, f, o, f.buf);
+    return;
+  }
+  // cancel into the next strike of a string once this one has connected
+  if (mv.cancel && f.moveHit && f.bufF > 0 && f.moveF >= mv.cancel[0] && f.moveF <= mv.cancel[1]) {
+    startStrike(m, f, o, f.buf);
+    return;
+  }
+  if (f.moveF > total) {
+    if (f.moveHit === 0) m.events.push({ t: 'whiff', p: f.id, move: f.move });
+    setState(f, inp.crouch ? ST.CROUCH : ST.IDLE);
+    f.crouch = inp.crouch ? 1 : 0;
+    f.vu = 0;
+  }
+}
+
+// ------------------------------------------------------------------ movement and collision
+function integrate(m: Match): void {
+  const nx = m.az, nz = -m.ax; // into the screen
+  for (const f of m.f) {
+    f.px += m.ax * f.vu + nx * f.vw;
+    f.pz += m.az * f.vu + nz * f.vw;
+    f.py += f.vy;
+    if (f.py <= 0 && f.vy <= 0 && (f.py < 0 || f.vy < 0)) land(m, f);
+    if (f.py < 0) f.py = 0;
+  }
+  // push boxes: grounded fighters can't overlap along the axis (an airborne one can pass over)
+  const a = m.f[0], b = m.f[1];
+  const d = du(m, a, b);
+  const lateral = abs((b.px - a.px) * nx + (b.pz - a.pz) * nz);
+  const overlapY = a.py < 0.7 && b.py < 0.7;
+  const solid = !ghost(a) && !ghost(b);
+  if (solid && overlapY && lateral < 0.45 && abs(d) < TUNE.minSep) {
+    const s = d === 0 ? a.facing : d > 0 ? 1 : -1;
+    const push = (TUNE.minSep - abs(d)) / 2;
+    a.px -= m.ax * push * s; a.pz -= m.az * push * s;
+    b.px += m.ax * push * s; b.pz += m.az * push * s;
+  }
+  for (const f of m.f) {
+    const cx = clamp(f.px, -TUNE.arenaX, TUNE.arenaX), cz = clamp(f.pz, -TUNE.arenaZ, TUNE.arenaZ);
+    const hitWall = cx !== f.px || cz !== f.pz;
+    f.px = cx; f.pz = cz;
+    if (hitWall) { if (f.wall < 0) m.events.push({ t: 'wall', p: f.id }); f.wall = 0; } else if (f.wall >= 0) f.wall = f.wall > 30 ? -1 : f.wall + 1;
+  }
+  // a wall stops one fighter: make sure the other can't stand inside them
+  const d2 = du(m, a, b);
+  if (solid && overlapY && abs(d2) < TUNE.minSep - 0.02 && lateral < 0.45) {
+    const s = d2 === 0 ? a.facing : d2 > 0 ? 1 : -1;
+    const fix = TUNE.minSep - abs(d2);
+    const mover = a.wall === 0 ? b : a;
+    const dir = mover === a ? -s : s;
+    mover.px += m.ax * fix * dir; mover.pz += m.az * fix * dir;
+  }
+  // the axis follows the pair (that is what makes a slip circle round); it never flips
+  const dx = b.px - a.px, dz = b.pz - a.pz;
+  const hd = Math.sqrt(dx * dx + dz * dz);
+  if (hd > 0.3) {
+    let ux = dx / hd, uz = dz / hd;
+    if (ux * m.ax + uz * m.az < 0) { ux = -ux; uz = -uz; }
+    m.ax = ux; m.az = uz;
+  }
+  // auto-face when free to turn
+  for (let i = 0; i < 2; i++) {
+    const f = m.f[i], o = m.f[1 - i];
+    const canTurn = f.st === ST.IDLE || f.st === ST.WALK || f.st === ST.CROUCH || f.st === ST.LAND ||
+      f.st === ST.HITSTUN || f.st === ST.BLOCKSTUN || f.st === ST.GETUP || f.st === ST.PREJUMP || f.st === ST.KNOCKDOWN;
+    const d3 = du(m, f, o);
+    if (canTurn && abs(d3) > 0.04) f.facing = d3 > 0 ? 1 : -1;
+  }
+}
+
+function land(m: Match, f: Fighter): void {
+  f.py = 0;
+  const vy = f.vy;
+  f.vy = 0;
+  if (f.st === ST.JUMP || (f.st === ST.ATTACK && moveOf(f.char, f.move).air)) {
+    setState(f, ST.LAND); f.vu = 0; f.move = -1;
+    m.events.push({ t: 'land', p: f.id, hard: false });
+  } else if (f.st === ST.AIR) {
+    if (f.hp <= 0) { setState(f, ST.KO); }
+    else { setState(f, ST.KNOCKDOWN); f.stun = TUNE.knockdownFrames; f.knockdowns++; m.events.push({ t: 'knockdown', p: f.id }); }
+    m.events.push({ t: 'land', p: f.id, hard: vy < -0.05 });
+  }
+}
+
+// ------------------------------------------------------------------ hurtboxes and hitboxes
+// capsules in fighter-local space: [u0, y0, u1, y1, r]; u is forward
+type Cap = [number, number, number, number, number];
+const HURT_STAND: Cap[] = [[0, 0.1, 0.02, 0.86, 0.16], [0.02, 0.95, 0.03, 1.38, 0.2], [0.04, 1.58, 0.04, 1.6, 0.13]];
+const HURT_CROUCH: Cap[] = [[0, 0.1, 0.06, 0.45, 0.2], [0.1, 0.55, 0.14, 0.9, 0.22], [0.18, 1.04, 0.18, 1.06, 0.13]];
+const HURT_AIR: Cap[] = [[0, 0.3, 0.02, 0.9, 0.2], [0.02, 0.95, 0.03, 1.32, 0.2], [0.04, 1.48, 0.04, 1.5, 0.13]];
+const HURT_LYING: Cap[] = [[-0.7, 0.14, 0.6, 0.14, 0.16]];
+
+export function hurtboxes(f: Fighter): Cap[] {
+  if (f.st === ST.KNOCKDOWN || f.st === ST.KO) return HURT_LYING;
+  if (f.st === ST.JUMP || f.st === ST.AIR || f.py > 0.2) return HURT_AIR;
+  if (f.crouch) return HURT_CROUCH;
+  const base = HURT_STAND;
+  // the extended limb is part of you: whiff it and it can be hit
+  if (f.st === ST.ATTACK && f.move >= 0) {
+    const mv = moveOf(f.char, f.move);
+    const end = mv.startup + mv.active + Math.floor(mv.recovery * 0.6);
+    if (f.moveF >= mv.startup && f.moveF <= end) {
+      const [ax, ay] = limbAnchor(mv);
+      const tx = ax + (mv.to[0] - ax) * 0.85, ty = ay + (mv.to[1] - ay) * 0.85;
+      return [...base, [ax, ay, tx, ty, 0.08]];
+    }
+  }
+  return base;
+}
+
+export function limbAnchor(mv: MoveDef): [number, number] {
+  return mv.limb === 'handL' || mv.limb === 'handR' ? [0.04, 1.4] : [0.0, 0.92];
+}
+
+/** The strike's tip at a given move frame (fighter-local), or null outside the active frames. */
+export function hitTip(mv: MoveDef, moveF: number): [number, number] | null {
+  if (moveF < mv.startup || moveF > mv.startup + mv.active - 1) return null;
+  const t = mv.active > 1 ? (moveF - mv.startup) / (mv.active - 1) : 1;
+  return [mv.from[0] + (mv.to[0] - mv.from[0]) * t, mv.from[1] + (mv.to[1] - mv.from[1]) * t];
+}
+
+interface PendingHit { a: Fighter; d: Fighter; mv: MoveDef; tipU: number; tipY: number; du: number }
+
+function detect(m: Match, a: Fighter, d: Fighter): PendingHit | null {
+  if (a.st !== ST.ATTACK || a.move < 0 || a.moveHit) return null;
+  const mv = moveOf(a.char, a.move);
+  const tip = hitTip(mv, a.moveF);
+  if (!tip) return null;
+  if (d.invul > 0 || d.st === ST.GRABBED || d.st === ST.THROW || d.st === ST.KO) return null;
+  const dx = d.px - a.px, dz = d.pz - a.pz;
+  const along = dx * a.atkX + dz * a.atkZ;
+  const across = dx * a.atkZ - dz * a.atkX;
+  const tol = mv.tracking ? TUNE.trackingTol : TUNE.lateralTol;
+  if (abs(across) > tol + mv.r) return null;
+  if (mv.level === LV.THROW) {
+    if (along > mv.to[0] + 0.32 || along < 0) return null;
+    const throwable = isGrounded(d) && !d.crouch && d.st !== ST.HITSTUN && d.st !== ST.BLOCKSTUN &&
+      d.st !== ST.AIR && d.st !== ST.KNOCKDOWN && d.st !== ST.GETUP && d.st !== ST.JUMP && d.st !== ST.PREJUMP && d.st !== ST.TECH;
+    return throwable ? { a, d, mv, tipU: tip[0], tipY: tip[1], du: along } : null;
+  }
+  // highs pass over a crouching fighter
+  if (mv.level === LV.HIGH && d.crouch && isGrounded(d)) return null;
+  // a streak sweeps everything it went through this frame, not only what is ahead of it now
+  if (mv.passThrough && d.py < 0.8) {
+    const stepLen = mv.advance / mv.active;
+    if (along >= -stepLen - 0.25 && along <= 0.3) return { a, d, mv, tipU: tip[0], tipY: tip[1], du: along };
+  }
+  const [ax, ay] = limbAnchor(mv);
+  // defender's capsules in the attacker's frame: the defender faces back toward the attacker
+  const dFacesA = (d.facing * m.ax) * -a.atkX + (d.facing * m.az) * -a.atkZ >= 0 ? 1 : -1;
+  const yOff = d.py - a.py;
+  for (const c of hurtboxes(d)) {
+    const u0 = along - c[0] * dFacesA, u1 = along - c[2] * dFacesA;
+    const dist2 = segSegDist2(ax, ay, tip[0], tip[1], u0, c[1] + yOff, u1, c[3] + yOff);
+    const rr = mv.r + c[4];
+    if (dist2 <= rr * rr) return { a, d, mv, tipU: tip[0], tipY: tip[1], du: along };
+  }
+  return null;
+}
+
+function resolveHits(m: Match): void {
+  const h0 = detect(m, m.f[0], m.f[1]);
+  const h1 = detect(m, m.f[1], m.f[0]);
+  // both are decided before either lands, so a trade is symmetric
+  if (h0) applyHit(m, h0);
+  if (h1) applyHit(m, h1);
+}
+
+function applyHit(m: Match, h: PendingHit): void {
+  const { a, d, mv } = h;
+  const toward = du(m, a, d) >= 0 ? 1 : -1; // +axis direction from attacker to defender
+  // a strike that goes straight through flings them back the way the attacker came
+  const travel = a.atkX * m.ax + a.atkZ * m.az >= 0 ? 1 : -1;
+  const away = mv.passThrough ? -travel : toward;
+  const back = !mv.passThrough && d.facing * du(m, d, a) < 0; // the attacker is behind them
+  const iu = Math.min(h.tipU, h.du - 0.14);
+  const x = a.px + a.atkX * iu, z = a.pz + a.atkZ * iu, y = a.py + h.tipY;
+  const heavy = mv.weight === 'heavy';
+
+  if (mv.level === LV.THROW) {
+    a.moveHit = 1;
+    setState(a, ST.THROW); a.grabF = 0; a.vu = 0;
+    setState(d, ST.GRABBED); d.grabF = 0; d.vu = 0; d.vw = 0; d.crouch = 0; d.guarding = 0;
+    d.buf = 0; d.bufF = 0;
+    // pull them in close
+    const want = 0.62;
+    d.px = a.px + a.facing * m.ax * want; d.pz = a.pz + a.facing * m.az * want;
+    a.move = moveIndex(ROSTER[a.char], mv.id);
+    m.events.push({ t: 'grab', a: a.id, d: d.id });
+    m.hitstop = Math.max(m.hitstop, mv.hitstop);
+    return;
+  }
+
+  const fullCharge = mv.chargeable && a.chargeF >= TUNE.chargeFull;
+  const lvl = mv.level;
+  const grounded = isGrounded(d);
+  const guardOK = grounded && (d.st === ST.IDLE || d.st === ST.WALK || d.st === ST.CROUCH || d.st === ST.BLOCKSTUN || d.st === ST.LAND && d.stF >= TUNE.landRec);
+  const blocked = guardOK && (
+    (d.guarding === 1 && (lvl === LV.HIGH || lvl === LV.MID || lvl === LV.OVERHEAD)) ||
+    (d.guarding === 2 && lvl === LV.LOW)
+  );
+
+  if (blocked) {
+    a.moveHit = 2;
+    d.sinceBlock = 0;
+    d.hp = Math.max(1, d.hp - mv.chip);
+    d.guard -= mv.guardDmg + (fullCharge ? 999 : 0);
+    a.meter = Math.min(TUNE.meterMax, a.meter + mv.guardDmg * TUNE.meterBlockA * (mv.meterCost ? 0 : 1));
+    d.meter = Math.min(TUNE.meterMax, d.meter + mv.guardDmg * TUNE.meterBlockD);
+    if (d.guard <= 0) {
+      d.guard = TUNE.guardAfterBreak;
+      setState(d, ST.GUARDBREAK); d.stun = TUNE.guardBreakFrames; d.guarding = 0; d.crouch = 0;
+      d.vu = away * 0.06;
+      m.events.push({ t: 'guardbreak', p: d.id, x, y, z });
+      m.hitstop = Math.max(m.hitstop, 12);
+      return;
+    }
+    const crouched = d.guarding === 2;
+    setState(d, ST.BLOCKSTUN); d.stun = mv.blockstun; d.crouch = crouched ? 1 : 0;
+    d.guarding = crouched ? 2 : 1;
+    d.vu = away * mv.pushBlock * (1 - TUNE.stunDecay);
+    m.hitstop = Math.max(m.hitstop, Math.max(4, mv.hitstop - 3));
+    m.events.push({ t: 'block', a: a.id, d: d.id, move: a.move, level: lvl, x, y, z, power: heavy ? 0.7 : 0.35 });
+    return;
+  }
+
+  // it lands
+  a.moveHit = 1;
+  const counter = d.st === ST.ATTACK && d.move >= 0 && d.moveF < moveOf(d.char, d.move).startup;
+  const comboing = d.st === ST.HITSTUN || d.st === ST.AIR || d.st === ST.GUARDBREAK;
+  if (!comboing) { d.comboHits = 0; d.comboDmg = 0; d.juggle = 0; }
+  const scale = d.comboHits === 0 ? 1 : Math.max(TUNE.comboFloor, 1 - TUNE.comboScale * d.comboHits);
+  let dmg = mv.damage * a.dmgMul * scale * (counter ? TUNE.counterDamage : 1) * (back ? TUNE.backHit : 1);
+  dmg = Math.floor(dmg + 0.5);
+  d.hp = Math.max(0, d.hp - dmg);
+  d.comboHits++; d.comboDmg += dmg;
+  d.lastHitBy = a.move; d.hitDir = away;
+  if (!mv.meterCost) a.meter = Math.min(TUNE.meterMax, a.meter + dmg * TUNE.meterHit);
+  d.meter = Math.min(TUNE.meterMax, d.meter + dmg * TUNE.meterHurt);
+  d.crouch = 0; d.guarding = 0; d.buf = 0; d.bufF = 0;
+  const ko = d.hp <= 0;
+  const airborne = !grounded || d.st === ST.AIR;
+  let launch = false, kd = false;
+  if (ko) {
+    setState(d, ST.AIR);
+    d.vy = Math.max(0.085, mv.launchVy ?? 0); d.vu = away * 0.07; d.py = Math.max(d.py, 0.01);
+    launch = true;
+  } else if (mv.launchVy && !airborne) {
+    setState(d, ST.AIR);
+    d.vy = mv.launchVy; d.vu = away * 0.012; d.py = 0.01; d.juggle = 1;
+    launch = true;
+  } else if (airborne) {
+    // juggle: each hit pops them less, and gravity grows, so every combo ends
+    setState(d, ST.AIR);
+    d.juggle++;
+    d.vy = Math.max(0.03, 0.078 - 0.01 * d.juggle);
+    d.vu = away * (0.012 + mv.pushHit * 0.03);
+    d.py = Math.max(d.py, 0.01);
+    launch = true;
+  } else if (mv.knockdown) {
+    setState(d, ST.AIR);
+    d.vy = 0.062; d.vu = away * 0.045; d.py = 0.01; d.juggle = 2;
+    kd = true;
+  } else {
+    setState(d, ST.HITSTUN);
+    d.stun = mv.hitstun + (counter ? TUNE.counterStun : 0);
+    d.vu = away * mv.pushHit * (1 - TUNE.stunDecay);
+  }
+  const power = Math.min(1, (heavy ? 0.75 : 0.42) + (counter ? 0.15 : 0) + (launch || kd ? 0.15 : 0) + (ko ? 0.4 : 0));
+  m.hitstop = Math.max(m.hitstop, mv.hitstop + (counter ? 2 : 0) + (ko ? 6 : 0));
+  m.events.push({ t: 'hit', a: a.id, d: d.id, move: a.move, level: lvl, dmg, counter, back, x, y, z, power, launch, kd, ko, combo: d.comboHits });
+}
+
+// ------------------------------------------------------------------ throws
+function throwStep(m: Match, a: Fighter, d: Fighter): void {
+  if (a.st !== ST.THROW || d.st !== ST.GRABBED) {
+    if (a.st === ST.THROW) {
+      a.grabF++;
+      if (a.grabF > 56) setState(a, ST.IDLE);
+    }
+    return;
+  }
+  const mv = moveOf(a.char, a.move);
+  a.grabF++; d.grabF++;
+  // break: the same gesture (a swipe back toward yourself) inside the window
+  if (d.bufF > 0 && d.grabF <= (mv.breakWindow ?? 14)) {
+    const c = decodeStrike(d.buf);
+    if (c.kind === SK.GRAB || (c.kind === SK.HORIZ && c.dir !== d.facing)) {
+      d.buf = 0; d.bufF = 0;
+      setState(a, ST.TECH); a.stun = 18; a.vu = -a.facing * 0.075 * (1 - TUNE.stunDecay) * 5;
+      setState(d, ST.TECH); d.stun = 18; d.vu = -d.facing * 0.075 * (1 - TUNE.stunDecay) * 5;
+      a.move = -1;
+      m.hitstop = 8;
+      m.events.push({ t: 'tech', a: a.id, d: d.id, x: (a.px + d.px) / 2, y: 1.2, z: (a.pz + d.pz) / 2 });
+      return;
+    }
+  }
+  const tf = mv.throwFrames ?? 40;
+  if (d.grabF >= tf) {
+    const dmg = Math.floor(mv.damage * (d.comboHits ? 0.6 : 1));
+    d.hp = Math.max(0, d.hp - dmg);
+    a.meter = Math.min(TUNE.meterMax, a.meter + dmg * TUNE.meterHit);
+    const away = du(m, a, d) >= 0 ? 1 : -1;
+    setState(d, ST.AIR); d.vy = 0.07; d.vu = away * 0.06; d.py = 0.01; d.juggle = 3;
+    d.comboHits = 1; d.comboDmg = dmg; d.lastHitBy = a.move; d.hitDir = away;
+    a.grabF = tf; // THROW lingers in throwStep's first branch as recovery
+    m.hitstop = 10;
+    m.events.push({ t: 'throw', a: a.id, d: d.id, dmg, x: d.px, y: 1.1, z: d.pz });
+    if (d.hp <= 0) m.events.push({ t: 'hit', a: a.id, d: d.id, move: a.move, level: LV.THROW, dmg, counter: false, back: false, x: d.px, y: 1.1, z: d.pz, power: 1, launch: true, kd: false, ko: true, combo: 1 });
+  }
+}
+
+// ------------------------------------------------------------------ rounds
+function roundLogic(m: Match): void {
+  const [a, b] = m.f;
+  if (m.phase === PH.FIGHT) {
+    if (m.cfg.training) {
+      for (const f of m.f) if (f.st === ST.IDLE && f.comboHits === 0 && f.hp < ROSTER[f.char].hp) f.hp = ROSTER[f.char].hp;
+      return;
+    }
+    m.timer--;
+    const koA = a.hp <= 0, koB = b.hp <= 0;
+    if (koA || koB || m.timer <= 0) {
+      let w: number;
+      if (koA && koB) w = 2;
+      else if (koA) w = 1;
+      else if (koB) w = 0;
+      else {
+        const ra = a.hp / ROSTER[a.char].hp, rb = b.hp / ROSTER[b.char].hp;
+        w = ra > rb ? 0 : rb > ra ? 1 : 2;
+        m.events.push({ t: 'timeup' });
+      }
+      m.roundWinner = w;
+      if (w === 0 || w === 2) m.wins[0]++;
+      if (w === 1 || w === 2) m.wins[1]++;
+      if (koA) m.events.push({ t: 'ko', p: 0, x: a.px, y: 1, z: a.pz });
+      if (koB) m.events.push({ t: 'ko', p: 1, x: b.px, y: 1, z: b.pz });
+      m.phase = PH.KO; m.phaseF = 0;
+      m.slowmo = koA || koB ? 54 : 0;
+      const perfect = w < 2 && m.f[w].hp >= ROSTER[m.f[w].char].hp;
+      m.events.push({ t: 'roundEnd', winner: w, perfect });
+    }
+    return;
+  }
+  if (m.phase === PH.KO) {
+    m.phaseF++;
+    if (m.phaseF === 70 && m.roundWinner < 2) {
+      const w = m.f[m.roundWinner];
+      if (w.hp > 0 && (w.st === ST.IDLE || w.st === ST.WALK || w.st === ST.CROUCH)) setState(w, ST.WIN);
+    }
+    if (m.phaseF >= TUNE.koFrames) {
+      const need = m.cfg.roundsToWin;
+      if (m.wins[0] >= need || m.wins[1] >= need) {
+        m.phase = PH.MATCH_END; m.phaseF = 0;
+        m.winner = m.wins[0] >= need && m.wins[1] >= need ? 2 : m.wins[0] >= need ? 0 : 1;
+        m.events.push({ t: 'matchEnd', winner: m.winner });
+      } else {
+        m.round++;
+        resetRound(m);
+      }
+    }
+  }
+}
+
+export { ST, PH } from './types';

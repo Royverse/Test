@@ -1,0 +1,758 @@
+// STRIKELIGHT: the browser shell. Loads the rooftop and Vela, runs the 60 Hz sim with a fixed step and interpolated
+// rendering, turns sim events into light, sound, camera and HUD, and wires thumbs, keys and pads into the one input
+// funnel. The sim itself (src/sim) never sees any of this.
+import '@fontsource/chakra-petch/500.css';
+import '@fontsource/chakra-petch/600.css';
+import '@fontsource/chakra-petch/700.css';
+import './style.css';
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+
+import { createMatch, defaultConfig, step } from './sim/match';
+import { hashMatch } from './sim/hash';
+import { LV, NO_INPUT, PH, SK, ST, encodeStrike, type FrameInput, type Match, type SimEvent, type StrikeCmd } from './sim/types';
+import { ROSTER, moveOf } from './fighters';
+import { Bot } from './ai/bot';
+import { selfPlay } from './ai/selfplay';
+import { InputFrame, type GestureEvent } from './input/frame';
+import { KeyboardMapper, GamepadMapper, type PadState } from './input/devices';
+import { probeDevice, chooseTier } from './render/device';
+import { Post } from './render/post';
+import { Stage } from './render/stage';
+import { FighterView, LEVEL_COLOR, type FighterAssets } from './render/fighter';
+import type { RigData } from './render/rig';
+import { FightCam } from './render/camera';
+import { FX } from './render/fx';
+import { Audio } from './audio/audio';
+import { Hud } from './ui/hud';
+import { TouchControls } from './ui/touch';
+import { Menus, loadSettings, saveSettings } from './ui/menu';
+
+const params = new URLSearchParams(location.search);
+const settings = loadSettings();
+const app = document.getElementById('app')!;
+
+// ------------------------------------------------------------------ renderer and device
+const canvas = document.createElement('canvas');
+canvas.className = 'gl';
+app.append(canvas);
+/** no WebGL 2 (switched off, blocklisted, or an old browser): say so plainly instead of leaving a black screen */
+async function noWebGL(): Promise<never> {
+  canvas.remove();
+  const box = document.createElement('div');
+  box.className = 'nogl';
+  box.innerHTML = `<div class="logo small"><span>STRIKE</span><span>LIGHT</span></div>
+    <p>This browser couldn't start 3D graphics (WebGL 2), so the game can't run here.</p>
+    <p class="mute">Try the latest Chrome, Safari or Firefox. On a computer, turn on hardware acceleration in the browser's settings.</p>`;
+  app.append(box);
+  return new Promise<never>(() => { /* stop here: nothing below can run without a renderer */ });
+}
+let renderer: THREE.WebGLRenderer;
+try {
+  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('no webgl2');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
+} catch {
+  renderer = await noWebGL();
+}
+const device = probeDevice(renderer.getContext() as WebGL2RenderingContext);
+const tier = chooseTier(device, params.get('q') || (settings.quality !== 'auto' ? settings.quality : null));
+renderer.setPixelRatio(tier.pixelRatio);
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.info.autoReset = false;
+
+const scene = new THREE.Scene();
+const cam = new FightCam(innerWidth / innerHeight);
+const post = new Post(renderer, tier);
+const audio = new Audio();
+audio.enabled = settings.sound;
+const hud = new Hud(app);
+const touch = new TouchControls(app);
+touch.haptics = settings.haptics;
+
+// ------------------------------------------------------------------ game state
+type Mode = 'loading' | 'title' | 'fight' | 'training' | 'paused' | 'results';
+let mode: Mode = 'loading';
+let pausedFrom: Mode = 'fight';
+let match: Match = createMatch(defaultConfig(1));
+let bots: (Bot | null)[] = [null, null];
+const playerInput = new InputFrame();
+const keyboard = new KeyboardMapper();
+const pad = new GamepadMapper();
+let views: FighterView[] = [];
+let stage: Stage | null = null;
+let fx: FX | null = null;
+let acc = 0;
+let time = 0;
+let last = performance.now();
+let resultsAt = -1;
+let simHold = false; // debug: keep rendering, stop stepping (screenshots)
+let seed = Number(params.get('seed')) || ((Date.now() & 0xffff) | 1);
+const stats = { hits: [0, 0], maxCombo: [0, 0], counters: [0, 0], blocks: [0, 0], supers: [0, 0] };
+let superT = 0; // STRIKELIGHT's freeze: the world drained of colour while she burns
+const juice = { flash: new THREE.Color(), aberration: 0, zoom: 0, sat: 1, exposure: 1, satTarget: 1 };
+const tmpV = new THREE.Vector3();
+const tmpV2 = new THREE.Vector3();
+const tmpV3 = new THREE.Vector3();
+const tmpC = new THREE.Color();
+
+// ------------------------------------------------------------------ menus
+const menus = new Menus(app, settings, {
+  fight: () => startMatch(false),
+  training: () => startMatch(true),
+  resume: () => resume(),
+  restart: () => startMatch(match.cfg.training === true),
+  quit: () => toTitle(),
+  settings: (s, k) => {
+    saveSettings(s);
+    if (k === 'sound') audio.setEnabled(s.sound);
+    if (k === 'haptics') touch.haptics = s.haptics;
+  },
+  sound: (k) => { audio.unlock(); audio.ui(k); },
+});
+hud.pauseBtn.addEventListener('click', () => pause());
+hud.onSuper = () => { if (mode === 'fight' || mode === 'training') playerInput.push({ k: 'strike', cmd: { kind: SK.SUPER, band: 1, dir: 1, speed: 0 } }); };
+
+// ------------------------------------------------------------------ loading
+async function load(): Promise<void> {
+  const base = 'assets/';
+  // where a host can't serve a file type from the page's own files (the claude.ai viewer won't serve .glb or .hdr),
+  // the publish step adds assets/hosted.json: { "vela.glb": "<url>", ... }. Everywhere else it is absent.
+  const hosted: Record<string, string> = await fetch(base + 'hosted.json')
+    .then((r) => (r.ok ? r.text() : '')).then((t) => (t.trimStart().startsWith('{') ? JSON.parse(t) : {})) // a dev server answers with index.html
+    .catch(() => ({}));
+  const src = (name: string) => hosted[name] || base + name + (__ASSET_HASH__[name] ? '?v=' + __ASSET_HASH__[name] : '');
+  // the portrait first: it is the loading screen (where her eyes are comes with it, for the glow that breathes over them)
+  void fetch(src('keyart.json')).then((r) => r.json() as Promise<{ eyes?: [number, number][] }>).catch(() => null)
+    .then((k) => menus.showArt(src('keyart.webp'), k?.eyes));
+  // an HDR the host can only serve as base64 text (see hosted.json above): decoded here, then parsed as usual
+  const loadHDR = async (url: string): Promise<THREE.DataTexture> => {
+    const loader = new HDRLoader();
+    if (!url.endsWith('.b64.txt')) return loader.loadAsync(url);
+    const txt = (await (await fetch(url)).text()).replace(/\s+/g, '');
+    const bin = Uint8Array.from(atob(txt), (c) => c.charCodeAt(0));
+    const tex = new THREE.DataTexture();
+    (loader as unknown as { _applyTexData: (t: THREE.DataTexture, d: unknown) => void })._applyTexData(tex, loader.parse(bin.buffer));
+    return tex;
+  };
+  const ktx2 = new KTX2Loader().detectSupport(renderer); // its transcoder comes in the bundle
+  const gltfLoader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+  const progress = new Map<string, number>();
+  const weights: Record<string, number> = { arena: 0.45, vela: 0.25, sky: 0.15, env: 0.1, rig: 0.05 };
+  const bump = (k: string, f: number) => {
+    progress.set(k, f);
+    let t = 0;
+    for (const [kk, v] of progress) t += (weights[kk] ?? 0) * v;
+    menus.setLoading(t);
+  };
+  const glb = (name: string, key: string) => new Promise<GLTF>((res, rej) =>
+    gltfLoader.load(src(name), res, (e) => e.total && bump(key, e.loaded / e.total), rej));
+  const [arena, vela, rig, sky, env] = await Promise.all([
+    glb('arena.glb', 'arena'),
+    glb('vela.glb', 'vela'),
+    fetch(src('vela_rig.json')).then((r) => r.json() as Promise<RigData>).then((r) => { bump('rig', 1); return r; }),
+    new THREE.TextureLoader().loadAsync(src('backdrop.webp')).then((t) => { bump('sky', 1); return t; }),
+    loadHDR(src('env.hdr')).then((t) => { bump('env', 1); return t; }),
+  ]);
+  menus.setLoading(1, 'Lighting the rooftop…');
+  // the lightmap and the masks hold encoded data, not colours
+  let lightTex: THREE.Texture | null = null;
+  arena.scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mat = m.material as THREE.MeshStandardMaterial;
+    if (/ArenaBaked/i.test(mat.name) || m.name.startsWith('arena')) lightTex = mat.emissiveMap;
+  });
+  if (!lightTex) throw new Error('arena: no baked light');
+  const lt = lightTex as THREE.Texture;
+  lt.colorSpace = THREE.NoColorSpace; lt.anisotropy = 8; lt.needsUpdate = true;
+  sky.colorSpace = THREE.NoColorSpace;
+  sky.anisotropy = 4;
+  env.mapping = THREE.EquirectangularReflectionMapping;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromEquirectangular(env).texture;
+  scene.environmentIntensity = 0.55;
+  const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  cubeRT.fromEquirectangularTexture(renderer, env);
+  stage = new Stage(tier, lt, cubeRT.texture, sky, arena.scene);
+  stage.onThunder = (delay, power) => { if (mode !== 'loading') audio.thunder(power * (mode === 'title' ? 0.6 : 1), delay); };
+  scene.add(stage.group);
+  fx = new FX(tier.particles, tier.shards);
+  scene.add(fx.group);
+
+  let normal: THREE.Texture | null = null, masks: THREE.Texture | null = null;
+  vela.scene.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const mat = m.material as THREE.MeshStandardMaterial;
+    normal = mat.normalMap; masks = mat.emissiveMap;
+  });
+  if (masks) { (masks as THREE.Texture).colorSpace = THREE.NoColorSpace; (masks as THREE.Texture).needsUpdate = true; }
+  const assets: FighterAssets = { scene: vela.scene, rig };
+  const def = ROSTER[0];
+  views = [
+    new FighterView(assets, 0, new THREE.Color(...def.hue), normal, masks, tier.ribbon),
+    new FighterView(assets, 1, new THREE.Color(...def.altHue), normal, masks, tier.ribbon),
+  ];
+  for (const v of views) scene.add(...v.objects());
+  resize();
+  // compile every shader now, not on the first punch
+  renderer.compile(scene, cam.cam);
+  attract();
+  menus.doneLoading();
+  menus.showTitle();
+  mode = 'title';
+}
+
+// ------------------------------------------------------------------ flow
+function newMatch(cfgTraining: boolean, botLevels: [number, number] | null): void {
+  seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+  const cfg = defaultConfig(seed || 1);
+  if (cfgTraining) { cfg.training = true; cfg.roundFrames = 99 * 60; }
+  match = createMatch(cfg);
+  bots = botLevels ? [botLevels[0] ? new Bot(0, botLevels[0], seed) : null, botLevels[1] ? new Bot(1, botLevels[1], seed + 1) : null] : [null, null];
+  for (const v of views) { v.beforeStep(match.f[v.id]); v.afterStep(match.f[v.id]); }
+  acc = 0;
+  resultsAt = -1;
+  stats.hits = [0, 0]; stats.maxCombo = [0, 0]; stats.counters = [0, 0]; stats.blocks = [0, 0]; stats.supers = [0, 0];
+  playerInput.take();
+  keyboard.clear();
+  touch.reset();
+}
+
+/** the title screen's background: two bots sparring */
+function attract(): void {
+  newMatch(false, [3, 3]);
+  match.cfg.roundFrames = 60 * 60 * 10;
+  match.timer = match.cfg.roundFrames;
+  cam.mode = 'title';
+  hud.show(false);
+  touch.enabled = false;
+  audio.music(true);
+}
+
+function startMatch(training: boolean): void {
+  audio.unlock();
+  if (device.handheld && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+    // refused inside a sandboxed frame (the claude.ai viewer) and by some browsers: playing on is fine
+    try {
+      Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).then(() => {
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        return o && o.lock ? o.lock('landscape') : undefined;
+      }).catch(() => { /* not allowed */ });
+    } catch { /* not allowed */ }
+  }
+  newMatch(training, [0, training ? 0 : settings.level]);
+  menus.hide();
+  mode = training ? 'training' : 'fight';
+  cam.mode = 'intro';
+  hud.setNames('VELA', training ? 'DUMMY' : `VELA · BOT ${settings.level}`);
+  hud.coaching = !new URLSearchParams(location.search).has('nocoach');
+  hud.show(true);
+  touch.enabled = true;
+  touch.hints = 1;
+  audio.music(true);
+}
+
+function pause(): void {
+  if (mode !== 'fight' && mode !== 'training') return;
+  pausedFrom = mode;
+  mode = 'paused';
+  touch.reset();
+  touch.enabled = false;
+  menus.showPause();
+  audio.ui('back');
+}
+
+function resume(): void {
+  if (mode !== 'paused') return;
+  mode = pausedFrom;
+  touch.enabled = true;
+  last = performance.now();
+}
+
+function toTitle(): void {
+  menus.showTitle();
+  mode = 'title';
+  attract();
+}
+
+// ------------------------------------------------------------------ input
+function mergeBody(evs: GestureEvent[][]): GestureEvent[] {
+  // every controller reports a body state each frame; the one that is doing something wins
+  const out: GestureEvent[] = [];
+  let body: GestureEvent | null = null;
+  for (const list of evs) for (const e of list) {
+    if (e.k !== 'body') { out.push(e); continue; }
+    if (!body || (body.k === 'body' && !body.hold && body.walk === 0 && !body.crouch)) body = e;
+  }
+  if (body) out.unshift(body);
+  return out;
+}
+
+function readPad(): PadState | null {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const g of pads) {
+    if (!g || !g.connected) continue;
+    const b = (i: number) => !!g.buttons[i]?.pressed;
+    return {
+      lx: g.axes[0] ?? 0, ly: g.axes[1] ?? 0, rx: g.axes[2] ?? 0, ry: g.axes[3] ?? 0,
+      a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), lt: b(6), rt: b(7),
+      up: b(12), down: b(13), left: b(14), right: b(15),
+    };
+  }
+  return null;
+}
+
+touch.onEvents = (evs) => { for (const e of evs) playerInput.push(e); };
+touch.onFirstTouch = () => { audio.unlock(); hud.device = 'touch'; };
+
+addEventListener('keydown', (e) => {
+  audio.unlock();
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (mode === 'paused') { menus.hide(); resume(); } else pause();
+    return;
+  }
+  if (mode !== 'fight' && mode !== 'training') return;
+  if (!keyboard.handles(e.code)) return;
+  e.preventDefault();
+  hud.device = 'keys';
+  for (const ev of keyboard.keydown(e.code, e.timeStamp, e.repeat)) playerInput.push(ev);
+});
+addEventListener('keyup', (e) => {
+  for (const ev of keyboard.keyup(e.code, e.timeStamp)) playerInput.push(ev);
+});
+addEventListener('blur', () => { keyboard.clear(); touch.reset(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+function playerFrame(t: number): FrameInput {
+  const lists: GestureEvent[][] = [touch.frame(t)];
+  keyboard.facing = match.f[0].facing;
+  lists.push(keyboard.frame(t));
+  const p = readPad();
+  if (p) {
+    pad.facing = match.f[0].facing;
+    const evs = pad.frame(p, t);
+    if (evs.some((e) => e.k !== 'body' || e.walk !== 0 || e.hold)) hud.device = 'pad';
+    lists.push(evs);
+  }
+  for (const e of mergeBody(lists)) playerInput.push(e);
+  return playerInput.take();
+}
+
+// ------------------------------------------------------------------ the fixed step
+const script: Partial<FrameInput>[] = []; // debug: player 1's inputs, one per sim frame, ahead of the thumbs and bots
+function simStep(t: number): void {
+  const live = mode === 'fight' || mode === 'training';
+  const scripted = script.shift();
+  const in0 = scripted ? { ...NO_INPUT, ...scripted } : bots[0] ? bots[0].think(match) : live ? playerFrame(t) : NO_INPUT;
+  const in1 = bots[1] ? bots[1].think(match) : NO_INPUT;
+  for (const v of views) v.beforeStep(match.f[v.id]);
+  step(match, in0, in1);
+  for (const v of views) v.afterStep(match.f[v.id]);
+  for (const ev of match.events) onEvent(ev);
+  // the title's sparring match never ends: a knockout just starts the next round
+  if (mode === 'title' && match.phase === PH.MATCH_END && match.phaseF > 120) attract();
+}
+
+// ------------------------------------------------------------------ events: light, sound, camera, HUD
+const WHITE = new THREE.Color(1, 1, 1);
+function screenX(x: number, z: number): number {
+  // where along the screen (−1..1) a point is, for stereo
+  const mx = (match.f[0].px + match.f[1].px) / 2, mz = (match.f[0].pz + match.f[1].pz) / 2;
+  return ((x - mx) * match.ax + (z - mz) * match.az) / 3;
+}
+function sfx(): boolean { return mode !== 'title' || Math.random() < 0.5; }
+function you(p: number): boolean { return (mode === 'fight' || mode === 'training') && p === 0; }
+
+const eventLog: (SimEvent & { f: number })[] = [];
+function onEvent(ev: SimEvent): void {
+  eventLog.push({ ...ev, f: match.frame });
+  if (eventLog.length > 400) eventLog.shift();
+  if (!fx || !stage) return;
+  const live = mode === 'fight' || mode === 'training';
+  switch (ev.t) {
+    case 'start': {
+      const f = match.f[ev.p];
+      const mv = moveOf(f.char, ev.move);
+      if (sfx()) audio.whoosh(mv.weight === 'heavy' ? 0.9 : 0.35, screenX(f.px, f.pz), Math.max(0, mv.startup - 2) / 60);
+      break;
+    }
+    case 'refine': break;
+    case 'hit': {
+      const a = match.f[ev.a], d = match.f[ev.d];
+      const at = tmpV.set(ev.x, ev.y, ev.z);
+      const dir = tmpV2.set(d.px - a.px, 0.15, d.pz - a.pz).normalize();
+      const col = LEVEL_COLOR[ev.level] ?? WHITE;
+      const p = Math.min(1, ev.power);
+      const isSuper = ev.move >= 0 && moveOf(a.char, ev.move)?.kind === 'super'; // a throw's KO hit carries no move
+      if (isSuper) {
+        // the bolt lands: everything goes white for a breath
+        fx.hit(at, dir, tmpC.copy(views[ev.a].hue).lerp(WHITE, 0.5), 1, true);
+        fx.shatter(at, dir, 14);
+        fx.bolt(tmpV3.copy(at).setY(14), at, tmpC.copy(views[ev.a].hue).lerp(WHITE, 0.6), 0.35, 0.09);
+        stage.flash(ev.x, ev.y, ev.z, WHITE, 10, 6, 3);
+        cam.impact(at, 1.2);
+        juice.flash.setRGB(0.16, 0.17, 0.2);
+        juice.zoom = 0.06;
+        juice.aberration = 0.012;
+        if (sfx()) audio.superStrike(screenX(ev.x, ev.z));
+        stats.hits[ev.a]++;
+        if (live) { hud.combo(ev.a, ev.combo, d.comboDmg); if (you(ev.d)) touch.haptic([60, 30, 90]); else if (you(ev.a)) touch.haptic([30, 20, 50]); }
+        break;
+      }
+      fx.hit(at, dir, col, p, ev.counter);
+      stage.flash(ev.x, ev.y, ev.z, col, 2 + p * 4 + (ev.counter ? 2 : 0), 2.5 + p * 2.5, 6);
+      views[ev.d].hit(p, ev.level, false);
+      cam.impact(at, p * (live ? 1 : 0.5) + (ev.counter ? 0.2 : 0));
+      juice.flash.copy(col).multiplyScalar(0.015 + p * 0.03 + (ev.counter ? 0.03 : 0));
+      juice.aberration = Math.max(juice.aberration, 0.002 + p * 0.005);
+      juice.zoom = Math.max(juice.zoom, p > 0.55 || ev.counter ? 0.012 + p * 0.022 : 0);
+      if (sfx()) audio.impact(p, ev.level, ev.counter, screenX(ev.x, ev.z));
+      stats.hits[ev.a]++;
+      stats.maxCombo[ev.a] = Math.max(stats.maxCombo[ev.a], ev.combo);
+      if (ev.counter) stats.counters[ev.a]++;
+      if (live) {
+        hud.combo(ev.a, ev.combo, d.comboDmg);
+        if (ev.counter) hud.callout(ev.a, 'COUNTER', 'counter');
+        else if (ev.back) hud.callout(ev.a, 'BACK HIT', 'back');
+        else if (ev.launch) hud.callout(ev.a, 'LAUNCH', 'launch');
+        if (you(ev.d)) touch.haptic(Math.round(18 + p * 30));
+        else if (you(ev.a)) touch.haptic(Math.round(8 + p * 14));
+      }
+      break;
+    }
+    case 'block': {
+      const a = match.f[ev.a], d = match.f[ev.d];
+      const at = tmpV.set(ev.x, ev.y, ev.z);
+      const dir = tmpV2.set(d.px - a.px, 0, d.pz - a.pz).normalize();
+      fx.block(at, dir, Math.min(1, ev.power));
+      stage.flash(ev.x, ev.y, ev.z, new THREE.Color(0.5, 0.7, 1), 1.5 + ev.power * 2, 2, 9);
+      views[ev.d].hit(Math.min(1, ev.power), ev.level, true);
+      cam.shake(0.08 + ev.power * 0.12);
+      if (sfx()) audio.block(ev.power, screenX(ev.x, ev.z));
+      stats.blocks[ev.d]++;
+      if (live && you(ev.d)) touch.haptic(8);
+      break;
+    }
+    case 'guardbreak': {
+      const at = tmpV.set(ev.x, ev.y, ev.z);
+      fx.guardBreak(at);
+      stage.flash(ev.x, ev.y, ev.z, new THREE.Color(0.55, 0.75, 1), 8, 5, 3);
+      cam.impact(at, 0.8);
+      juice.flash.setRGB(0.03, 0.05, 0.08);
+      juice.zoom = 0.035;
+      if (sfx()) audio.guardBreak(screenX(ev.x, ev.z));
+      if (live) { hud.callout(1 - ev.p, 'GUARD BREAK', 'break'); if (you(ev.p)) touch.haptic([30, 30, 50]); }
+      break;
+    }
+    case 'flash': {
+      // Flashstep / Fade: unmade into light, streaming the way she's going
+      const f = match.f[ev.p], v = views[ev.p];
+      const dir = tmpV2.set(ev.tx - ev.x, 0, ev.tz - ev.z).normalize();
+      fx.vanish(v.chestWorld, v.hue, dir);
+      stage.flash(f.px, 1.2, f.pz, v.hue, 5, 3, 7);
+      juice.aberration = Math.max(juice.aberration, 0.004);
+      if (sfx()) audio.vanish(screenX(f.px, f.pz));
+      if (live && you(ev.p)) touch.haptic(10);
+      break;
+    }
+    case 'appear': {
+      const v = views[ev.p];
+      const at = tmpV.set(ev.x, 1.2, ev.z);
+      fx.appear(at, v.hue);
+      stage.flash(ev.x, 1.2, ev.z, tmpC.copy(v.hue).lerp(WHITE, 0.5), 7, 3.5, 6);
+      cam.shake(0.1);
+      juice.aberration = Math.max(juice.aberration, 0.006);
+      if (sfx()) audio.appear(screenX(ev.x, ev.z));
+      if (live && you(ev.p)) touch.haptic([8, 20, 14]);
+      break;
+    }
+    case 'super': {
+      // STRIKELIGHT: the sky answers. A bolt comes down on her, the world goes still and grey, and she burns white
+      const f = match.f[ev.p], v = views[ev.p];
+      const top = tmpV.set(f.px - match.ax * f.facing * 2.5, 16, f.pz - 6);
+      fx.bolt(top, tmpV2.copy(v.chestWorld).setY(v.chestWorld.y + 0.35), tmpC.copy(v.hue).lerp(WHITE, 0.6), 0.45, 0.11);
+      stage.lightning(time, 1.4, tmpV3.set(f.px - cam.cam.position.x, 0, f.pz - cam.cam.position.z));
+      stage.flash(f.px, 1.5, f.pz, tmpC.copy(v.hue).lerp(WHITE, 0.6), 6, 4, 2.5);
+      cam.focus(v.chestWorld, tmpV3.set(match.ax * f.facing, 0, match.az * f.facing), 0.5);
+      superT = 0.62;
+      juice.aberration = Math.max(juice.aberration, 0.008);
+      if (sfx()) audio.superCharge(screenX(f.px, f.pz));
+      if (live) { hud.announce('STRIKELIGHT', '', 'super', 0.9); touch.haptic(you(ev.p) ? [20, 40, 70] : [12, 30, 20]); }
+      stats.supers[ev.p]++;
+      break;
+    }
+    case 'whiff': break;
+    case 'jump': if (sfx()) audio.whoosh(0.2, screenX(match.f[ev.p].px, match.f[ev.p].pz)); break;
+    case 'land': {
+      const f = match.f[ev.p];
+      views[ev.p].anim.landed(ev.hard);
+      fx.splash(tmpV.set(f.px, 0.02, f.pz), ev.hard ? 0.8 : 0.3);
+      if (sfx()) audio.land(ev.hard, screenX(f.px, f.pz));
+      if (ev.hard) cam.shake(0.15);
+      break;
+    }
+    case 'dash': {
+      const f = match.f[ev.p];
+      fx.puff(tmpV.set(f.px, 0.05, f.pz), views[ev.p].hue, 10);
+      fx.splash(tmpV.set(f.px, 0.02, f.pz), 0.15);
+      if (sfx()) audio.whoosh(0.3, screenX(f.px, f.pz));
+      break;
+    }
+    case 'slip': {
+      const f = match.f[ev.p];
+      fx.puff(tmpV.set(f.px, 0.05, f.pz), views[ev.p].hue, 8);
+      if (sfx()) audio.whoosh(0.25, screenX(f.px, f.pz));
+      break;
+    }
+    case 'grab': if (sfx()) audio.grab(screenX(match.f[ev.a].px, match.f[ev.a].pz)); break;
+    case 'tech': {
+      fx.block(tmpV.set(ev.x, ev.y, ev.z), tmpV2.set(0, 1, 0), 0.8);
+      if (sfx()) audio.block(0.9, screenX(ev.x, ev.z));
+      if (live) hud.callout(ev.d, 'BREAK', 'tech');
+      break;
+    }
+    case 'throw': {
+      fx.splash(tmpV.set(ev.x, 0.02, ev.z), 1);
+      stage.flash(ev.x, 0.5, ev.z, views[ev.a].hue, 4, 3, 4);
+      cam.impact(tmpV.set(ev.x, ev.y, ev.z), 0.8);
+      if (sfx()) { audio.impact(0.9, LV.MID, false, screenX(ev.x, ev.z)); audio.land(true, screenX(ev.x, ev.z)); }
+      if (live && you(ev.d)) touch.haptic(50);
+      break;
+    }
+    case 'knockdown': {
+      const f = match.f[ev.p];
+      fx.splash(tmpV.set(f.px, 0.02, f.pz), 0.9);
+      break;
+    }
+    case 'wall': break;
+    case 'ko': {
+      const v = views[ev.p];
+      fx.motes(v.chestWorld, v.hue, 70);
+      fx.shatter(v.chestWorld, tmpV2.set(0, 0.5, 0), 20);
+      fx.ring(tmpV.set(ev.x, ev.y, ev.z), WHITE, 2.4, 0.6, false, 0.022);
+      stage.flash(ev.x, ev.y, ev.z, v.hue, 7, 5, 2.4); // a burst of her own light on the roof, not a white-out
+      juice.flash.setRGB(0.08, 0.08, 0.1);
+      juice.aberration = 0.014;
+      juice.zoom = 0.05;
+      juice.satTarget = 0.35;
+      cam.impact(tmpV.set(ev.x, ev.y, ev.z), 1);
+      audio.ko(screenX(ev.x, ev.z));
+      if (live) { hud.announce('K.O.', '', 'ko', 2); audio.sting('ko'); if (you(ev.p)) touch.haptic([80, 40, 140]); else touch.haptic([30, 30, 60]); }
+      break;
+    }
+    case 'round': {
+      juice.satTarget = 1;
+      if (live) {
+        const final = match.wins[0] === match.cfg.roundsToWin - 1 && match.wins[1] === match.cfg.roundsToWin - 1;
+        hud.announce(final ? 'FINAL ROUND' : `ROUND ${ev.n}`, '', 'round', 1.3);
+        audio.sting('round');
+        cam.mode = 'intro';
+      }
+      break;
+    }
+    case 'fight':
+      if (live) { hud.announce('FIGHT', '', 'fight', 0.7); audio.sting('fight'); }
+      cam.mode = mode === 'title' ? 'title' : 'fight';
+      break;
+    case 'timeup': if (live) { hud.announce('TIME', '', 'time', 1.6); audio.sting('time'); } break;
+    case 'roundEnd': if (live && ev.perfect) { hud.announce('PERFECT', '', 'perfect', 1.8); audio.sting('perfect'); } break;
+    case 'matchEnd': {
+      if (!live) break;
+      const won = ev.winner === 2 ? null : ev.winner === 0;
+      hud.announce(won === null ? 'DRAW' : won ? 'YOU WIN' : 'YOU LOSE', '', won ? 'win' : 'lose', 2.4);
+      audio.sting(won ? 'win' : 'lose');
+      resultsAt = time + 2.6;
+      break;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ the frame
+const SIM_DT = 1 / 60;
+const FIXED = params.has('fixed');
+const rimFrom = new THREE.Vector3();
+const perfEl = params.has('perf') ? Object.assign(document.createElement('pre'), { className: 'perf' }) : null;
+if (perfEl) app.append(perfEl);
+let fpsAcc = 0, fpsN = 0, fps = 60;
+
+let manual = false; // debug: frames are drawn only when __sl.tick() asks (pose reviews, frame by frame)
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  if (!manual) draw(now);
+}
+function draw(now: number): void {
+  // ?fixed: every drawn frame is exactly 1/60 s (screenshots and tests on slow software renderers)
+  const dt = FIXED ? 1 / 60 : Math.min(0.1, Math.max(0, (now - last) / 1000));
+  last = now;
+  time += dt;
+  if (mode === 'loading' || !stage || !fx) return;
+  renderer.info.reset();
+  const running = mode !== 'paused';
+  if (running && !simHold) {
+    // slow motion on the last hit of a round (the sim keeps its own 60 Hz; we just feed it slower)
+    const scale = match.slowmo > 0 ? 0.28 : match.phase === PH.KO ? 0.6 : 1;
+    acc += dt * scale;
+    let n = 0;
+    while (acc >= SIM_DT && n < 6) {
+      simStep(now - (acc - SIM_DT) * 1000);
+      acc -= SIM_DT;
+      n++;
+    }
+    if (n === 6) acc = 0;
+  }
+  const alpha = running ? acc / SIM_DT : 1;
+  const m = match;
+  const vdt = running ? dt * (m.slowmo > 0 ? 0.4 : 1) : 0;
+  for (const v of views) v.update(vdt, time, m, m.f[v.id], m.f[1 - v.id], alpha, cam.cam);
+  // the camera
+  const koIdx = m.f[0].st === ST.KO ? 0 : m.f[1].st === ST.KO ? 1 : -1;
+  if (mode !== 'title' && cam.mode !== 'pinned') {
+    if (m.phase === PH.KO && koIdx >= 0) cam.mode = 'ko';
+    else if (m.phase === PH.INTRO) cam.mode = 'intro';
+    else if (cam.mode !== 'intro' || m.phase === PH.FIGHT) cam.mode = 'fight';
+  }
+  const fp = views.map((v, i) => ({ x: v.root.position.x, y: m.f[i].py, z: v.root.position.z }));
+  cam.update(vdt || dt * 0.2, m, fp, koIdx >= 0 ? views[koIdx].chestWorld : null);
+  // shadows under the bodies and the feet
+  views.forEach((v, i) => {
+    const f = m.f[i];
+    const lift = Math.min(1, f.py / 1.5);
+    stage!.setBlob(i, v.root.position.x, v.root.position.z, 0.5 + lift * 0.3, 0.6 * (1 - lift * 0.8));
+    v.feetWorld.forEach((p, k) => stage!.setBlob(2 + i * 2 + k, p.x, p.z, 0.15, 0.55 * Math.max(0, 1 - p.y * 3)));
+  });
+  // the rim light sits behind the pair as the camera sees it
+  const mx = (fp[0].x + fp[1].x) / 2, mz = (fp[0].z + fp[1].z) / 2;
+  const cdx = mx - cam.cam.position.x, cdz = mz - cam.cam.position.z, cl = Math.hypot(cdx, cdz) || 1;
+  rimFrom.set(mx + (cdx / cl) * 5, 4.2, mz + (cdz / cl) * 5);
+  stage.update(dt, time, cam.cam, rimFrom);
+  fx.update(vdt, cam.cam);
+  // post: the impact's flash, aberration and zoom blur, the KO's drained colour
+  const k = Math.min(1, dt * 9);
+  juice.flash.multiplyScalar(1 - k);
+  juice.aberration *= 1 - Math.min(1, dt * 6);
+  juice.zoom *= 1 - Math.min(1, dt * 10);
+  if (m.phase !== PH.KO && m.phase !== PH.ROUND_END) juice.satTarget = 1;
+  if (superT > 0) { superT -= dt; juice.satTarget = 0.3; }
+  juice.sat += (juice.satTarget - juice.sat) * Math.min(1, dt * (superT > 0 ? 14 : 3));
+  // Kindled: the Light arcs off a fighter whose meter is full
+  if (m.phase === PH.FIGHT) views.forEach((v, i) => {
+    if (m.f[i].meter >= 300 && v.ghost < 0.5 && Math.random() < vdt * 9) fx!.arc(v.randomPoint(tmpV), tmpC.copy(v.hue));
+  });
+  post.fx.flash.copy(juice.flash);
+  post.fx.aberration = juice.aberration;
+  post.fx.zoomBlur = juice.zoom;
+  post.fx.sat = juice.sat;
+  post.fx.exposure = juice.exposure;
+  // the zoom blur centres on the camera's punch target
+  const c = cam.cam;
+  tmpV.copy(views[0].chestWorld).lerp(views[1].chestWorld, 0.5).project(c);
+  post.fx.center.set(tmpV.x * 0.5 + 0.5, tmpV.y * 0.5 + 0.5);
+  // the music leans in when it's close
+  const hpMin = Math.min(m.f[0].hp, m.f[1].hp) / ROSTER[0].hp;
+  audio.setIntensity(mode === 'title' ? 0.25 : 0.3 + (1 - hpMin) * 0.6 + (m.timer < 15 * 60 ? 0.2 : 0));
+  audio.tick();
+  // draw
+  stage.renderReflection(renderer, scene, c, views.map((v) => v.glyph));
+  post.render(scene, c, time);
+  if (mode === 'fight' || mode === 'training' || mode === 'paused') hud.update(dt, m);
+  touch.draw(dt);
+  if (resultsAt > 0 && time >= resultsAt && mode === 'fight') {
+    resultsAt = -1;
+    mode = 'results';
+    touch.enabled = false;
+    hud.show(false);
+    const won = m.winner === 2 ? null : m.winner === 0;
+    menus.showResults(won, won ? (settings.level < 5 ? `Try bot level ${settings.level + 1}?` : 'Champion level, beaten.') : `Bot level ${settings.level}`, [
+      ['hits landed', String(stats.hits[0])], ['best combo', stats.maxCombo[0] >= 2 ? String(stats.maxCombo[0]) : '–'], ['counters', String(stats.counters[0])], ['blocked', String(stats.blocks[0])], ['STRIKELIGHTs', String(stats.supers[0])],
+    ]);
+  }
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc >= 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
+  if (perfEl) {
+    const i = renderer.info;
+    perfEl.textContent = `${tier.tier} ${fps.toFixed(0)} fps  calls ${i.render.calls}  tris ${(i.render.triangles / 1000).toFixed(1)}k  dpr ${tier.pixelRatio}\n${device.gpu}`;
+  }
+}
+
+// ------------------------------------------------------------------ size
+function resize(): void {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const pw = Math.round(w * tier.pixelRatio), ph = Math.round(h * tier.pixelRatio);
+  post.setSize(pw, ph);
+  stage?.setSize(pw, ph);
+  cam.setAspect(w / h);
+  touch.resize();
+}
+addEventListener('resize', resize);
+resize();
+
+// ------------------------------------------------------------------ debugging and tests
+declare global { interface Window { __sl: unknown } }
+window.__sl = {
+  get match() { return match; },
+  get mode() { return mode; },
+  tier: tier.tier, device,
+  hash: () => hashMatch(match),
+  /** run the sim n frames as fast as possible (tests and screenshots) */
+  fastForward(n: number) { for (let i = 0; i < n; i++) simStep(performance.now()); },
+  start: (training = false) => startMatch(training),
+  bots: (a: number, b: number) => { bots = [a ? new Bot(0, a, seed) : null, b ? new Bot(1, b, seed + 1) : null]; },
+  stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, fps, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }),
+  freezeCamera: () => { cam.mode = 'fight'; },
+  hold: (on: boolean) => { simHold = on; },
+  get fx() { return fx; },
+  get views() { return views; },
+  get stage() { return stage; },
+  get hud() { return hud; },
+  get events() { return eventLog; },
+  /** determinism check: a headless bot match from a seed, its final state hash (compare with Node) */
+  selfPlayHash: (seed: number, a: number, b: number, frames: number) => {
+    const r = selfPlay(seed, [a, b], { maxFrames: frames });
+    return hashMatch(r.m);
+  },
+  fxTest() {
+    if (!fx) return;
+    const at = new THREE.Vector3(0, 1.3, 0);
+    fx.hit(at, new THREE.Vector3(1, 0.1, 0), LEVEL_COLOR[LV.MID], 1, true);
+    stage?.flash(0, 1.3, 0, LEVEL_COLOR[LV.MID], 6, 5, 6);
+  },
+  /** step until something happens (a hit, a block, a KO): for screenshots of the moment */
+  until(kind: string, max = 3000) {
+    for (let i = 0; i < max; i++) { simStep(performance.now()); if (match.events.some((e) => e.t === kind)) return i + 1; }
+    return -1;
+  },
+  setTime: (t: number) => { time = t; },
+  /** pose reviews: queue player 1's inputs (one per sim frame), draw frames by hand, pin the camera */
+  script: (inputs: Partial<FrameInput>[]) => { script.push(...inputs); },
+  encodeStrike: (c: StrikeCmd) => encodeStrike(c),
+  manual: (on: boolean) => { manual = on; },
+  tick: (n = 1) => { for (let i = 0; i < n; i++) { last = performance.now(); draw(last); } },
+  pin(pos: [number, number, number], at: [number, number, number], fov = 30) {
+    cam.mode = 'pinned';
+    cam.cam.position.set(...pos); cam.cam.lookAt(...at); cam.cam.fov = fov; cam.cam.updateProjectionMatrix();
+  },
+  /** look tuning: exposure, bloom, vignette, grain, environment intensity, sky brightness */
+  look(o: { exp?: number; bloom?: number; vig?: number; grain?: number; env?: number; sky?: number; floor?: number; thr?: number }) {
+    if (o.exp !== undefined) juice.exposure = o.exp;
+    const u = post.comp.uniforms;
+    if (o.bloom !== undefined) u.uBloom.value = o.bloom;
+    if (o.vig !== undefined) u.uVignette.value = o.vig;
+    if (o.grain !== undefined) u.uGrain.value = o.grain;
+    if (o.env !== undefined) scene.environmentIntensity = o.env;
+    if (o.sky !== undefined && stage) (stage.sky.material as THREE.ShaderMaterial).uniforms.uBright.value = o.sky;
+    if (o.floor !== undefined && stage) stage.arenaMat.uniforms.uGain.value = o.floor;
+  },
+};
+
+requestAnimationFrame(frame);
+load().catch((e) => {
+  console.error(e);
+  menus.setLoading(0, 'Could not load the game: ' + (e instanceof Error ? e.message : String(e)));
+});
