@@ -175,11 +175,49 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .results .row .btn { min-width: 200px; }
 
 /* ---------------------------------------------------------------- loading, rotate, perf */
-.loading { position: absolute; inset: 0; z-index: 8; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 4vh; background: var(--bg); }
-.loading.on { display: flex; }
-.load-bar { width: min(50vw, 420px); height: 3px; background: rgba(255,255,255,.12); }
-.load-bar i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, #38e4ff, #ff4fd8, #ffb534); transition: transform .25s; box-shadow: 0 0 12px #ff4fd8; }
-.load-msg { color: var(--mute); letter-spacing: .14em; font-size: 13px; text-transform: uppercase; }
+/* the loading screen: Vela's portrait, cover-fit (cropped round her face: 66% across, 30% down), the eye glows inside the same box */
+.loading { position: absolute; inset: 0; z-index: 8; display: none; overflow: hidden; background: #05060b; }
+.loading.on { display: block; }
+.loading.out { opacity: 0; transition: opacity .8s ease; pointer-events: none; }
+.load-art { position: absolute; width: max(100vw, 177.78vh); height: max(56.25vw, 100vh); left: calc((100vw - max(100vw, 177.78vh)) * .66); top: calc((100vh - max(56.25vw, 100vh)) * .3);
+  opacity: 0; transform: scale(1.07); transform-origin: 62% 32%; transition: opacity 1.6s ease, transform 3.4s cubic-bezier(.2,.7,.2,1); }
+.load-breathe { position: absolute; inset: 0; transform-origin: 62% 32%; }
+.load-art img { width: 100%; height: 100%; display: block; }
+.loading.in .load-art { opacity: 1; transform: scale(1); }
+.loading.in .load-breathe { animation: art-breathe 16s ease-in-out 3.4s infinite alternate; }
+@keyframes art-breathe { to { transform: scale(1.035) translateY(-.5%); } }
+.load-art .eye { position: absolute; width: 4.2%; aspect-ratio: 2.4; translate: -50% -50%; border-radius: 50%; mix-blend-mode: screen; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(235,225,255,.85), rgba(150,110,255,.35) 45%, transparent); animation: eye-breathe 3.2s ease-in-out infinite; }
+.load-art .eye + .eye { animation-delay: .08s; }
+@keyframes eye-breathe { 0%, 100% { opacity: .25; scale: .85; } 50% { opacity: .9; scale: 1.15; } 52% { opacity: .55; } }
+.load-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen; background: radial-gradient(ellipse at 34% 8%, rgba(210,190,255,.75), rgba(120,90,255,.12) 45%, transparent 70%); }
+.loading.in .load-flash { animation: storm-flash 9s linear 2.6s infinite; }
+@keyframes storm-flash { 0%, 84% { opacity: 0; } 85% { opacity: .7; } 86% { opacity: .08; } 87.5% { opacity: .45; } 91% { opacity: 0; } }
+.load-veil { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(5,6,11,.78), rgba(5,6,11,.35) 38%, transparent 60%), linear-gradient(0deg, rgba(5,6,11,.85), transparent 42%); }
+.load-front { position: absolute; left: max(6vw, env(safe-area-inset-left)); bottom: max(7vh, env(safe-area-inset-bottom)); width: min(44vw, 560px);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1.5vh; }
+.load-front > * { animation: rise .9s cubic-bezier(.2,.7,.2,1) both; }
+.load-front > :nth-child(2) { animation-delay: .12s; } .load-front > :nth-child(3) { animation-delay: .24s; } .load-front > :nth-child(n+4) { animation-delay: .36s; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.load-front .logo { font-size: clamp(34px, 12vh, 92px); }
+.load-who { display: flex; align-items: baseline; gap: .9em; letter-spacing: .38em; text-transform: uppercase; font-size: clamp(10px, 1.8vh, 13px); color: rgba(214,200,255,.8); }
+.load-who b { color: #fff; font-weight: 700; letter-spacing: .3em; font-size: 1.35em; text-shadow: 0 0 14px rgba(160,120,255,.8); }
+.load-lore { margin: 0; max-width: 46ch; font-size: clamp(12px, 2.3vh, 15px); line-height: 1.5; font-style: italic; color: rgba(226,220,246,.74); }
+.load-bar { width: min(36vw, 360px); height: 2px; margin-top: 1vh; background: rgba(255,255,255,.12); }
+.load-bar i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, #8a6bff, #d8c8ff); transition: transform .25s; box-shadow: 0 0 12px #9b7bff; }
+.load-msg { color: var(--mute); letter-spacing: .14em; font-size: 11px; text-transform: uppercase; }
+.load-tip { min-height: 1.4em; font-size: clamp(11px, 2vh, 14px); color: rgba(230,225,250,.85); opacity: 0; transition: opacity .35s; }
+.load-tip.on { opacity: 1; }
+.load-tip b { color: #fff; letter-spacing: .06em; }
+@media (orientation: portrait) {
+  .load-front { left: 6vw; right: 6vw; width: auto; bottom: 6vh; }
+  .load-front .logo { font-size: clamp(34px, 8vh, 72px); }
+  .load-veil { background: linear-gradient(0deg, rgba(5,6,11,.92), rgba(5,6,11,.5) 45%, transparent 70%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .load-art, .loading.in .load-breathe, .load-art .eye, .loading.in .load-flash, .load-front > * { animation: none !important; transition: opacity .6s !important; }
+}
 .rotate { position: absolute; inset: 0; z-index: 9; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: var(--bg); text-align: center; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; }
 .rotate .phone { width: 44px; height: 76px; border: 3px solid #fff; border-radius: 9px; animation: turn 2s ease-in-out infinite; box-shadow: 0 0 20px rgba(160,130,255,.6); }
 @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
@@ -195,3 +233,6 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .how .light li small { font-size: .78em; letter-spacing: .18em; color: #bfe6ff; margin: 0 .5em 0 .2em; }
 .how .light li b { color: #f4fbff; letter-spacing: .12em; text-shadow: 0 0 10px #8fd8ff; }
 .how .light svg { width: 1.05em; height: 1.05em; fill: #fff; vertical-align: -.16em; filter: drop-shadow(0 0 4px #9fe0ff); }
+
+.hud-ann.super { color: #fff; font-size: clamp(30px, 15vh, 92px); letter-spacing: .1em; text-shadow: 0 0 40px #8fd8ff, 0 0 90px #5aa8ff, 0 0 6px #fff; }
+.hud-callout.back { color: #fff; text-shadow: 0 0 16px #8fd8ff, 0 0 4px #fff; }

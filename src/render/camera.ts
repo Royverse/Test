@@ -15,6 +15,11 @@ export class FightCam {
   private vLook = new THREE.Vector3();
   trauma = 0;
   punch = 0; // 0..1: a push in toward the impact
+  /** STRIKELIGHT: a low, close look up at the one who called the storm, while the world holds still */
+  private focusAt = new THREE.Vector3();
+  private focusSide = new THREE.Vector3();
+  private focusT = 0;
+  private focusDur = 1;
   private punchAt = new THREE.Vector3();
   private orbit = 0;
   mode: CamMode = 'title';
@@ -43,6 +48,10 @@ export class FightCam {
       vel[k] = (vel[k] - w * t) * e;
       cur[k] = target[k] + (c + t) * e;
     }
+  }
+
+  focus(at: THREE.Vector3, facing: THREE.Vector3, dur: number): void {
+    this.focusAt.copy(at); this.focusSide.copy(facing); this.focusT = dur; this.focusDur = dur;
   }
 
   update(dt: number, m: Match | null, fighters: { x: number; y: number; z: number }[], koAt: THREE.Vector3 | null): void {
@@ -87,6 +96,15 @@ export class FightCam {
         L.set(koAt.x, 0.55, koAt.z);
         smoothT = 0.45;
       } else this.orbit = 0;
+      if (this.focusT > 0) {
+        // low and close, a little in front of her, looking up: she fills the frame and the opponent drops out of it
+        const k = Math.min(1, (this.focusDur - this.focusT) / 0.12) * Math.min(1, this.focusT / 0.1);
+        const fP = new THREE.Vector3().copy(this.focusAt).addScaledVector(this.focusSide, 0.55).add(new THREE.Vector3(-nx * 2.1, -0.62, -nz * 2.1));
+        P.lerp(fP, k);
+        L.lerp(new THREE.Vector3().copy(this.focusAt).add(new THREE.Vector3(0, 0.12, 0)), k);
+        smoothT = 0.05;
+        this.focusT = Math.max(0, this.focusT - dt);
+      }
       // a punch-in toward the impact
       if (this.punch > 0.001) {
         const k = this.punch * 0.45;

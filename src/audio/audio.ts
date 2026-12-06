@@ -264,6 +264,93 @@ export class Audio {
     }
   }
 
+  // ---------------------------------------------------------------- Light
+  /** thunder: a crack if it was close, then the long roll, lower and longer the further away */
+  thunder(power: number, delay = 0): void {
+    if (!this.ctx) return;
+    const t = this.t + delay;
+    const out = this.buses.sfx;
+    const near = power > 0.9;
+    if (near) {
+      const c = this.env(0.7, t, 0.001, 0.35, out, 0.9);
+      this.noiseSrc(t, 0.4, this.filter('highpass', 1400, 0.6, c), 1.3);
+    }
+    const roll = 1.6 + (1 - power) * 1.6;
+    const g = this.env(0.55 * power + 0.15, t + (near ? 0.03 : 0), 0.08 + (1 - power) * 0.25, roll, out, 0.7);
+    const lp = this.filter('lowpass', 260 + power * 380, 0.8, g);
+    lp.frequency.setValueAtTime(320 + power * 520, t);
+    lp.frequency.exponentialRampToValueAtTime(90, t + roll);
+    this.noiseSrc(t, roll + 0.3, lp, 0.5);
+    // the rumble wobbles: a second, slower layer
+    const g2 = this.env(0.35 * power + 0.1, t + 0.2, 0.3, roll * 0.9, out, 0.8);
+    this.noiseSrc(t + 0.2, roll, this.filter('lowpass', 120, 1.6, g2), 0.35);
+  }
+
+  /** Flashstep / Fade: the body unmade into light, a rising shimmer */
+  vanish(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.32, t, 0.004, 0.22, out, 0.6);
+    const bp = this.filter('bandpass', 1800, 2.2, g);
+    bp.frequency.setValueAtTime(900, t);
+    bp.frequency.exponentialRampToValueAtTime(7200, t + 0.2);
+    this.noiseSrc(t, 0.26, bp, 1.4);
+    const g2 = this.env(0.12, t, 0.002, 0.3, out, 0.9);
+    this.osc('sine', 1320, 3960, t, 0.3, g2);
+  }
+
+  /** ... and made again somewhere else: a snap and a falling ring */
+  appear(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.5, t, 0.001, 0.06, out, 0.5);
+    this.noiseSrc(t, 0.08, this.filter('highpass', 3000, 0.7, g), 1.6);
+    const g2 = this.env(0.16, t + 0.005, 0.002, 0.45, out, 0.9);
+    this.osc('triangle', 2900, 1450, t, 0.45, g2);
+    const g3 = this.env(0.4, t, 0.003, 0.14, out);
+    this.osc('sine', 180, 60, t, 0.16, g3);
+  }
+
+  /** STRIKELIGHT: the world holds its breath (the charge), then the bolt */
+  superCharge(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    // a crackle that tightens and rises over the freeze
+    const g = this.env(0.42, t, 0.4, 0.25, out, 0.6);
+    const bp = this.filter('bandpass', 2400, 4, g);
+    bp.frequency.setValueAtTime(1200, t);
+    bp.frequency.exponentialRampToValueAtTime(6000, t + 0.5);
+    this.noiseSrc(t, 0.7, bp, 2.2);
+    const g2 = this.env(0.2, t, 0.45, 0.1, out, 0.8);
+    this.osc('sawtooth', 110, 880, t, 0.55, this.filter('lowpass', 2600, 2, g2));
+    this.duckFor(0.6, 0.2);
+    if (this.musicFilter) {
+      this.musicFilter.frequency.cancelScheduledValues(t);
+      this.musicFilter.frequency.setValueAtTime(2400, t);
+      this.musicFilter.frequency.exponentialRampToValueAtTime(260, t + 0.15);
+      this.musicFilter.frequency.exponentialRampToValueAtTime(2400, t + 1.4);
+    }
+  }
+
+  superStrike(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(1.0, t, 0.001, 0.22, out, 1);
+    this.noiseSrc(t, 0.3, this.filter('highpass', 900, 0.5, g), 1.8);
+    const g2 = this.env(1.0, t, 0.002, 0.9, out, 0.7);
+    this.osc('sine', 110, 28, t, 1, g2);
+    for (let i = 0; i < 4; i++) {
+      const ge = this.env(0.1 / (i + 1), t + 0.01, 0.002, 1.2, out, 1);
+      this.osc('sine', 1760 * [1, 2.76, 5.4, 8.93][i], 1700 * [1, 2.76, 5.4, 8.93][i], t, 1.3, ge);
+    }
+    this.thunder(1, 0.05);
+    this.duckFor(0.8, 0.25);
+  }
+
   /** announcer stingers: no voice, a chord that says it */
   sting(kind: 'round' | 'fight' | 'ko' | 'win' | 'lose' | 'perfect' | 'time'): void {
     if (!this.ctx) return;

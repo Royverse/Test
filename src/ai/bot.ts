@@ -121,10 +121,14 @@ export class Bot {
             else { this.guardUntil = now + 18; this.guardCrouch = true; }
           } else if (actionable && mv.weight === 'heavy' && startupLeft >= 4 && me.meter >= TUNE.flashCost && !this.pendingAct &&
             this.r() < this.lv.power) {
-            // Flashstep: through the heavy and out behind it
-            this.input.push({ k: 'act', act: fwd > 0 ? ACT.DASH_R : ACT.DASH_L });
-            this.pendingAct = { at: now + 2, act: fwd > 0 ? ACT.DASH_R : ACT.DASH_L };
-            this.usage.flashstep = (this.usage.flashstep ?? 0) + 1;
+            // Flashstep through the heavy and out behind it; or, a third of the time (and saving the super's cells), Fade
+            // right out of its reach
+            const away = me.meter < TUNE.meterMax && this.r() < 0.35;
+            const act = (fwd > 0) !== away ? ACT.DASH_R : ACT.DASH_L;
+            this.input.push({ k: 'act', act });
+            this.pendingAct = { at: now + 2, act };
+            if (away) this.usage.fade = (this.usage.fade ?? 0) + 1;
+            else this.usage.flashstep = (this.usage.flashstep ?? 0) + 1;
           } else if (!mv.tracking && mv.weight === 'heavy' && this.r() < this.lv.slip * 3) {
             this.input.push({ k: 'act', act: this.r() < 0.5 ? ACT.SLIP_NEAR : ACT.SLIP_FAR });
             this.usage.slip = (this.usage.slip ?? 0) + 1;
@@ -191,8 +195,8 @@ export class Bot {
       else if (dist > 2.2 && this.r() < 0.04) { this.input.push({ k: 'act', act: fwd > 0 ? ACT.JUMP_R : ACT.JUMP_L }); this.usage.jump = (this.usage.jump ?? 0) + 1; }
       else if (dist < 0.95 && this.r() < 0.12) {
         this.input.push({ k: 'act', act: fwd > 0 ? ACT.DASH_L : ACT.DASH_R }); this.usage.backdash = (this.usage.backdash ?? 0) + 1;
-        // a spare cell of Light and the guard running low: Fade right out of it
-        if (me.meter >= TUNE.flashCost && me.meter < TUNE.meterMax && me.guard < 50 && this.r() < this.lv.power) {
+        // a spare cell of Light (the super's cells are saved) and pressure on the guard, or a whim: Fade right out of it
+        if (me.meter >= TUNE.flashCost && me.meter < TUNE.meterMax && (me.guard < 80 || this.r() < 0.35) && this.r() < this.lv.power) {
           this.pendingAct = { at: now + 3, act: fwd > 0 ? ACT.DASH_L : ACT.DASH_R };
           this.usage.fade = (this.usage.fade ?? 0) + 1;
         }

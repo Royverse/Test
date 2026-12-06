@@ -38,6 +38,27 @@ Most phone fighters put buttons under your thumbs. STRIKELIGHT gives the right t
 
 Keyboard and gamepad map onto the same gestures; bots send the same gestures too. Every controller pours into one funnel (`src/input/frame.ts`), which hands the sim exactly one input per frame.
 
+## Light: the storm she carries
+
+Every fighter carries a captured lightning strike. Landing a hit, taking one or blocking one fills **Light**: a meter of three cells under the health bar. Light is spent on three powers:
+
+| Power | Cost | Does | Touch | Keys | Pad |
+|---|---|---|---|---|---|
+| **FLASHSTEP** | 1 cell | She dissolves mid-dash and re-forms behind the opponent, turned to face their back. Untouchable while gone, and she can strike 3 frames after she appears. A strike to the back does 1.15×. | flick forward twice | <kbd>D</kbd><kbd>D</kbd><kbd>D</kbd> | <kbd>B</kbd>, then <kbd>B</kbd> mid-dash |
+| **FADE** | 1 cell | The same vanish, backward: 2.6 m out of reach. With her back to the wall she appears in front of them instead. | flick back twice | <kbd>A</kbd><kbd>A</kbd><kbd>A</kbd> | stick back, <kbd>B</kbd>, then <kbd>B</kbd> mid-backdash |
+| **STRIKELIGHT** | all 3 | The super. Time stops (30 frames) while lightning comes down into her; then she becomes the bolt and goes straight through them: 250 damage and a knockdown, untouchable until it lands. It cancels out of any grounded strike, hit or miss. | draw a zigzag on the strike side, or tap the bolt button | <kbd>F</kbd> | <kbd>RB</kbd> |
+
+How the powers are taught:
+- The meter's cells crackle when full, and a bolt button appears on the strike side.
+- The first time each power is available, a coach mark names it in the device's own words (touch, keys or pad), once ever.
+- The loading screen's tips and the How to Play sheet list all three.
+
+On the body, Light shows as the veins: dim at an empty meter, brighter with each cell, and storm-white and flickering at full, with arcs crawling over her. The eyes always burn.
+
+## The world: the Kindled
+
+The night the storm broke over the Upper Ward, lightning fell on the roofs and some of it was caught. The Kindled are the ones who caught it: bodies of night-glass, black and clear as a window with no light behind it, each holding one strike of lightning that never ended. It lives in them as a lantern at the heart and runs out along the veins; it shows in the eyes. They spend it to step through shadow, and once in a while they let all of it come back down.
+
 ## Reading a fight: tells
 
 Every strike lights its limb during startup and shows its height above it, in colour **and** shape, for at least 10 frames (16 for heavies). The four colours mean nothing else anywhere in the game: fighters' own colours (violet, crimson) stay out of this palette.
@@ -64,9 +85,11 @@ Every strike lights its limb during startup and shows its height above it, in co
 
 **Vela, the Lantern Dancer.** The all-rounder who teaches the game: fast hands, long legs, a ribbon of light from her mask. Her body is black glass veined with light; damage shows as cracks that glow. Colourways: violet (P1) and ember crimson (mirror match).
 
+She was a roof-runner in the Upper Ward, the night the storm broke. She caught a falling strike in her chest and would not let it go, and it burns there still: her lantern. She fights the way light moves, there and then not there, and her Flashstep is the first thing every Kindled learns from her. Her portrait on the loading screen is rendered from her own game mesh (`tools/blender/render_keyart.py`).
+
 ## Arenas
 
-**Upper Ward rooftop.** A wet concrete roof at night above a city of towers. A neon sign (a broken ring struck through by a bolt) floods the far end magenta, cyan strips run along the parapets, amber light comes up through two skylights, and rain falls through all of it. The duel circle is a broken ring with a start line for each fighter. Lighting is baked in Blender (Cycles); the fighters are lit live by lights placed where the neon is, so they sit in the same light.
+**Upper Ward rooftop.** A wet concrete roof at night above a city of towers. A neon sign (a broken ring struck through by a bolt) floods the far end magenta, cyan strips run along the parapets, amber light comes up through two skylights, and rain falls through all of it. Above it is a storm: a pale moon in drifting cloud and mist, and lightning that strikes at random, and on cue for every STRIKELIGHT. The city is rendered with a transparent sky and the storm is drawn live behind it, so the city stands black against the flashes. The duel circle is a broken ring with a start line for each fighter. Lighting is baked in Blender (Cycles); the fighters are lit live by lights placed where the neon is, so they sit in the same light.
 
 ## Feel
 
@@ -74,6 +97,8 @@ Every strike lights its limb during startup and shows its height above it, in co
 - Heavy hits and counters add a white ring, shards of obsidian and a brief zoom blur.
 - A block is a hard bright clack and blue sparks that die fast; nothing reaches the body.
 - The music leans in as the fight gets close and falls away for a knockout.
+- A Flashstep is a dissolve from the feet up into a streak of light, a glint where she will appear, and a hiss and a crack as she re-forms.
+- A STRIKELIGHT is the whole storm at once: time stops, the screen drains of colour, a bolt comes down into her, thunder rolls; then a jagged streak of light through the opponent, a white flash and the biggest hit in the game.
 
 ## Rating
 

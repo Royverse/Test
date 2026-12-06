@@ -42,3 +42,30 @@
 - **The fix.** Kicks are rebuilt in `src/render/kick.ts` (D20): chamber, snap, re-chamber and set down, with hip turnover, a pivoting standing foot, a lean away from the leg and counterbalancing arms.
 - **Hooks.** The hook now cocks with the elbow up and swings level from the hips, instead of winding the fist out wide behind her.
 - **Deploy.** Live at https://roymootsana.art/strikelight/ through the portfolio (D21).
+
+## 2026-12-06: Kindled
+
+**The ask.** Roy said the fighters looked like placeholder dummies. The game needed character and soul, and STRIKELIGHT had to "seep through every pore". He asked for:
+- powers: shadow steps, vanishing, appearing behind the opponent;
+- controls that are easy and, above all, satisfying;
+- black silhouettes with refined glowing accents, after his references;
+- a loading screen like a fighting game's: epic, a character with lore, eyes glowing, large and ethereal.
+
+**Powers (D22).** One meter, Light, three cells:
+- **Flashstep:** dash twice to vanish and re-form behind them.
+- **Fade:** the same vanish, backward.
+- **STRIKELIGHT:** the super. Time stops, lightning comes down into her, and she goes through them as the bolt.
+
+Back hits do more. The super is a pass-through strike that sweeps its whole path, so it connects from point blank; it also cancels out of any grounded strike. Bots use all three powers by level. `tests/powers.test.ts` adds 13 tests.
+
+**Controls (D23).** The super is a drawn zigzag, a bolt: the stroke flares white and the phone double-pulses the moment it reads. It fires on at least 48 of 50 drawn bolts and never on a V, a hook or any of 200 random strokes. A bolt button appears when Light is full; keys and pads have their own buttons. Each power is taught once by a coach mark, in the device's own words.
+
+**Look (D24).**
+- The fighters are night-glass: black, clear-coated, rimmed.
+- The veins carry the meter: dim when empty, storm-white at full, with arcs crawling over her.
+- Two eye slits always burn, and a lantern glows at the heart.
+- A Flashstep dissolves her from a noise threshold with a hot edge, leaves a glint where she will appear, and re-forms her. The super pulls the camera in close, drains the colour, calls a bolt from the sky and leaves a jagged streak through the opponent.
+
+**Storm (D25).** The city is re-rendered with a transparent sky, and the game draws the storm behind it, live: a moon, clouds, mist and lightning, with thunder after each flash. The super calls its own bolt; between supers, random strikes flash the rim light.
+
+**Key art (D26).** `render_keyart.py` poses her own game mesh in Cycles: a high guard, head bowed, eyes burning, the moon set behind her head like a halo, storm and mist painted around her. The loading screen is now that portrait, with her name, her story, the bar and rotating tips, and the glow on her eyes breathes. The first renders came out grey: the area lights were washing out the night-glass. With the lights nearly off, the moonlit sky plane alone rims her, and she reads black.

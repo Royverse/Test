@@ -4,7 +4,8 @@
 #                   is baked by Cycles into arena_light.png; the alpha channel is wetness (puddles are 1).
 #                   + the neon tubes as separate emissive meshes (the game flickers and pulses them)
 #   backdrop.png    the city beyond the roof: an equirectangular Cycles render from the middle of the arena (the roof
-#                   itself hidden), shown as the scene background. Far enough away that it doesn't need parallax.
+#                   itself hidden), shown as the scene background. Far enough away that it doesn't need parallax. Its sky
+#                   is transparent (alpha 0): the game draws the storm sky, the moon and the lightning behind the skyline.
 #   env.hdr         the same view with the roof in it, small and HDR: what the fighters' glass and the wet floor reflect.
 #
 # Layout, in game units (metres; game x = Blender x, game z = -Blender y). The fight area is |x| <= 6.6, |z| <= 4.2:
@@ -475,90 +476,94 @@ arena = bpy.context.active_object
 arena.name = "arena"
 log("arena", tri_count(arena), "tris", len(arena.data.materials), "materials")
 
-bm = bmesh.new(); bm.from_mesh(arena.data)
-gone = [f for f in bm.faces if f.normal.z < -0.98 and f.calc_center_median().z < 0.06]
-bmesh.ops.delete(bm, geom=gone, context="FACES")
-bm.to_mesh(arena.data); bm.free()
-log("dropped", len(gone), "unseen faces ->", tri_count(arena), "tris")
-obj_select([arena])
-bpy.ops.object.mode_set(mode="EDIT")
-bpy.ops.mesh.select_all(action="SELECT")
-bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0025, area_weight=0.0, scale_to_bounds=False)
-bpy.ops.object.mode_set(mode="OBJECT")
-# the floor is most of what the camera sees: give its islands twice the texel density (four times the area)
-me = arena.data
-uvl = me.uv_layers.active.data
-for poly in me.polygons:
-    if poly.normal.z > 0.98 and poly.center.z < 0.02 and poly.area > 1.0:
-        idx = list(poly.loop_indices)
-        cx = sum(uvl[i].uv.x for i in idx) / len(idx); cy = sum(uvl[i].uv.y for i in idx) / len(idx)
-        for i in idx:
-            uvl[i].uv = ((uvl[i].uv.x - cx) * 2 + cx, (uvl[i].uv.y - cy) * 2 + cy)
-bpy.ops.object.mode_set(mode="EDIT")
-bpy.ops.mesh.select_all(action="SELECT")
-bpy.ops.uv.pack_islands(margin=0.002, rotate=True, scale=True)
-bpy.ops.object.mode_set(mode="OBJECT")
+if not A.skip_bake:
+    bm = bmesh.new(); bm.from_mesh(arena.data)
+    gone = [f for f in bm.faces if f.normal.z < -0.98 and f.calc_center_median().z < 0.06]
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bm.to_mesh(arena.data); bm.free()
+    log("dropped", len(gone), "unseen faces ->", tri_count(arena), "tris")
+    obj_select([arena])
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0025, area_weight=0.0, scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # the floor is most of what the camera sees: give its islands twice the texel density (four times the area)
+    me = arena.data
+    uvl = me.uv_layers.active.data
+    for poly in me.polygons:
+        if poly.normal.z > 0.98 and poly.center.z < 0.02 and poly.area > 1.0:
+            idx = list(poly.loop_indices)
+            cx = sum(uvl[i].uv.x for i in idx) / len(idx); cy = sum(uvl[i].uv.y for i in idx) / len(idx)
+            for i in idx:
+                uvl[i].uv = ((uvl[i].uv.x - cx) * 2 + cx, (uvl[i].uv.y - cy) * 2 + cy)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(margin=0.002, rotate=True, scale=True)
+    bpy.ops.object.mode_set(mode="OBJECT")
 
-img_lm = new_image("arena_light", LM, float_buffer=True)
-bake(arena, img_lm, "COMBINED", samples=32 if QUICK else 160, margin=8, pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE"})
+    img_lm = new_image("arena_light", LM, float_buffer=True)
+    bake(arena, img_lm, "COMBINED", samples=32 if QUICK else 160, margin=8, pass_filter={"EMIT", "DIRECT", "INDIRECT", "DIFFUSE"})
 
-# wetness: puddles on the floor (noise, in the low spots), damp elsewhere on flat tops, dry on walls
-wet = bpy.data.materials.new("WetMask"); wet.use_nodes = True
-nt = wet.node_tree; N, L = nt.nodes, nt.links
-for n in list(N):
-    N.remove(n)
-out = N.new("ShaderNodeOutputMaterial"); em = N.new("ShaderNodeEmission")
-tc = N.new("ShaderNodeTexCoord"); geo = N.new("ShaderNodeNewGeometry")
-nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 0.32; nz.inputs["Detail"].default_value = 5
-L.new(tc.outputs["Object"], nz.inputs["Vector"])
-pud = N.new("ShaderNodeMapRange"); pud.inputs["From Min"].default_value = 0.5; pud.inputs["From Max"].default_value = 0.56
-pud.inputs["To Min"].default_value = 0.35; pud.inputs["To Max"].default_value = 1.0
-L.new(nz.outputs["Fac"], pud.inputs["Value"])
-up = N.new("ShaderNodeSeparateXYZ"); L.new(geo.outputs["Normal"], up.inputs[0])
-flat = N.new("ShaderNodeMapRange"); flat.inputs["From Min"].default_value = 0.6; flat.inputs["From Max"].default_value = 0.95
-flat.inputs["To Min"].default_value = 0.08; flat.inputs["To Max"].default_value = 1.0
-L.new(up.outputs["Z"], flat.inputs["Value"])
-mul = N.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
-L.new(pud.outputs["Result"], mul.inputs[0]); L.new(flat.outputs["Result"], mul.inputs[1])
-L.new(mul.outputs[0], em.inputs["Strength"]); L.new(em.outputs[0], out.inputs[0])
-saved = [s.material for s in arena.material_slots]
-for s in arena.material_slots:
-    s.material = wet
-img_w = new_image("arena_wet", LM)
-bake(arena, img_w, "EMIT", samples=1, margin=8)
-for s, m in zip(arena.material_slots, saved):
-    s.material = m
+    # wetness: puddles on the floor (noise, in the low spots), damp elsewhere on flat tops, dry on walls
+    wet = bpy.data.materials.new("WetMask"); wet.use_nodes = True
+    nt = wet.node_tree; N, L = nt.nodes, nt.links
+    for n in list(N):
+        N.remove(n)
+    out = N.new("ShaderNodeOutputMaterial"); em = N.new("ShaderNodeEmission")
+    tc = N.new("ShaderNodeTexCoord"); geo = N.new("ShaderNodeNewGeometry")
+    nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 0.32; nz.inputs["Detail"].default_value = 5
+    L.new(tc.outputs["Object"], nz.inputs["Vector"])
+    pud = N.new("ShaderNodeMapRange"); pud.inputs["From Min"].default_value = 0.5; pud.inputs["From Max"].default_value = 0.56
+    pud.inputs["To Min"].default_value = 0.35; pud.inputs["To Max"].default_value = 1.0
+    L.new(nz.outputs["Fac"], pud.inputs["Value"])
+    up = N.new("ShaderNodeSeparateXYZ"); L.new(geo.outputs["Normal"], up.inputs[0])
+    flat = N.new("ShaderNodeMapRange"); flat.inputs["From Min"].default_value = 0.6; flat.inputs["From Max"].default_value = 0.95
+    flat.inputs["To Min"].default_value = 0.08; flat.inputs["To Max"].default_value = 1.0
+    L.new(up.outputs["Z"], flat.inputs["Value"])
+    mul = N.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
+    L.new(pud.outputs["Result"], mul.inputs[0]); L.new(flat.outputs["Result"], mul.inputs[1])
+    L.new(mul.outputs[0], em.inputs["Strength"]); L.new(em.outputs[0], out.inputs[0])
+    saved = [s.material for s in arena.material_slots]
+    for s in arena.material_slots:
+        s.material = wet
+    img_w = new_image("arena_wet", LM)
+    bake(arena, img_w, "EMIT", samples=1, margin=8)
+    for s, m in zip(arena.material_slots, saved):
+        s.material = m
 
-# pack: rgb = lighting, encoded with a range so 8 bits hold the neon's glow: stored = (light / RANGE) ^ (1/2.2)
-RANGE = 6.0
-lm = np.array(img_lm.pixels[:], dtype=np.float32).reshape(LM, LM, 4)
-wt = np.array(img_w.pixels[:], dtype=np.float32).reshape(LM, LM, 4)
-pack = np.empty((LM, LM, 4), dtype=np.float32)
-pack[..., :3] = np.clip(lm[..., :3] / RANGE, 0, 1) ** (1 / 2.2)
-pack[..., 3] = np.clip(wt[..., 0], 0, 1)
-img_p = new_image("arena_light_packed", LM, alpha=True)
-img_p.colorspace_settings.name = "Non-Color"
-img_p.alpha_mode = "STRAIGHT"
-img_p.pixels[:] = pack.ravel()
-save_png(img_p, os.path.join(A.out, "arena_light.png"))
-log("lightmap: max", float(lm[..., :3].max()), "mean", float(lm[..., :3].mean()), "clipped %", float((lm[..., :3] > RANGE).mean() * 100))
+    # pack: rgb = lighting, encoded with a range so 8 bits hold the neon's glow: stored = (light / RANGE) ^ (1/2.2)
+    RANGE = 6.0
+    lm = np.array(img_lm.pixels[:], dtype=np.float32).reshape(LM, LM, 4)
+    wt = np.array(img_w.pixels[:], dtype=np.float32).reshape(LM, LM, 4)
+    pack = np.empty((LM, LM, 4), dtype=np.float32)
+    pack[..., :3] = np.clip(lm[..., :3] / RANGE, 0, 1) ** (1 / 2.2)
+    pack[..., 3] = np.clip(wt[..., 0], 0, 1)
+    img_p = new_image("arena_light_packed", LM, alpha=True)
+    img_p.colorspace_settings.name = "Non-Color"
+    img_p.alpha_mode = "STRAIGHT"
+    img_p.pixels[:] = pack.ravel()
+    save_png(img_p, os.path.join(A.out, "arena_light.png"))
+    log("lightmap: max", float(lm[..., :3].max()), "mean", float(lm[..., :3].mean()), "clipped %", float((lm[..., :3] > RANGE).mean() * 100))
 
-# export: the arena with an unlit material carrying the atlas (the game replaces it with its own shader), and the neon
-arena.data.materials.clear()
-am = emission_mat("ArenaBaked", (1, 1, 1, 1), 1.0)
-tn = am.node_tree.nodes.new("ShaderNodeTexImage"); tn.image = img_p
-am.node_tree.links.new(tn.outputs["Color"], am.node_tree.nodes["Emission"].inputs["Color"])
-arena.data.materials.append(am)
-img_p.pack()
-neon_objs = [o for o in col_neon.objects if o.type == "MESH"]
-for o in neon_objs:
-    o["neon"] = o.active_material.name
-export_glb(os.path.join(A.out, "arena.glb"), [arena] + neon_objs)
-log("neon pieces", len(neon_objs), "tris", sum(tri_count(o) for o in neon_objs))
-# put the bake materials back for the renders below
-arena.data.materials.clear()
-for m in saved:
-    arena.data.materials.append(m)
+    # export: the arena with an unlit material carrying the atlas (the game replaces it with its own shader), and the neon
+    arena.data.materials.clear()
+    am = emission_mat("ArenaBaked", (1, 1, 1, 1), 1.0)
+    tn = am.node_tree.nodes.new("ShaderNodeTexImage"); tn.image = img_p
+    am.node_tree.links.new(tn.outputs["Color"], am.node_tree.nodes["Emission"].inputs["Color"])
+    arena.data.materials.append(am)
+    img_p.pack()
+    neon_objs = [o for o in col_neon.objects if o.type == "MESH"]
+    for o in neon_objs:
+        o["neon"] = o.active_material.name
+    export_glb(os.path.join(A.out, "arena.glb"), [arena] + neon_objs)
+    log("neon pieces", len(neon_objs), "tris", sum(tri_count(o) for o in neon_objs))
+    # put the bake materials back for the renders below
+    arena.data.materials.clear()
+    for m in saved:
+        arena.data.materials.append(m)
+else:
+    # backdrop-only run: the last lightmap and arena.glb stand; the scene is only rendered from here on
+    neon_objs = [o for o in col_neon.objects if o.type == "MESH"]
 
 # ---------------------------------------------------------------- backdrop: the city alone, equirectangular
 cam_d = bpy.data.cameras.new("Pano"); cam_d.type = "PANO"
@@ -573,7 +578,8 @@ scene.camera = cam
 scene.view_settings.view_transform = "Standard"
 scene.view_settings.look = "None"
 scene.cycles.use_denoising = True
-scene.render.film_transparent = False
+# the sky is left transparent: the game draws its own storm sky (the moon, the lightning) behind the skyline
+scene.render.film_transparent = True
 arena.hide_render = True
 for o in neon_objs:
     o.hide_render = True
@@ -584,15 +590,19 @@ w_, h_ = (1024, 512) if QUICK else (4096, 2048)
 scene.render.resolution_x, scene.render.resolution_y = w_, h_
 scene.render.resolution_percentage = 100
 scene.cycles.samples = 16 if QUICK else 64
-scene.render.image_settings.file_format = "HDR"
-scene.render.filepath = os.path.join(A.out, "backdrop.hdr")
+scene.render.image_settings.file_format = "OPEN_EXR"
+scene.render.image_settings.color_mode = "RGBA"
+scene.render.filepath = os.path.join(A.out, "backdrop.exr")
 t = time.time()
 bpy.ops.render.render(write_still=True)
 BG_RANGE = 4.0
-mx_, clip_ = hdr_to_png(os.path.join(A.out, "backdrop.hdr"), os.path.join(A.out, "backdrop.png"), BG_RANGE)
+mx_, clip_ = hdr_to_png(os.path.join(A.out, "backdrop.exr"), os.path.join(A.out, "backdrop.png"), BG_RANGE, alpha=True)
 log(f"backdrop {w_}x{h_} in {time.time() - t:.1f}s; max {mx_:.1f}, clipped {clip_:.2f}%")
 
-# reflections: everything, small, HDR
+# reflections: everything, small, HDR, the night sky included
+scene.render.film_transparent = False
+scene.render.image_settings.file_format = "HDR"
+scene.render.image_settings.color_mode = "RGB"
 arena.hide_render = False
 for o in neon_objs:
     o.hide_render = False

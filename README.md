@@ -20,7 +20,7 @@ URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw cal
 | `src/ai` | bots (same input layer) and headless self-play |
 | `src/render` | stage, fighters, procedural animation, effects, camera, post |
 | `src/audio`, `src/ui` | synthesised sound; HUD, touch overlay, menus |
-| `tools/blender` | headless Blender scripts that build every 3D asset |
+| `tools/blender` | headless Blender scripts that build every 3D asset and the key art |
 | `public/assets` | exported, optimised GLBs and textures (generated: never edit by hand) |
 | `docs` | game bible, decisions, moves, balance, performance, devlog, previews |
 
@@ -29,8 +29,8 @@ URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw cal
 | Command | Does |
 |---|---|
 | `npm run dev` / `build` / `preview` | develop, build to `dist/`, serve the build |
-| `npm test` | Vitest: sim determinism, frame data, gestures |
-| `npm run assets` | rebuild every 3D asset in Blender, optimise to meshopt + KTX2, check budgets (`-- --quick` for fast previews) |
+| `npm test` | Vitest: sim determinism, frame data, gestures, Light powers |
+| `npm run assets` | rebuild every 3D asset in Blender and render the loading screen's key art, optimise to meshopt + KTX2 + WebP, check budgets (`-- --quick` for fast previews, `-- --only vela,rooftop,keyart`) |
 | `npm run moves` | regenerate `docs/MOVES.md` from the move data |
 | `npm run balance` | 1,200+ bot matches: side balance and bot ladder → `docs/BALANCE.md` |
 | `npm run e2e` | the build in Chromium at 844×390: loads, browser/Node determinism, gestures, pause, a full match |

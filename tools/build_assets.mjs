@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// npm run assets [-- --quick] [-- --only vela,rooftop] [-- --skip-blender]
+// npm run assets [-- --quick] [-- --only vela,rooftop,keyart] [-- --skip-blender]
 //
 // Rebuilds every 3D asset from the Blender scripts in tools/blender, then optimises them for phones:
 //   meshes  -> meshopt-compressed, quantised GLB
 //   textures-> KTX2 (UASTC + zstd, mipmapped), GPU-compressed on every phone
 //   backdrop-> WebP (it is only ever drawn once per frame as the sky)
+//   key art -> WebP (the loading screen's portrait of Vela)
 // and checks the budgets: 15k triangles per fighter, the arena's triangles, and the download size.
 // Exports land in public/assets (committed). Previews land in docs/assets (committed). Blender is never committed.
 import { execFileSync } from 'node:child_process';
@@ -118,6 +119,7 @@ async function main() {
     console.log('using', blender);
     if (want('vela')) runBlender(blender, 'build_vela.py', 'vela.png');
     if (want('rooftop')) runBlender(blender, 'build_rooftop.py', 'rooftop.png');
+    if (want('keyart')) runBlender(blender, 'render_keyart.py', 'keyart.png'); // poses build/assets/vela.glb, so after vela
   }
   const report = { built: new Date().toISOString().slice(0, 10), quick: QUICK, ranges: RANGES, files: {} };
   const prev = path.join(OUT, 'manifest.json');
@@ -146,6 +148,12 @@ async function main() {
       fs.copyFileSync(env, path.join(OUT, 'env.hdr'));
       report.files['env.hdr'] = { bytes: fs.statSync(env).size };
     }
+  }
+  if (want('keyart') && fs.existsSync(path.join(BUILD, 'keyart.png'))) {
+    // the loading screen's portrait: one WebP for every screen (it is drawn cover-fit), and where her eyes are
+    await sharp(path.join(BUILD, 'keyart.png')).webp({ quality: 88, effort: 6 }).toFile(path.join(OUT, 'keyart.webp'));
+    report.files['keyart.webp'] = { bytes: fs.statSync(path.join(OUT, 'keyart.webp')).size };
+    fs.copyFileSync(path.join(BUILD, 'keyart.json'), path.join(OUT, 'keyart.json'));
   }
   // (the KTX2 transcoder ships in the JS bundle: three's KTX2Loader imports it, and Vite hashes it)
 

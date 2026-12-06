@@ -18,6 +18,7 @@ def args():
     p.add_argument("--out", default="build/assets")
     p.add_argument("--preview", default="")
     p.add_argument("--quick", action="store_true", help="smaller bakes for iteration")
+    p.add_argument("--skip-bake", action="store_true", help="rooftop: keep the last lightmap and arena.glb, render only the backdrop and env")
     return p.parse_args(argv)
 
 
@@ -121,15 +122,17 @@ def encode_range(rgb, rng):
     return np.clip(rgb / rng, 0, 1) ** (1 / 2.2)
 
 
-def hdr_to_png(src, dst, rng, drop_src=True):
-    """Load a float render from disk and write it range-encoded as an 8-bit PNG."""
+def hdr_to_png(src, dst, rng, drop_src=True, alpha=False):
+    """Load a float render from disk and write it range-encoded as an 8-bit PNG (keeping its alpha if asked)."""
     import numpy as np
     im = bpy.data.images.load(src)
     w, h = im.size
     px = np.array(im.pixels[:], dtype=np.float32).reshape(h, w, 4)
     out = np.ones_like(px)
     out[..., :3] = encode_range(px[..., :3], rng)
-    o = bpy.data.images.new(os.path.basename(dst), w, h, alpha=False)
+    if alpha:
+        out[..., 3] = px[..., 3]
+    o = bpy.data.images.new(os.path.basename(dst), w, h, alpha=alpha)
     o.colorspace_settings.name = "Non-Color"
     o.pixels[:] = out.ravel()
     save_png(o, dst)

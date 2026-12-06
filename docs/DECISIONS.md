@@ -86,3 +86,37 @@ The ankle is measured from the posed hip joint, so the knee's shape survives the
 STRIKELIGHT is served at https://roymootsana.art/strikelight/ by Roy's portfolio (`Royverse/portfolio-v1`), the way his other apps are: the build is committed under `src/strikelight` and `scripts/copy-static.js` copies it into the site. Two changes make it safe there:
 - The portfolio caches every `.webp` for a year, so each asset URL carries a hash of its file (`?v=`, computed in `vite.config.ts`).
 - The build ships an empty `hosted.json`, so the console stays clean.
+
+### D22. One meter, three cells, three powers
+Roy asked for powers: shadow steps, vanishing, appearing behind the opponent, an epic bout. They all spend one resource, **Light** (300 = three cells), so the decision in the moment stays legible: one bar, and the body shows how full it is.
+- **Flashstep** (1 cell, a second dash mid-dash): vanish, re-form behind them, turned to face their back. Its target is worked out again at the moment she appears, so it lands behind where they are, not where they were.
+- **Fade** (1 cell, a second backdash): vanish backward, 2.6 m.
+- **STRIKELIGHT** (all 3): the super. It is a pass-through strike: it travels only during its active frames and sweeps the whole path for hits, so it connects from point blank to 2.4 m.
+- **Back hits** do 1.15×. That is the reward for a Flashstep read.
+
+Light comes from landing (0.16 × damage), taking (0.12×) and blocking hits, so the player who is losing still builds toward the comeback. Bots use the powers by level (`power` in `src/ai/bot.ts`). The balance run lands near one super a round, and the side and ladder gates still pass. `tests/powers.test.ts` pins all of it.
+
+### D23. The super is a drawn bolt
+On a phone the super had to be as satisfying to perform as to watch, without a fourth button in the way. It is a **zigzag** drawn on the strike side: two sharp turns (each ≥ 95° within 34 px) inside one stroke. The stroke turns bright white the moment it reads as a bolt, and the phone gives a double pulse.
+- The gesture tests show the shape is deliberate: it fires on 48 or more of 50 drawn zigzags, and never on a V, a hook or any of 200 random strokes.
+- For discoverability, a bolt button also appears on the strike side whenever Light is full. Keys: <kbd>F</kbd> or <kbd>O</kbd>. Pad: <kbd>RB</kbd>.
+- A coach mark teaches each power once, the first time it is affordable, in the words of the device in use.
+
+### D24. Black silhouettes; light is earned
+Roy's references were black silhouettes against bright mist, with refined glowing accents. The fighters are now **night-glass**: near-black, clear-coated, with a bright rim.
+- The veins carry the meter: dim at 0, brighter with each cell, storm-white and flickering at full, with arcs crawling over the body.
+- The eyes always burn: two slits on the mask, the one constant point of light.
+- A lantern glows at the heart.
+- A Flashstep dissolves the body with a noise threshold and a hot edge, the same shader in both directions.
+
+### D25. The storm is drawn live
+The city backdrop is rendered with a transparent sky (`--skip-bake` re-renders only the backdrop and the environment). The game's sky shader draws the storm behind it: a moon with a halo, drifting clouds with silver edges, mist at the horizon, and lightning. Live lightning can strike on cue: every STRIKELIGHT calls a bolt out of the sky, and random strikes light the rim and the stage between them. Thunder follows each flash after a delay.
+
+### D26. The key art is the game mesh
+The loading screen's portrait is rendered by `tools/blender/render_keyart.py` from `build/assets/vela.glb`, so the art can never drift from the fighter.
+- **Pose.** IK on the arms, and bones turned in armature space so the importer's bone rolls don't matter.
+- **Material.** The same night-glass, veins from the masks texture, and a lantern placed by each vertex's rest position.
+- **Sky and mist.** Painted with numpy onto planes that fill the camera's view. The sky plane really lights her rims; the mist plane is seen only by the camera.
+- **Post.** Bloom, vignette and grain, saved through AgX.
+
+`keyart.json` records where her eyes land, so the loading screen can lay a breathing glow exactly over them. The screen fades the portrait up, slowly breathes it and flickers lightning across it. It stays at least 1.8 s once shown (a tap skips it), then dissolves into the title.

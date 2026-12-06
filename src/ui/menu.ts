@@ -1,5 +1,19 @@
 // Title, how-to, settings, pause and results: plain DOM panels over the live 3D scene.
 import { BOLT_SVG } from './hud';
+
+/** Vela's story, as the loading screen tells it (the long form is in docs/GAME_BIBLE.md) */
+const LORE = 'The night the storm broke over the Upper Ward, she caught a falling strike of lightning in her chest and would not let it go. It burns there still: her lantern.';
+/** one line each, shown in turn under the bar while the rooftop loads (touch wording on phones, keys elsewhere) */
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const TIPS = [
+  'Every hit you land, take or block fills your <b>Light</b>.',
+  TOUCH ? 'Flick forward twice: <b>FLASHSTEP</b>, gone, then behind them.' : '<kbd>D</kbd><kbd>D</kbd><kbd>D</kbd>: <b>FLASHSTEP</b>, gone, then behind them.',
+  TOUCH ? 'Flick back twice: <b>FADE</b> out of reach.' : '<kbd>A</kbd><kbd>A</kbd><kbd>A</kbd>: <b>FADE</b> out of reach.',
+  'A strike to the back lands harder.',
+  TOUCH ? 'Full Light: draw a zigzag, a bolt, for <b>STRIKELIGHT</b>.' : 'Full Light: <kbd>F</kbd> for <b>STRIKELIGHT</b>. It goes straight through them.',
+  'STRIKELIGHT cuts any strike short: land a hit, then let it fly.',
+  TOUCH ? 'Swipe to strike. The way you swipe is the strike you throw.' : 'Hold a strike key for the heavy one. Keep holding to charge it.',
+];
 export type Quality = 'auto' | 'lite' | 'medium' | 'high';
 export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number }
 
@@ -42,7 +56,22 @@ export class Menus {
 
   constructor(private parent: HTMLElement, settings: Settings, private hooks: MenuHooks) {
     this.s = settings;
-    this.loading = el(`<div class="loading on"><div class="logo small"><span>STRIKE</span><span>LIGHT</span></div><div class="load-bar"><i></i></div><div class="load-msg">Loading the rooftop…</div></div>`);
+    // the loading screen: Vela's portrait (tools/blender/render_keyart.py) under the name, her story and the bar
+    this.loading = el(`
+      <div class="loading on">
+        <div class="load-art"><div class="load-breathe"><img alt="" decoding="async"><i class="eye" hidden></i><i class="eye" hidden></i></div></div>
+        <div class="load-flash"></div>
+        <div class="load-veil"></div>
+        <div class="load-front">
+          <div class="logo"><span>STRIKE</span><span>LIGHT</span></div>
+          <div class="load-who"><b>VELA</b><span>the Lantern Dancer</span></div>
+          <p class="load-lore">${LORE}</p>
+          <div class="load-bar"><i></i></div>
+          <div class="load-msg">Loading the rooftop…</div>
+          <div class="load-tip"></div>
+        </div>
+      </div>`);
+    this.tips();
     this.title = el(`
       <div class="panel title">
         <div class="title-left">
@@ -211,5 +240,40 @@ export class Menus {
     (this.loading.querySelector('.load-bar i') as HTMLElement).style.transform = `scaleX(${frac.toFixed(3)})`;
     if (msg) (this.loading.querySelector('.load-msg') as HTMLElement).textContent = msg;
   }
-  doneLoading(): void { this.loading.classList.remove('on'); }
+
+  /** the portrait fades up once it has arrived; `eyes` (from keyart.json) places the glow that breathes over her eyes */
+  showArt(url: string, eyes?: [number, number][]): void {
+    const img = this.loading.querySelector('.load-art img') as HTMLImageElement;
+    const glows = this.loading.querySelectorAll<HTMLElement>('.load-art .eye');
+    eyes?.forEach(([x, y], i) => { if (glows[i]) { glows[i].style.left = `${x * 100}%`; glows[i].style.top = `${y * 100}%`; glows[i].hidden = false; } });
+    img.onload = () => { this.artAt = performance.now(); this.loading.classList.add('in'); };
+    img.src = url;
+  }
+
+  /** the portrait stays at least a moment once shown (a tap skips it), then the loading screen dissolves into the title */
+  doneLoading(): void {
+    const go = () => {
+      if (!this.loading.classList.contains('on') || this.loading.classList.contains('out')) return;
+      this.loading.classList.add('out');
+      clearInterval(this.tipTimer);
+      setTimeout(() => this.loading.classList.remove('on', 'out', 'in'), 800);
+    };
+    const hold = this.artAt ? this.artAt + 1800 - performance.now() : 0;
+    if (hold <= 0) return go();
+    const t = setTimeout(go, hold);
+    this.loading.addEventListener('pointerdown', () => { clearTimeout(t); go(); }, { once: true });
+  }
+
+  private artAt = 0;
+  private tipTimer = 0;
+  private tips(): void {
+    const tip = this.loading.querySelector('.load-tip') as HTMLElement;
+    let i = Math.floor(Math.random() * TIPS.length);
+    const show = () => {
+      tip.classList.remove('on');
+      setTimeout(() => { tip.innerHTML = TIPS[i++ % TIPS.length]; tip.classList.add('on'); }, 350);
+    };
+    show();
+    this.tipTimer = window.setInterval(show, 3600);
+  }
 }

@@ -125,6 +125,54 @@ const ARENA_FRAG = /* glsl */ `
 const SKY_VERT = /* glsl */ `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
 const SKY_FRAG = /* glsl */ `
   uniform sampler2D tSky; uniform float uRange; uniform float uBright; varying vec3 vDir;
+  uniform vec3 uMoonDir; uniform float uMoonR; uniform float uTime; uniform float uMist;
+  uniform float uBolt; uniform vec3 uBoltDir; uniform float uBoltSeed;
+
+  float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+  float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++){ s += a * vn(p); p = p * 2.03 + 11.7; a *= 0.5; } return s; }
+
+  // the storm the city stands in: a pale haze at the horizon, a huge moon behind the duel, torn cloud, and lightning
+  vec3 storm(vec3 d){
+    float el = d.y;
+    vec3 c = mix(vec3(0.30, 0.27, 0.40), vec3(0.02, 0.022, 0.05), smoothstep(-0.02, 0.6, el));
+    float mu = dot(d, uMoonDir);
+    float ang = acos(clamp(mu, -1.0, 1.0));
+    vec3 moonCol = vec3(0.93, 0.92, 1.0);
+    // the halo first, wide and soft, so the whole sky behind the fighters is bright enough to cut them out
+    c += moonCol * (exp(-ang * ang / (uMoonR * uMoonR * 9.0)) * 0.55 + exp(-ang * 3.2) * 0.18);
+    // the disc: faint maria, a brighter limb
+    vec3 t1 = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0)));
+    vec3 t2 = cross(t1, uMoonDir);
+    vec2 mp = vec2(dot(d, t1), dot(d, t2)) / uMoonR;
+    float disk = smoothstep(1.0, 0.985, length(mp));
+    float maria = fbm(mp * 2.2 + 4.0);
+    vec3 moon = moonCol * (2.1 - smoothstep(0.45, 0.75, maria) * 0.7 + pow(length(mp), 6.0) * 0.6);
+    c = mix(c, moon, disk);
+    // cloud, drifting: dark where it's thick, silver where the moon lights its edge
+    vec2 cp = d.xz / max(el + 0.18, 0.06) * 0.55 + vec2(uTime * 0.012, uTime * 0.004);
+    float cl = smoothstep(0.42, 0.78, fbm(cp)) * smoothstep(-0.05, 0.12, el);
+    float rimLit = exp(-ang * ang / (uMoonR * uMoonR * 6.0));
+    c = mix(c, c * 0.32 + vec3(0.035, 0.03, 0.06), cl * 0.85) + moonCol * cl * (1.0 - cl) * rimLit * 1.4;
+    // lightning: the sky flares from inside the cloud, and a bolt forks down to the horizon
+    if (uBolt > 0.0){
+      vec3 b1 = normalize(cross(uBoltDir, vec3(0.0, 1.0, 0.0)));
+      float bx = dot(d, b1), by = el;
+      float top = 0.55, bot = -0.01;
+      float k = clamp((top - by) / (top - bot), 0.0, 1.0);
+      float path = (vn(vec2(by * 14.0, uBoltSeed)) - 0.5) * 0.11 + (vn(vec2(by * 55.0, uBoltSeed + 3.0)) - 0.5) * 0.03;
+      float fork = (vn(vec2(by * 9.0, uBoltSeed + 7.0)) - 0.5) * 0.2 * smoothstep(0.25, 0.0, by);
+      float front = step(0.0, dot(d, uBoltDir));
+      float on = step(bot, by) * step(by, top) * front;
+      float w = 0.0016 + 0.002 * (1.0 - k);
+      float core = exp(-pow((bx - path) / w, 2.0)) + 0.6 * exp(-pow((bx - path - fork) / (w * 0.8), 2.0)) * smoothstep(0.3, 0.0, by);
+      float glow = exp(-abs(bx - path) * 28.0);
+      c += vec3(0.75, 0.85, 1.0) * uBolt * (on * (core * 14.0 + glow * 0.9) + 0.55 + 0.6 * cl);
+    }
+    return c;
+  }
+
   void main(){
     vec3 d = normalize(vDir);
     float u = atan(d.z, d.x) * 0.15915494 + 0.5;
@@ -134,8 +182,14 @@ const SKY_FRAG = /* glsl */ `
     vec2 dx = vec2(dFdx(u), dFdx(v)), dy = vec2(dFdy(u), dFdy(v));
     vec2 dx2 = vec2(dFdx(u2), dFdx(v)), dy2 = vec2(dFdy(u2), dFdy(v));
     if (abs(dx2.x) < abs(dx.x)) { dx = dx2; dy = dy2; }
-    vec3 c = textureGrad(tSky, vec2(u, v), dx, dy).rgb;
-    gl_FragColor = vec4(pow(c, vec3(2.2)) * uRange * uBright, 1.0);
+    vec4 t = textureGrad(tSky, vec2(u, v), dx, dy);
+    // the city is premultiplied over a transparent sky: the storm shows through where no tower stands
+    vec3 col = pow(t.rgb, vec3(2.2)) * uRange + storm(d) * (1.0 - t.a);
+    // haze: the far towers sink into the pale mist, most of all low down and toward the moon
+    float mu = max(dot(d, uMoonDir), 0.0);
+    float mist = uMist * exp(-abs(d.y - 0.02) * 9.0) * (0.55 + 0.45 * mu * mu);
+    col = mix(col, vec3(0.34, 0.31, 0.45) * (1.0 + uBolt * 1.5), clamp(mist, 0.0, 0.85));
+    gl_FragColor = vec4(col * uBright, 1.0);
   }`;
 
 const RAIN_VERT = /* glsl */ `
@@ -271,7 +325,11 @@ export class Stage {
     // the sky: the city panorama on a sphere that never gets closer
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 24), new THREE.ShaderMaterial({
       vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false,
-      uniforms: { tSky: { value: skyTex }, uRange: { value: RANGES.backdrop }, uBright: { value: 1 } },
+      uniforms: {
+        tSky: { value: skyTex }, uRange: { value: RANGES.backdrop }, uBright: { value: 1 },
+        uMoonDir: { value: new THREE.Vector3(0, 0.2, -1).normalize() }, uMoonR: { value: 0.2 }, uTime: { value: 0 }, uMist: { value: 0.6 },
+        uBolt: { value: 0 }, uBoltDir: { value: new THREE.Vector3(0.4, 0, -1).normalize() }, uBoltSeed: { value: 0 },
+      },
     }));
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
@@ -330,6 +388,33 @@ export class Stage {
     this.group.add(this.lights.moon, this.lights.rim, this.lights.rim.target, this.lights.hemi);
   }
 
+  // ---------------------------------------------------------------- lightning
+  private pulses: number[] = [];
+  private boltPower = 0;
+  private nextBolt = 4 + Math.random() * 4;
+  /** how bright the sky is from lightning right now (0 when it's dark): other systems light the fighters with it */
+  boltLevel = 0;
+  /** the storm keeps its own time; off for posed shots */
+  storm = true;
+  onThunder: (delay: number, power: number) => void = () => {};
+
+  /** a strike of lightning: two or three quick flares behind the skyline, then the thunder, later the further it was */
+  lightning(time: number, power = 1, dir?: THREE.Vector3): void {
+    const su = (this.sky.material as THREE.ShaderMaterial).uniforms;
+    const md = su.uMoonDir.value as THREE.Vector3;
+    if (dir) (su.uBoltDir.value as THREE.Vector3).copy(dir).setY(0).normalize();
+    else {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const az = Math.atan2(md.x, md.z) + side * (0.38 + Math.random() * 0.75);
+      (su.uBoltDir.value as THREE.Vector3).set(Math.sin(az), 0, Math.cos(az));
+    }
+    su.uBoltSeed.value = Math.random() * 100;
+    const r = Math.random();
+    this.pulses = r < 0.5 ? [time, time + 0.08 + r * 0.06, time + 0.22 + r * 0.1] : [time, time + 0.12];
+    this.boltPower = power;
+    this.onThunder(dir ? 0.12 : 0.5 + Math.random() * 1.6, power);
+  }
+
   /** a burst of light at a point: impacts, KOs, guard breaks. Lights the floor, walls and the fighters. */
   flash(x: number, y: number, z: number, col: THREE.Color, intensity: number, radius: number, decay = 8): void {
     let best = this.dyn[0];
@@ -363,6 +448,16 @@ export class Stage {
     (rm.uniforms.uCam.value as THREE.Vector3).copy(camera.position);
     (this.splash.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
     this.sky.position.copy(camera.position);
+    const su = (this.sky.material as THREE.ShaderMaterial).uniforms;
+    su.uTime.value = time;
+    if (this.storm && time >= this.nextBolt) { this.lightning(time, 0.45 + Math.random() * 0.5); this.nextBolt = time + 7 + Math.random() * 12; }
+    let lv = 0;
+    for (const p of this.pulses) if (time >= p) lv += Math.exp(-(time - p) * 15);
+    if (this.pulses.length && time - this.pulses[this.pulses.length - 1] > 1.2) this.pulses = [];
+    this.boltLevel = Math.min(1.5, lv) * this.boltPower;
+    su.uBolt.value = this.boltLevel;
+    this.lights.rim.intensity = 2.2 + this.boltLevel * 7;
+    this.lights.hemi.intensity = 0.5 + this.boltLevel * 1.8;
     // the rim light sits behind the fighters as the camera sees them, so their silhouettes always catch it
     this.lights.rim.position.copy(rimFrom);
     this.lights.rim.target.position.set(0, 1, 0);

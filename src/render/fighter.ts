@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { LV, ST, type Fighter, type Match } from '../sim/types';
-import { ROSTER } from '../fighters';
+import { ROSTER, moveOf } from '../fighters';
+import { TUNE } from '../sim/match';
 import { Rig, type RigData } from './rig';
 import { Animator } from './anim';
 
@@ -18,8 +19,8 @@ export const LEVEL_COLOR: Record<number, THREE.Color> = {
 // ---------------------------------------------------------------- body material
 function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null, hue: THREE.Color): { mat: THREE.MeshPhysicalMaterial; u: Record<string, THREE.IUniform> } {
   const mat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(0.014, 0.014, 0.02), roughness: 0.24, metalness: 0.0,
-    clearcoat: 1.0, clearcoatRoughness: 0.07, envMapIntensity: 1.25, specularIntensity: 1.0,
+    color: new THREE.Color(0.006, 0.006, 0.009), roughness: 0.3, metalness: 0.0,
+    clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 0.55, specularIntensity: 0.7,
     normalMap: normal ?? undefined, normalScale: new THREE.Vector2(1, 1),
     aoMap: masks ?? undefined, aoMapIntensity: 1.0,
   });
@@ -28,6 +29,7 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
     uTellPos: { value: new THREE.Vector3() }, uTellCol: { value: new THREE.Color() }, uTellAmt: { value: 0 }, uTellR: { value: 0.35 },
     uCrack: { value: 0 }, uCrackCol: { value: new THREE.Color(1.0, 0.75, 0.55) }, uFlash: { value: 0 }, uFlashCol: { value: new THREE.Color(1, 1, 1) },
     uTime: { value: 0 }, uLife: { value: 1 },
+    uKindle: { value: 0 }, uGhost: { value: 0 }, uEye: { value: 1 }, uCore: { value: 1 },
   };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
@@ -40,7 +42,11 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
         uniform sampler2D tMasks; uniform vec3 uHue; uniform float uVein; uniform float uRim;
         uniform vec3 uTellPos; uniform vec3 uTellCol; uniform float uTellAmt; uniform float uTellR;
         uniform float uCrack; uniform vec3 uCrackCol; uniform float uFlash; uniform vec3 uFlashCol; uniform float uTime; uniform float uLife;
-        float slHash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
+        uniform float uKindle; uniform float uGhost; uniform float uEye; uniform float uCore;
+        float slHash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        float slNoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(slHash(i), slHash(i + vec3(1,0,0)), f.x), mix(slHash(i + vec3(0,1,0)), slHash(i + vec3(1,1,0)), f.x), f.y),
+                     mix(mix(slHash(i + vec3(0,0,1)), slHash(i + vec3(1,0,1)), f.x), mix(slHash(i + vec3(0,1,1)), slHash(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         #ifdef USE_AOMAP
         vec4 slM = texture2D(tMasks, vAoMapUv);
@@ -48,9 +54,21 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
         vec4 slM = vec4(1.0, 0.0, 0.0, 1.0);
         #endif
         float vein = slM.g, crack = slM.b;
-        // the veins pulse slowly, a wave running up the body
-        float pulse = 0.75 + 0.25 * sin(uTime * 2.4 - vSlO.y * 6.0);
-        vec3 slE = uHue * vein * uVein * pulse * uLife;
+        // Flashstep: the body comes apart into light from the edges of a noise, and comes back the same way
+        float gn = slNoise(vSlO * 13.0) * 0.75 + slNoise(vSlO * 41.0) * 0.25;
+        if (uGhost > 0.0 && gn < uGhost * 1.08) discard;
+        vec3 hot = mix(uHue, vec3(1.0), 0.55);
+        // the veins hold her Light: dark when she has none, a slow pulse running up her as it fills,
+        // and at full Light (Kindled) a white-hot flicker, the storm trying to get out
+        float pulse = 0.75 + 0.25 * sin(uTime * (2.4 + uKindle * 3.0) - vSlO.y * 6.0);
+        float storm = uKindle > 0.99 ? 0.75 + 0.5 * step(0.62, slNoise(vec3(vSlO.y * 9.0, uTime * 14.0, vSlO.x * 9.0))) : 1.0;
+        vec3 slE = mix(uHue, hot, uKindle * uKindle) * vein * uVein * pulse * storm * uLife;
+        slE += hot * smoothstep(uGhost * 1.08 + 0.09, uGhost * 1.08, gn) * step(0.001, uGhost) * 9.0;
+        // the lantern: a light held in her chest, and her eyes
+        vec3 cd = vSlO - vec3(0.0, 1.29, 0.1);
+        slE += hot * exp(-dot(cd, cd) / 0.0022) * 2.4 * uCore * uLife * pulse;
+        vec3 ed = vec3(abs(vSlO.x) - 0.031, vSlO.y - 1.648, vSlO.z - 0.096);
+        slE += vec3(1.0) * exp(-(ed.x * ed.x / 0.00035 + ed.y * ed.y / 0.00004 + ed.z * ed.z / 0.0006)) * 14.0 * uEye * uLife;
         // the tell: the striking limb lights in its level's colour
         float td = length(vSlW - uTellPos);
         float tk = uTellAmt * smoothstep(uTellR, uTellR * 0.25, td);
@@ -59,8 +77,8 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
         float reveal = step(slHash(floor(vSlO * 9.0)), uCrack);
         slE += uCrackCol * crack * reveal * 3.5 * (0.6 + 0.4 * sin(uTime * 5.0 + vSlO.x * 20.0));
         // rim: a thin edge of her own light, so a dark body still reads against a dark sky
-        float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        slE += uHue * fr * uRim * uLife;
+        float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.5);
+        slE += mix(uHue, vec3(1.0), 0.3) * fr * uRim * uLife;
         slE += uFlashCol * uFlash;
         totalEmissiveRadiance += slE;`);
   };
@@ -143,6 +161,28 @@ const GLYPH_FRAG = /* glsl */ `
     gl_FragColor = vec4(c * uAmt, 1.0);
   }`;
 
+// a camera-facing sprite: the eyes' glow, the glint where a Flashstep will land
+const SPRITE_VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  c.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)); gl_Position = projectionMatrix * c; }`;
+const EYE_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uAmt; varying vec2 vUv;
+  void main(){ vec2 p = vUv * 2.0 - 1.0; p.y *= 2.2; float d = length(p);
+    vec3 c = uColor * exp(-d * d * 5.0) * 0.8 + vec3(1.0) * smoothstep(0.32, 0.0, d) * 2.5; gl_FragColor = vec4(c * uAmt, 1.0); }`;
+const GLINT_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uAmt; varying vec2 vUv;
+  void main(){ vec2 p = vUv * 2.0 - 1.0;
+    float star = exp(-abs(p.y) * 40.0) * exp(-abs(p.x) * 2.5) + exp(-abs(p.x) * 40.0) * exp(-abs(p.y) * 4.0) * 0.7;
+    float core = exp(-dot(p, p) * 30.0);
+    gl_FragColor = vec4((uColor * star * 1.5 + vec3(1.0) * core * 3.0) * uAmt, 1.0); }`;
+
+function sprite(frag: string, col: THREE.Color): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+    vertexShader: SPRITE_VERT, fragmentShader: frag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: col.clone() }, uAmt: { value: 0 } },
+  }));
+  m.frustumCulled = false;
+  m.renderOrder = 8;
+  return m;
+}
+
 export interface FighterAssets { scene: THREE.Object3D; rig: RigData }
 
 export class FighterView {
@@ -170,6 +210,18 @@ export class FighterView {
   tellAmt = 0;
   private prevX = 0; private prevZ = 0; private curX = 0; private curZ = 0;
   private mirror = 1;
+  /** her eyes, and the glint where a Flashstep is going to land */
+  eyes: THREE.Mesh[];
+  glint: THREE.Mesh;
+  /** STRIKELIGHT: she becomes the bolt; the streak runs from where she started to where she is */
+  streak: Strip;
+  private streakFrom = new THREE.Vector3();
+  private streakPts: THREE.Vector3[] = [];
+  private streakAmt = 0;
+  private streakSeed = 0;
+  kindle = 0;
+  /** 0 normal .. 1 unmade into light */
+  ghost = 0;
 
   constructor(assets: FighterAssets, public id: number, hue: THREE.Color, normal: THREE.Texture | null, masks: THREE.Texture | null, ribbon: boolean) {
     this.hue = hue.clone();
@@ -196,13 +248,25 @@ export class FighterView {
     }));
     this.glyph.frustumCulled = false;
     this.glyph.renderOrder = 10;
+    this.eyes = [sprite(EYE_FRAG, hue), sprite(EYE_FRAG, hue)];
+    this.glint = sprite(GLINT_FRAG, hue.clone().lerp(new THREE.Color(1, 1, 1), 0.5));
+    this.glint.material = (this.glint.material as THREE.ShaderMaterial);
+    (this.glint.material as THREE.ShaderMaterial).depthTest = false;
+    this.streak = new Strip(24, hue.clone().lerp(new THREE.Color(1, 1, 1), 0.4).multiplyScalar(3), 2.2);
+    for (let i = 0; i < 24; i++) this.streakPts.push(new THREE.Vector3());
   }
 
   /** the things to add to the scene */
   objects(): THREE.Object3D[] {
-    const o: THREE.Object3D[] = [this.root, this.trail.mesh, this.glyph];
+    const o: THREE.Object3D[] = [this.root, this.trail.mesh, this.glyph, ...this.eyes, this.glint, this.streak.mesh];
     if (this.ribbon) o.push(this.ribbon.mesh);
     return o;
+  }
+
+  /** somewhere on her body, in the world: where the Light arcs from */
+  randomPoint(out: THREE.Vector3): THREE.Vector3 {
+    const keys = ['chest', 'head', 'elbow.L', 'elbow.R', 'wrist.L', 'wrist.R', 'knee.L', 'knee.R', 'spine', 'shoulder.L', 'shoulder.R'];
+    return out.copy(this.rig.P[keys[Math.floor(Math.random() * keys.length)]]).applyMatrix4(this.body.matrixWorld);
   }
 
   /** remember where the sim had this fighter before its next step (for interpolation) */
@@ -271,7 +335,28 @@ export class FighterView {
     const def = ROSTER[f.char];
     u.uCrack.value = Math.min(1, Math.max(0, 1 - f.hp / def.hp) * 1.15);
     u.uLife.value = 1 - this.anim.ko * 0.85;
-    u.uVein.value = 1.6 + (f.st === ST.ATTACK ? 0.3 : 0) + (f.chargeF > 0 ? Math.min(2, f.chargeF / 14) : 0);
+    // Light: the veins fill as the meter does; at full she is Kindled
+    this.kindle += (f.meter / TUNE.meterMax - this.kindle) * Math.min(1, dt * 6);
+    const k = f.meter >= TUNE.meterMax ? 1 : this.kindle * 0.97;
+    u.uKindle.value = k;
+    // a dim tracery with no Light, a little more with each cell, and blazing once she is full
+    const veins = 0.07 + 0.36 * Math.min(1, k * 1.5) + (f.meter >= TUNE.meterMax ? 1.9 : 0);
+    u.uVein.value = veins + (f.st === ST.ATTACK ? 0.2 : 0) + (f.chargeF > 0 ? Math.min(2, f.chargeF / 14) : 0);
+    // Flashstep / Fade: unmade over three frames, gone, made again over four where she lands
+    const mv = f.st === ST.ATTACK && f.move >= 0 ? moveOf(f.char, f.move) : null;
+    const isSuper = !!mv && mv.kind === 'super';
+    const tf = f.stF + (frozen ? 0 : alpha);
+    let ghost = 0;
+    if (f.st === ST.FLASH) ghost = tf < TUNE.flashVanish ? Math.min(1, tf / 3) : Math.max(0, 1 - (tf - TUNE.flashVanish) / 4);
+    else if (isSuper) {
+      const mf = f.moveF + (frozen ? 0 : alpha);
+      const end = mv.startup + mv.active;
+      ghost = mf < mv.startup ? 0 : mf < end + 2 ? 1 : Math.max(0, 1 - (mf - end - 2) / 6);
+    }
+    this.ghost = ghost;
+    u.uGhost.value = ghost;
+    u.uEye.value = (1 + k * 0.8 + (isSuper ? 2.5 : 0)) * (1 - ghost);
+    if (isSuper && f.moveF < mv.startup) { u.uVein.value = 5 + 1.5 * Math.sin(time * 47); u.uRim.value = 2.2; u.uCore.value = 3; } else { u.uRim.value = 0.5 + k * 0.4; u.uCore.value = 0.6 + k * 0.8; }
 
     // ---------------------------------------------------------------- the strike's trail
     const camPos = (cam as THREE.PerspectiveCamera).position;
@@ -304,7 +389,62 @@ export class FighterView {
       this.glyph.visible = gm.uniforms.uAmt.value > 0.02;
     }
 
+    // ---------------------------------------------------------------- eyes: two points of light at the front of the mask
+    {
+      const up = _tmp.subVectors(P.headTop, P.head).normalize();
+      const fw = _tmp2.set(0, 0, 1).addScaledVector(up, -up.z).normalize();
+      const rt = _tmp3.crossVectors(up, fw).normalize();
+      const amt = u.uEye.value as number;
+      for (let i = 0; i < 2; i++) {
+        const e = this.eyes[i];
+        e.position.copy(P.head).addScaledVector(up, 0.118).addScaledVector(fw, 0.104).addScaledVector(rt, i ? 0.031 : -0.031).applyMatrix4(mw);
+        const sz = 0.05 + k * 0.012;
+        e.scale.set(sz, sz, 1);
+        const em = e.material as THREE.ShaderMaterial;
+        em.uniforms.uAmt.value = amt;
+        e.visible = amt > 0.02;
+      }
+    }
+    // ---------------------------------------------------------------- the glint where a Flashstep lands
+    {
+      const gm2 = this.glint.material as THREE.ShaderMaterial;
+      if (f.st === ST.FLASH && tf < TUNE.flashVanish + 1) {
+        // a Flashstep lands behind them as they are when she arrives, so the glint follows them
+        const tx = f.flashDir > 0 ? o.px + m.ax * f.facing * TUNE.flashBehind : f.flashX;
+        const tz = f.flashDir > 0 ? o.pz + m.az * f.facing * TUNE.flashBehind : f.flashZ;
+        const cx = Math.max(-TUNE.arenaX, Math.min(TUNE.arenaX, tx)), cz = Math.max(-TUNE.arenaZ, Math.min(TUNE.arenaZ, tz));
+        this.glint.position.set(cx, 1.25, cz);
+        const g = Math.min(1, tf / TUNE.flashVanish);
+        const sz = 0.25 + g * 0.6;
+        this.glint.scale.set(sz * 1.6, sz, 1);
+        gm2.uniforms.uAmt.value = 0.25 + g * 0.9 + 0.2 * Math.sin(time * 50);
+        this.glint.visible = true;
+      } else {
+        gm2.uniforms.uAmt.value *= Math.max(0, 1 - dt * 10);
+        this.glint.visible = gm2.uniforms.uAmt.value > 0.02;
+      }
+    }
+    // ---------------------------------------------------------------- STRIKELIGHT: the streak of the bolt she became
+    if (isSuper && f.moveF <= mv.startup) this.streakFrom.copy(this.chestWorld);
+    if (isSuper && f.moveF >= mv.startup) this.streakAmt = 1;
+    else this.streakAmt = Math.max(0, this.streakAmt - dt * 3.2);
+    if (this.streakAmt > 0.01) {
+      if (!frozen || this.streakSeed === 0) this.streakSeed = Math.floor(time * 30) + 1;
+      const n = this.streakPts.length;
+      const to = _tmp.set(x, 1.15, z);
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const h = Math.sin((i + 1) * 12.9898 + this.streakSeed * 78.233) * 43758.5453;
+        const j = (h - Math.floor(h) - 0.5) * 0.22 * Math.sin(t * Math.PI);
+        this.streakPts[i].lerpVectors(to, this.streakFrom, t).add(_tmp2.set(0, j, j * 0.4));
+      }
+      this.streak.build(this.streakPts, (i) => (0.16 - i * 0.004) * (0.6 + 0.4 * this.streakAmt), camPos);
+      this.streak.mat.uniforms.uAlpha.value = this.streakAmt;
+      this.streak.mesh.visible = true;
+    } else this.streak.mesh.visible = false;
+
     // ---------------------------------------------------------------- the ribbon: Verlet, from the back of the mask
+    if (this.ribbon && jump) for (const q of this.ribbonPts) q.set(0, 0, 0);
     if (this.ribbon) {
       const anchor = _tmp.copy(P.headTop).lerp(P.head, 0.35).add(_tmp2.set(0, 0, -0.09)).applyMatrix4(mw);
       const pts = this.ribbonPts, prev = this.ribbonPrev;
@@ -338,3 +478,4 @@ export class FighterView {
 const _up = new THREE.Vector3(0, 1, 0);
 const _tmp = new THREE.Vector3();
 const _tmp2 = new THREE.Vector3();
+const _tmp3 = new THREE.Vector3();

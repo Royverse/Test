@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-05",
+  "built": "2026-12-06",
   "quick": false,
   "ranges": {
     "lightmap": 6,
@@ -46,11 +46,14 @@
       "bytes": 2842996
     },
     "backdrop.webp": {
-      "bytes": 181814
+      "bytes": 200200
     },
     "env.hdr": {
-      "bytes": 1392453
+      "bytes": 1394126
+    },
+    "keyart.webp": {
+      "bytes": 50200
     }
   },
-  "totalBytes": 5995227
+  "totalBytes": 6065486
 }

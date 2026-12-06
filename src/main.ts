@@ -90,10 +90,13 @@ let last = performance.now();
 let resultsAt = -1;
 let simHold = false; // debug: keep rendering, stop stepping (screenshots)
 let seed = Number(params.get('seed')) || ((Date.now() & 0xffff) | 1);
-const stats = { hits: [0, 0], maxCombo: [0, 0], counters: [0, 0], blocks: [0, 0] };
+const stats = { hits: [0, 0], maxCombo: [0, 0], counters: [0, 0], blocks: [0, 0], supers: [0, 0] };
+let superT = 0; // STRIKELIGHT's freeze: the world drained of colour while she burns
 const juice = { flash: new THREE.Color(), aberration: 0, zoom: 0, sat: 1, exposure: 1, satTarget: 1 };
 const tmpV = new THREE.Vector3();
 const tmpV2 = new THREE.Vector3();
+const tmpV3 = new THREE.Vector3();
+const tmpC = new THREE.Color();
 
 // ------------------------------------------------------------------ menus
 const menus = new Menus(app, settings, {
@@ -121,6 +124,9 @@ async function load(): Promise<void> {
     .then((r) => (r.ok ? r.text() : '')).then((t) => (t.trimStart().startsWith('{') ? JSON.parse(t) : {})) // a dev server answers with index.html
     .catch(() => ({}));
   const src = (name: string) => hosted[name] || base + name + (__ASSET_HASH__[name] ? '?v=' + __ASSET_HASH__[name] : '');
+  // the portrait first: it is the loading screen (where her eyes are comes with it, for the glow that breathes over them)
+  void fetch(src('keyart.json')).then((r) => r.json() as Promise<{ eyes?: [number, number][] }>).catch(() => null)
+    .then((k) => menus.showArt(src('keyart.webp'), k?.eyes));
   // an HDR the host can only serve as base64 text (see hosted.json above): decoded here, then parsed as usual
   const loadHDR = async (url: string): Promise<THREE.DataTexture> => {
     const loader = new HDRLoader();
@@ -171,6 +177,7 @@ async function load(): Promise<void> {
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   cubeRT.fromEquirectangularTexture(renderer, env);
   stage = new Stage(tier, lt, cubeRT.texture, sky, arena.scene);
+  stage.onThunder = (delay, power) => { if (mode !== 'loading') audio.thunder(power * (mode === 'title' ? 0.6 : 1), delay); };
   scene.add(stage.group);
   fx = new FX(tier.particles, tier.shards);
   scene.add(fx.group);
@@ -209,7 +216,7 @@ function newMatch(cfgTraining: boolean, botLevels: [number, number] | null): voi
   for (const v of views) { v.beforeStep(match.f[v.id]); v.afterStep(match.f[v.id]); }
   acc = 0;
   resultsAt = -1;
-  stats.hits = [0, 0]; stats.maxCombo = [0, 0]; stats.counters = [0, 0]; stats.blocks = [0, 0];
+  stats.hits = [0, 0]; stats.maxCombo = [0, 0]; stats.counters = [0, 0]; stats.blocks = [0, 0]; stats.supers = [0, 0];
   playerInput.take();
   keyboard.clear();
   touch.reset();
@@ -380,6 +387,22 @@ function onEvent(ev: SimEvent): void {
       const dir = tmpV2.set(d.px - a.px, 0.15, d.pz - a.pz).normalize();
       const col = LEVEL_COLOR[ev.level] ?? WHITE;
       const p = Math.min(1, ev.power);
+      const isSuper = ev.move >= 0 && moveOf(a.char, ev.move)?.kind === 'super'; // a throw's KO hit carries no move
+      if (isSuper) {
+        // the bolt lands: everything goes white for a breath
+        fx.hit(at, dir, tmpC.copy(views[ev.a].hue).lerp(WHITE, 0.5), 1, true);
+        fx.shatter(at, dir, 14);
+        fx.bolt(tmpV3.copy(at).setY(14), at, tmpC.copy(views[ev.a].hue).lerp(WHITE, 0.6), 0.35, 0.09);
+        stage.flash(ev.x, ev.y, ev.z, WHITE, 10, 6, 3);
+        cam.impact(at, 1.2);
+        juice.flash.setRGB(0.16, 0.17, 0.2);
+        juice.zoom = 0.06;
+        juice.aberration = 0.012;
+        if (sfx()) audio.superStrike(screenX(ev.x, ev.z));
+        stats.hits[ev.a]++;
+        if (live) { hud.combo(ev.a, ev.combo, d.comboDmg); if (you(ev.d)) touch.haptic([60, 30, 90]); else if (you(ev.a)) touch.haptic([30, 20, 50]); }
+        break;
+      }
       fx.hit(at, dir, col, p, ev.counter);
       stage.flash(ev.x, ev.y, ev.z, col, 2 + p * 4 + (ev.counter ? 2 : 0), 2.5 + p * 2.5, 6);
       views[ev.d].hit(p, ev.level, false);
@@ -394,6 +417,7 @@ function onEvent(ev: SimEvent): void {
       if (live) {
         hud.combo(ev.a, ev.combo, d.comboDmg);
         if (ev.counter) hud.callout(ev.a, 'COUNTER', 'counter');
+        else if (ev.back) hud.callout(ev.a, 'BACK HIT', 'back');
         else if (ev.launch) hud.callout(ev.a, 'LAUNCH', 'launch');
         if (you(ev.d)) touch.haptic(Math.round(18 + p * 30));
         else if (you(ev.a)) touch.haptic(Math.round(8 + p * 14));
@@ -422,6 +446,43 @@ function onEvent(ev: SimEvent): void {
       juice.zoom = 0.035;
       if (sfx()) audio.guardBreak(screenX(ev.x, ev.z));
       if (live) { hud.callout(1 - ev.p, 'GUARD BREAK', 'break'); if (you(ev.p)) touch.haptic([30, 30, 50]); }
+      break;
+    }
+    case 'flash': {
+      // Flashstep / Fade: unmade into light, streaming the way she's going
+      const f = match.f[ev.p], v = views[ev.p];
+      const dir = tmpV2.set(ev.tx - ev.x, 0, ev.tz - ev.z).normalize();
+      fx.vanish(v.chestWorld, v.hue, dir);
+      stage.flash(f.px, 1.2, f.pz, v.hue, 5, 3, 7);
+      juice.aberration = Math.max(juice.aberration, 0.004);
+      if (sfx()) audio.vanish(screenX(f.px, f.pz));
+      if (live && you(ev.p)) touch.haptic(10);
+      break;
+    }
+    case 'appear': {
+      const v = views[ev.p];
+      const at = tmpV.set(ev.x, 1.2, ev.z);
+      fx.appear(at, v.hue);
+      stage.flash(ev.x, 1.2, ev.z, tmpC.copy(v.hue).lerp(WHITE, 0.5), 7, 3.5, 6);
+      cam.shake(0.1);
+      juice.aberration = Math.max(juice.aberration, 0.006);
+      if (sfx()) audio.appear(screenX(ev.x, ev.z));
+      if (live && you(ev.p)) touch.haptic([8, 20, 14]);
+      break;
+    }
+    case 'super': {
+      // STRIKELIGHT: the sky answers. A bolt comes down on her, the world goes still and grey, and she burns white
+      const f = match.f[ev.p], v = views[ev.p];
+      const top = tmpV.set(f.px - match.ax * f.facing * 2.5, 16, f.pz - 6);
+      fx.bolt(top, tmpV2.copy(v.chestWorld).setY(v.chestWorld.y + 0.35), tmpC.copy(v.hue).lerp(WHITE, 0.6), 0.45, 0.11);
+      stage.lightning(time, 1.4, tmpV3.set(f.px - cam.cam.position.x, 0, f.pz - cam.cam.position.z));
+      stage.flash(f.px, 1.5, f.pz, tmpC.copy(v.hue).lerp(WHITE, 0.6), 6, 4, 2.5);
+      cam.focus(v.chestWorld, tmpV3.set(match.ax * f.facing, 0, match.az * f.facing), 0.5);
+      superT = 0.62;
+      juice.aberration = Math.max(juice.aberration, 0.008);
+      if (sfx()) audio.superCharge(screenX(f.px, f.pz));
+      if (live) { hud.announce('STRIKELIGHT', '', 'super', 0.9); touch.haptic(you(ev.p) ? [20, 40, 70] : [12, 30, 20]); }
+      stats.supers[ev.p]++;
       break;
     }
     case 'whiff': break;
@@ -575,7 +636,12 @@ function draw(now: number): void {
   juice.aberration *= 1 - Math.min(1, dt * 6);
   juice.zoom *= 1 - Math.min(1, dt * 10);
   if (m.phase !== PH.KO && m.phase !== PH.ROUND_END) juice.satTarget = 1;
-  juice.sat += (juice.satTarget - juice.sat) * Math.min(1, dt * 3);
+  if (superT > 0) { superT -= dt; juice.satTarget = 0.3; }
+  juice.sat += (juice.satTarget - juice.sat) * Math.min(1, dt * (superT > 0 ? 14 : 3));
+  // Kindled: the Light arcs off a fighter whose meter is full
+  if (m.phase === PH.FIGHT) views.forEach((v, i) => {
+    if (m.f[i].meter >= 300 && v.ghost < 0.5 && Math.random() < vdt * 9) fx!.arc(v.randomPoint(tmpV), tmpC.copy(v.hue));
+  });
   post.fx.flash.copy(juice.flash);
   post.fx.aberration = juice.aberration;
   post.fx.zoomBlur = juice.zoom;
@@ -601,7 +667,7 @@ function draw(now: number): void {
     hud.show(false);
     const won = m.winner === 2 ? null : m.winner === 0;
     menus.showResults(won, won ? (settings.level < 5 ? `Try bot level ${settings.level + 1}?` : 'Champion level, beaten.') : `Bot level ${settings.level}`, [
-      ['hits landed', String(stats.hits[0])], ['best combo', stats.maxCombo[0] >= 2 ? String(stats.maxCombo[0]) : '–'], ['counters', String(stats.counters[0])], ['blocked', String(stats.blocks[0])],
+      ['hits landed', String(stats.hits[0])], ['best combo', stats.maxCombo[0] >= 2 ? String(stats.maxCombo[0]) : '–'], ['counters', String(stats.counters[0])], ['blocked', String(stats.blocks[0])], ['STRIKELIGHTs', String(stats.supers[0])],
     ]);
   }
   fpsAcc += dt; fpsN++;
@@ -643,6 +709,8 @@ window.__sl = {
   hold: (on: boolean) => { simHold = on; },
   get fx() { return fx; },
   get views() { return views; },
+  get stage() { return stage; },
+  get hud() { return hud; },
   get events() { return eventLog; },
   /** determinism check: a headless bot match from a seed, its final state hash (compare with Node) */
   selfPlayHash: (seed: number, a: number, b: number, frames: number) => {

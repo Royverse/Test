@@ -3,6 +3,8 @@
 // nothing, and it keeps every effect easy to tune.
 import * as THREE from 'three';
 
+const WHITE_C = new THREE.Color(1, 1, 1);
+
 const P_VERT = /* glsl */ `
   attribute vec3 aPos; attribute vec3 aVel; attribute vec4 aCol; attribute vec2 aSize;
   varying vec2 vQ; varying vec4 vCol;
@@ -38,6 +40,62 @@ const RING_FRAG = /* glsl */ `
   }`;
 
 interface Ring { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; t: number; dur: number; size: number; flat: boolean }
+
+// a bolt of lightning in the world: a jagged, camera-facing ribbon that re-forks every couple of frames while it lives
+const BOLT_VERT = /* glsl */ `attribute float aSide; varying float vSide; void main(){ vSide = aSide; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+const BOLT_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uAlpha; varying float vSide;
+  void main(){ float e = 1.0 - abs(vSide); vec3 c = uColor * smoothstep(0.0, 0.9, e) + vec3(1.0) * pow(e, 4.0) * 3.0; gl_FragColor = vec4(c * uAlpha, 1.0); }`;
+const BOLT_N = 28;
+class Bolt {
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+  pos = new Float32Array(BOLT_N * 2 * 3);
+  a = new THREE.Vector3(); b = new THREE.Vector3();
+  t = 1; dur = 0.3; width = 0.08; reseed = 0;
+  pts: THREE.Vector3[] = Array.from({ length: BOLT_N }, () => new THREE.Vector3());
+  constructor() {
+    const g = new THREE.BufferGeometry();
+    const side = new Float32Array(BOLT_N * 2);
+    const idx: number[] = [];
+    for (let i = 0; i < BOLT_N; i++) { side[i * 2] = -1; side[i * 2 + 1] = 1; if (i < BOLT_N - 1) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } }
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+    g.setIndex(idx);
+    this.mat = new THREE.ShaderMaterial({ vertexShader: BOLT_VERT, fragmentShader: BOLT_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide, uniforms: { uColor: { value: new THREE.Color() }, uAlpha: { value: 0 } } });
+    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 7;
+    this.mesh.visible = false;
+  }
+  fork(): void {
+    const len = this.a.distanceTo(this.b);
+    for (let i = 0; i < BOLT_N; i++) {
+      const t = i / (BOLT_N - 1);
+      const env = Math.sin(t * Math.PI);
+      this.pts[i].lerpVectors(this.a, this.b, t).add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5) * 0.3, (Math.random() - 0.5)).multiplyScalar(len * 0.07 * env));
+    }
+  }
+  update(dt: number, cam: THREE.Camera): void {
+    if (this.t >= 1) { this.mesh.visible = false; return; }
+    this.t = Math.min(1, this.t + dt / this.dur);
+    this.reseed -= dt;
+    if (this.reseed <= 0) { this.fork(); this.reseed = 0.035; }
+    const camPos = (cam as THREE.PerspectiveCamera).position;
+    const tg = new THREE.Vector3(), v = new THREE.Vector3(), sd = new THREE.Vector3();
+    for (let i = 0; i < BOLT_N; i++) {
+      const p = this.pts[i], q0 = this.pts[Math.max(0, i - 1)], q1 = this.pts[Math.min(BOLT_N - 1, i + 1)];
+      tg.subVectors(q1, q0); v.subVectors(camPos, p);
+      sd.crossVectors(tg, v).normalize().multiplyScalar(this.width * (0.6 + 0.4 * (1 - i / BOLT_N)));
+      this.pos.set([p.x - sd.x, p.y - sd.y, p.z - sd.z, p.x + sd.x, p.y + sd.y, p.z + sd.z], i * 6);
+    }
+    (this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    // it strikes, flickers twice, and is gone
+    const t = this.t;
+    this.mat.uniforms.uAlpha.value = (t < 0.15 ? 1 : t < 0.3 ? 0.35 : t < 0.45 ? 0.9 : 1 - t) * 1.2;
+    this.mesh.visible = true;
+  }
+}
 interface Shard { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; life: number }
 
 export class FX {
@@ -51,6 +109,7 @@ export class FX {
   private rings: Ring[] = [];
   private shards: Shard[] = [];
   private shardMesh: THREE.InstancedMesh | null = null;
+  private bolts: Bolt[] = [];
 
   constructor(max: number, shards: boolean) {
     this.n = max;
@@ -80,6 +139,7 @@ export class FX {
       this.group.add(m);
       this.rings.push({ mesh: m, mat, t: 1, dur: 0.3, size: 1, flat: false });
     }
+    for (let i = 0; i < 3; i++) { const b = new Bolt(); this.bolts.push(b); this.group.add(b.mesh); }
     if (shards) {
       const geo = new THREE.TetrahedronGeometry(1, 0);
       geo.scale(1, 1.8, 0.6);
@@ -178,6 +238,53 @@ export class FX {
     }
   }
 
+  // ---------------------------------------------------------------- Light
+  /** lightning from a to b */
+  bolt(a: THREE.Vector3, b: THREE.Vector3, col: THREE.Color, dur = 0.32, width = 0.08): void {
+    let bl = this.bolts[0];
+    for (const q of this.bolts) if (q.t >= 1) { bl = q; break; }
+    bl.a.copy(a); bl.b.copy(b); bl.t = 0; bl.dur = dur; bl.width = width; bl.reseed = 0;
+    (bl.mat.uniforms.uColor.value as THREE.Color).copy(col).multiplyScalar(2.5);
+  }
+
+  /** Flashstep / Fade: the body comes apart into motes of light that stream the way she's going */
+  vanish(at: THREE.Vector3, col: THREE.Color, dir: THREE.Vector3): void {
+    const v = new THREE.Vector3(), c = new THREE.Color(), p = new THREE.Vector3();
+    for (let i = 0; i < 46; i++) {
+      p.copy(at).add(v.set((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 0.3));
+      v.copy(dir).multiplyScalar(4 + Math.random() * 7).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, Math.random() * 1.2, (Math.random() - 0.5) * 1.5));
+      c.copy(col).lerp(WHITE_C, 0.4).multiplyScalar(2.2 + Math.random() * 2);
+      this.emit(p, v, c, 0.01 + Math.random() * 0.012, 0.03, 0.18 + Math.random() * 0.22, 6, 0, 1.0);
+    }
+    this.emit(at, v.set(0, 0, 0), c.copy(col).lerp(WHITE_C, 0.5).multiplyScalar(3), 0.55, 0, 0.12, 0, 0, 1.4);
+    this.ring(at, col, 1.1, 0.22, false, 0.05);
+  }
+
+  /** ... and made again: a snap of light inward, a flat ring on the wet floor */
+  appear(at: THREE.Vector3, col: THREE.Color): void {
+    const v = new THREE.Vector3(), c = new THREE.Color(), p = new THREE.Vector3();
+    for (let i = 0; i < 30; i++) {
+      v.set(Math.random() - 0.5, (Math.random() - 0.5) * 1.6, Math.random() - 0.5).normalize();
+      p.copy(at).addScaledVector(v, 0.7 + Math.random() * 0.3);
+      v.multiplyScalar(-(5 + Math.random() * 3));
+      c.copy(col).lerp(WHITE_C, 0.5).multiplyScalar(2.5);
+      this.emit(p, v, c, 0.009, 0.025, 0.12, 2, 0, 1.0);
+    }
+    this.emit(at, v.set(0, 0, 0), c.copy(col).lerp(WHITE_C, 0.6).multiplyScalar(3.5), 0.7, 0, 0.1, 0, 0, 1.6);
+    this.ring(p.copy(at).setY(0.02), col, 1.6, 0.35, true, 0.04);
+  }
+
+  /** Kindled: the Light arcs off her skin */
+  arc(at: THREE.Vector3, col: THREE.Color): void {
+    const v = new THREE.Vector3(), c = new THREE.Color();
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      v.set(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(2.5 + Math.random() * 3);
+      c.copy(col).lerp(WHITE_C, 0.6).multiplyScalar(3);
+      this.emit(at, v, c, 0.006, 0.03, 0.06 + Math.random() * 0.08, 8, 0, 1.0);
+    }
+  }
+
   ring(at: THREE.Vector3, col: THREE.Color, size: number, dur: number, flat: boolean, width = 0.08): void {
     let r = this.rings[0];
     for (const q of this.rings) if (q.t >= 1) { r = q; break; }
@@ -227,6 +334,7 @@ export class FX {
       a.addUpdateRange(0, alive * a.itemSize);
       a.needsUpdate = true;
     }
+    for (const b of this.bolts) b.update(dt, cam);
     for (const r of this.rings) {
       if (r.t >= 1) { r.mesh.visible = false; continue; }
       r.t = Math.min(1, r.t + dt / r.dur);
