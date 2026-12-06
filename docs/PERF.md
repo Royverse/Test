@@ -8,11 +8,11 @@ Counted over the whole frame: the floor reflection, the scene, and every post pa
 
 | Tier | Draw calls | Triangles |
 |---|---:|---:|
-| lite | 28 | 39.4k |
-| medium | 55 | 79.6k |
-| high | 50 | 80.7k |
+| lite | 34 | 39.8k |
+| medium | 54 | 80.1k |
+| high | 56 | 81.7k |
 
-Budget: 150 draw calls. Worst tier: 55.
+Budget: 150 draw calls. Worst tier: 56.
 
 ## Assets
 

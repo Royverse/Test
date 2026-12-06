@@ -8,14 +8,14 @@ Vela vs Vela, same bot level on both sides. Gate: each side wins 45–55% of dec
 
 | Matchup | Matches | P1 wins | P2 wins | Draws | Avg length |
 |---|---:|---:|---:|---:|---:|
-| Level 1 vs 1 | 240 | 54.2% | 45.8% | 0 | 153 s |
-| Level 2 vs 2 | 240 | 53.8% | 46.3% | 0 | 122 s |
-| Level 3 vs 3 | 240 | 52.1% | 47.9% | 0 | 105 s |
-| Level 4 vs 4 | 240 | 45.4% | 54.6% | 2 | 92 s |
-| Level 5 vs 5 | 240 | 50.4% | 49.6% | 2 | 91 s |
-| All mirror matches | 1200 | 51.2% | 48.8% | 4 | 113 s |
+| Level 1 vs 1 | 240 | 52.5% | 47.5% | 0 | 153 s |
+| Level 2 vs 2 | 240 | 56.5% | 43.5% | 1 | 122 s |
+| Level 3 vs 3 | 240 | 45.6% | 54.4% | 1 | 107 s |
+| Level 4 vs 4 | 240 | 49.2% | 50.8% | 0 | 96 s |
+| Level 5 vs 5 | 240 | 44.4% | 55.6% | 1 | 92 s |
+| All mirror matches | 1200 | 49.6% | 50.4% | 3 | 114 s |
 
-**Side balance: PASS** (P1 51.2% of decided matches).
+**Side balance: PASS** (P1 49.6% of decided matches).
 
 ## Bot ladder
 
@@ -23,10 +23,10 @@ Each level against the one below it, sides swapped halfway. Gate: the higher lev
 
 | Matchup | Matches | Higher wins | Lower wins | Draws |
 |---|---:|---:|---:|---:|
-| Level 2 vs level 1 | 120 | 70.8% | 29.2% | 0 |
-| Level 3 vs level 2 | 120 | 62.5% | 37.5% | 0 |
-| Level 4 vs level 3 | 120 | 71.4% | 28.6% | 1 |
-| Level 5 vs level 4 | 120 | 70.8% | 29.2% | 0 |
+| Level 2 vs level 1 | 120 | 70.0% | 30.0% | 0 |
+| Level 3 vs level 2 | 120 | 56.7% | 43.3% | 0 |
+| Level 4 vs level 3 | 120 | 65.8% | 34.2% | 0 |
+| Level 5 vs level 4 | 120 | 62.5% | 37.5% | 0 |
 
 **Ladder: PASS**
 
@@ -36,8 +36,8 @@ How often the powers come out in mirror matches, per round (both fighters togeth
 
 | Matchup | Flashsteps | Fades | STRIKELIGHTs | …that landed | Back hits |
 |---|---:|---:|---:|---:|---:|
-| Level 1 vs 1 | 0.04 | 0.00 | 0.86 | 0.43 | 0.01 |
-| Level 2 vs 2 | 0.33 | 0.01 | 1.05 | 0.61 | 0.05 |
-| Level 3 vs 3 | 0.77 | 0.02 | 0.98 | 0.63 | 0.15 |
-| Level 4 vs 4 | 1.08 | 0.05 | 0.85 | 0.60 | 0.24 |
-| Level 5 vs 5 | 1.49 | 0.06 | 0.77 | 0.56 | 0.58 |
+| Level 1 vs 1 | 0.03 | 0.00 | 0.87 | 0.44 | 0.01 |
+| Level 2 vs 2 | 0.22 | 0.12 | 1.05 | 0.61 | 0.05 |
+| Level 3 vs 3 | 0.49 | 0.26 | 1.00 | 0.69 | 0.10 |
+| Level 4 vs 4 | 0.68 | 0.39 | 0.89 | 0.63 | 0.18 |
+| Level 5 vs 5 | 0.98 | 0.53 | 0.80 | 0.56 | 0.40 |
