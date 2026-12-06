@@ -33,5 +33,6 @@ Health 1000 · walk 1.92 m/s forward, 1.56 m/s back
 | **Lightpull** `grab` | swipe back toward yourself, close in | throw | 120 | 16 | 2 | 26 | Throw | — | Swipe back toward yourself. Beats guard; loses to strikes. Swipe back too when grabbed to break it. |
 | **Falling Star** `air_kick` | swipe in the air | mid | 80 | 10 | 8 | 8 | +3 | -3 | Any swipe in the air. A diving kick; landing ends it. |
 | **Meteor Heel** `air_axe` | swipe in the air, long (heavy) | overhead | 95 | 12 | 6 | 10 | +5 | -3 | Swipe down in the air. Overhead heel drop. |
+| **STRIKELIGHT** `strikelight` | super, long (heavy) | mid | 250 | 6 | 8 | 30 | KD | -15 | Draw a lightning bolt (a zigzag) with full Light, or tap your full Light. She becomes the bolt and strikes straight through; invulnerable until it lands. *knocks down* |
 
 Design lint: clean (no move is fast, safe and strong at once; every tell meets its floor).

@@ -169,6 +169,15 @@ const moves: MoveDef[] = [
     limb: 'footR', windup: [0.3, 1.2], from: [0.55, 0.9], to: [0.75, -0.05], r: 0.14, advance: 0,
     air: true, note: 'Swipe down in the air. Overhead heel drop.',
   }),
+  // ---------------------------------------------------------------- with full Light
+  m({
+    id: 'strikelight', name: 'STRIKELIGHT', kind: 'super', weight: 'heavy', level: LV.MID,
+    startup: 6, active: 8, recovery: 30, damage: 250, chip: 40, guardDmg: 60,
+    hitstun: 0, blockstun: 22, pushHit: 0.3, pushBlock: 0.5, hitstop: 16,
+    limb: 'handR', windup: [0.0, 1.2], from: [0.2, 1.1], to: [1.3, 1.05], r: 0.42, advance: 3.2,
+    knockdown: true, meterCost: 300, superFreeze: 30, passThrough: true,
+    note: 'Draw a lightning bolt (a zigzag) with full Light, or tap your full Light. She becomes the bolt and strikes straight through; invulnerable until it lands.',
+  }),
 ];
 
 export const VELA: FighterDef = {

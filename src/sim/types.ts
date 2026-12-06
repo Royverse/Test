@@ -9,6 +9,7 @@ export const ST = {
   IDLE: 0, WALK: 1, CROUCH: 2, PREJUMP: 3, JUMP: 4, LAND: 5, DASH: 6, BACKDASH: 7, SLIP: 8,
   ATTACK: 9, HITSTUN: 10, BLOCKSTUN: 11, AIR: 12, KNOCKDOWN: 13, GETUP: 14,
   THROW: 15, GRABBED: 16, TECH: 17, GUARDBREAK: 18, KO: 19, WIN: 20,
+  FLASH: 21, // Flashstep / Fade: vanished into light, then reappearing
 } as const;
 export type State = (typeof ST)[keyof typeof ST];
 export const STATE_NAME = Object.keys(ST) as (keyof typeof ST)[];
@@ -25,7 +26,8 @@ export interface Fighter {
   vw: number; // velocity across it (+ = into the screen)
   vy: number; // vertical velocity
   facing: number; // +1: the opponent is toward +axis
-  hp: number; guard: number; meter: number;
+  hp: number; guard: number;
+  meter: number; // Light: 0..300, three cells. Spent on Flashstep (one cell) and STRIKELIGHT (all three)
   st: number; stF: number; // state and frames spent in it
   stun: number; // frames of stun left
   move: number; moveF: number; // current move (index into the roster's move table, -1 none) and its frame (1-based)
@@ -52,6 +54,8 @@ export interface Fighter {
   lastHitBy: number; // move index of the last hit taken (for animation reactions)
   hitDir: number; // world-axis direction of the last hit taken (+1/-1)
   jdir: number; // jump direction on the screen (-1, 0, +1)
+  flashDir: number; // the current Flashstep: +1 behind the opponent, -1 a Fade away
+  flashX: number; flashZ: number; // where it reappears (the glint shows there from the moment it vanishes)
 }
 
 export interface Match {
@@ -85,7 +89,10 @@ export interface MatchConfig {
 export type SimEvent =
   | { t: 'start'; p: number; move: number }
   | { t: 'refine'; p: number; move: number; how: 'heavy' | 'hook' }
-  | { t: 'hit'; a: number; d: number; move: number; level: number; dmg: number; counter: boolean; x: number; y: number; z: number; power: number; launch: boolean; kd: boolean; ko: boolean; combo: number }
+  | { t: 'hit'; a: number; d: number; move: number; level: number; dmg: number; counter: boolean; back: boolean; x: number; y: number; z: number; power: number; launch: boolean; kd: boolean; ko: boolean; combo: number }
+  | { t: 'flash'; p: number; dir: number; x: number; z: number; tx: number; tz: number }
+  | { t: 'appear'; p: number; x: number; z: number }
+  | { t: 'super'; p: number }
   | { t: 'block'; a: number; d: number; move: number; level: number; x: number; y: number; z: number; power: number }
   | { t: 'guardbreak'; p: number; x: number; y: number; z: number }
   | { t: 'whiff'; p: number; move: number }
@@ -116,7 +123,7 @@ export interface FrameInput {
 export const ACT = { NONE: 0, JUMP_UP: 1, JUMP_R: 2, JUMP_L: 3, DASH_R: 4, DASH_L: 5, SLIP_NEAR: 6, SLIP_FAR: 7 } as const;
 export const REFINE = { NONE: 0, HEAVY: 1, HOOK: 2, FEINT: 3 } as const;
 /** Strike kinds as the input layer sees them (screen-space). */
-export const SK = { NONE: 0, TAP: 1, HORIZ: 2, UP: 3, DOWN: 4, HOOK: 5, GRAB: 6 } as const;
+export const SK = { NONE: 0, TAP: 1, HORIZ: 2, UP: 3, DOWN: 4, HOOK: 5, GRAB: 6, SUPER: 7 } as const;
 export const BAND = { HIGH: 0, MID: 1, LOW: 2 } as const;
 export const SPEED = { NORMAL: 0, FAST: 1, SLOW: 2 } as const;
 

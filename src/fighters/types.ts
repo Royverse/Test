@@ -7,7 +7,7 @@ export interface MoveDef {
   id: string;
   name: string;
   /** what drew it: jab (tap), straight, rising, overhead, hook, grab, air */
-  kind: 'jab' | 'straight' | 'rising' | 'overhead' | 'hook' | 'grab' | 'air' | 'crouch';
+  kind: 'jab' | 'straight' | 'rising' | 'overhead' | 'hook' | 'grab' | 'air' | 'crouch' | 'super';
   weight: 'light' | 'heavy';
   level: Level;
   /** first active frame (the tell is visible for startup-1 frames before it) */
@@ -51,6 +51,12 @@ export interface MoveDef {
   /** throw: frames of the throw sequence and when it can still be broken */
   throwFrames?: number;
   breakWindow?: number;
+  /** Light it costs (STRIKELIGHT costs the whole meter) */
+  meterCost?: number;
+  /** frames the whole fight freezes while the light gathers: the super's own tell */
+  superFreeze?: number;
+  /** strikes through: no push boxes while active, and the defender is flung back the way the attacker came */
+  passThrough?: boolean;
   /** body spin for animation (turns of the torso over the move), purely visual */
   spin?: number;
   /** the description shown in training and MOVES.md */

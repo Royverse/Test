@@ -43,7 +43,8 @@ export function lintMove(mv: MoveDef): string[] {
   // air moves come out of a jump, which is its own tell: they keep the 10-frame floor
   const minTell = mv.weight === 'heavy' && !mv.air ? 16 : 10;
   const canBeFast = mv.kind === 'straight' || mv.kind === 'rising' || mv.kind === 'overhead' || mv.kind === 'hook';
-  const fastest = canBeFast && mv.weight === 'light' ? mv.startup - 2 : mv.startup;
+  // a super's tell is the freeze while its light gathers, plus its startup
+  const fastest = mv.superFreeze ? mv.superFreeze + mv.startup : canBeFast && mv.weight === 'light' ? mv.startup - 2 : mv.startup;
   if (fastest < minTell) out.push(`${mv.id}: tell of ${fastest}f is under the ${minTell}f floor`);
   if (mv.air) return out; // advantage after an air move depends on when it lands
   if (fd.onBlock !== null && mv.startup <= 13 && fd.onBlock >= -5 && mv.damage >= 80) out.push(`${mv.id}: fast, safe and strong`);

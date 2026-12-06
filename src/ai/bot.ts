@@ -3,6 +3,7 @@
 // (about 300 ms on the easiest level, 150 ms on the hardest), so it can't block what a person couldn't.
 // It draws its randomness from its own seeded PRNG, so bot-vs-bot matches replay exactly.
 import { ROSTER, moveOf } from '../fighters';
+import { TUNE } from '../sim/match';
 import { frameData } from '../sim/framedata';
 import { rand } from '../sim/rng';
 import { ACT, BAND, LV, PH, REFINE, SK, SPEED, ST, type FrameInput, type Match } from '../sim/types';
@@ -18,16 +19,17 @@ export interface BotLevel {
   slip: number;
   combo: number; // follows up launchers and knockdown setups
   heavy: number; // share of strikes drawn long
+  power: number; // chance to spend Light when a power fits: Flashstep through a heavy, STRIKELIGHT to punish or cash a hit
 }
 
 export const LEVELS: BotLevel[] = [
   // 0 unused so levels are 1..5
-  { reaction: 18, block: 0.2, read: 0.3, punish: 0.1, aggression: 0.3, breakGrab: 0.1, slip: 0, combo: 0.15, heavy: 0.2 },
-  { reaction: 18, block: 0.25, read: 0.3, punish: 0.15, aggression: 0.35, breakGrab: 0.15, slip: 0, combo: 0.2, heavy: 0.25 },
-  { reaction: 15, block: 0.45, read: 0.5, punish: 0.35, aggression: 0.45, breakGrab: 0.3, slip: 0.04, combo: 0.4, heavy: 0.3 },
-  { reaction: 13, block: 0.62, read: 0.65, punish: 0.55, aggression: 0.52, breakGrab: 0.45, slip: 0.08, combo: 0.6, heavy: 0.32 },
-  { reaction: 11, block: 0.76, read: 0.78, punish: 0.72, aggression: 0.58, breakGrab: 0.6, slip: 0.12, combo: 0.8, heavy: 0.35 },
-  { reaction: 9, block: 0.86, read: 0.88, punish: 0.85, aggression: 0.62, breakGrab: 0.7, slip: 0.16, combo: 0.92, heavy: 0.38 },
+  { reaction: 18, block: 0.2, read: 0.3, punish: 0.1, aggression: 0.3, breakGrab: 0.1, slip: 0, combo: 0.15, heavy: 0.2, power: 0 },
+  { reaction: 18, block: 0.25, read: 0.3, punish: 0.15, aggression: 0.35, breakGrab: 0.15, slip: 0, combo: 0.2, heavy: 0.25, power: 0.04 },
+  { reaction: 15, block: 0.45, read: 0.5, punish: 0.35, aggression: 0.45, breakGrab: 0.3, slip: 0.04, combo: 0.4, heavy: 0.3, power: 0.15 },
+  { reaction: 13, block: 0.62, read: 0.65, punish: 0.55, aggression: 0.52, breakGrab: 0.45, slip: 0.08, combo: 0.6, heavy: 0.32, power: 0.3 },
+  { reaction: 11, block: 0.76, read: 0.78, punish: 0.72, aggression: 0.58, breakGrab: 0.6, slip: 0.12, combo: 0.8, heavy: 0.35, power: 0.45 },
+  { reaction: 9, block: 0.86, read: 0.88, punish: 0.85, aggression: 0.62, breakGrab: 0.7, slip: 0.16, combo: 0.92, heavy: 0.38, power: 0.6 },
 ];
 
 interface Seen { st: number; stF: number; move: number; moveF: number; u: number; py: number; crouch: number; guarding: number; frame: number }
@@ -45,6 +47,8 @@ export class Bot {
   private pendingRefine: { at: number; how: number } | null = null;
   private chargeUntil = 0;
   private lastGrabSeen = -1;
+  private pendingAct: { at: number; act: number } | null = null;
+  private cashedHit = -1;
   /** counts of what it chose, for the balance runner */
   usage: Record<string, number> = {};
   oppBlocks = 0;
@@ -73,6 +77,10 @@ export class Bot {
       this.input.push({ k: 'refine', how: this.pendingRefine.how });
       this.pendingRefine = null;
     }
+    if (this.pendingAct && now >= this.pendingAct.at) {
+      this.input.push({ k: 'act', act: this.pendingAct.act });
+      this.pendingAct = null;
+    }
     if (this.chargeUntil && now >= this.chargeUntil) { this.input.push({ k: 'charge', on: false }); this.chargeUntil = 0; }
 
     // grabbed: break it if it was seen in time
@@ -87,6 +95,12 @@ export class Bot {
 
     const actionable = me.st === ST.IDLE || me.st === ST.WALK || me.st === ST.CROUCH || (me.st === ST.LAND && me.stF >= 3);
     const inBlockstun = me.st === ST.BLOCKSTUN;
+
+    // a hit just landed and the Light is full: cash it into STRIKELIGHT (its own hit: no delay)
+    if (me.st === ST.ATTACK && me.moveHit && me.meter >= TUNE.meterMax && me.move >= 0 && this.cashedHit !== me.stF - me.moveF) {
+      this.cashedHit = me.stF - me.moveF;
+      if (this.r() < this.lv.power) { this.strike(SK.SUPER, BAND.MID, fwd, SPEED.NORMAL, 'super_cancel'); return this.input.take(); }
+    }
 
     // juggle and knockdown follow-ups (it saw its own hit: no delay)
     if (actionable && view && (op.st === ST.AIR) && op.py > 0.25 && dist < 1.25 && this.r() < this.lv.combo * 0.35) {
@@ -105,6 +119,12 @@ export class Bot {
           if (mv.level === LV.THROW) {
             if (this.r() < 0.6) this.strike(SK.TAP, BAND.MID, fwd, SPEED.NORMAL, 'antigrab');
             else { this.guardUntil = now + 18; this.guardCrouch = true; }
+          } else if (actionable && mv.weight === 'heavy' && startupLeft >= 4 && me.meter >= TUNE.flashCost && !this.pendingAct &&
+            this.r() < this.lv.power) {
+            // Flashstep: through the heavy and out behind it
+            this.input.push({ k: 'act', act: fwd > 0 ? ACT.DASH_R : ACT.DASH_L });
+            this.pendingAct = { at: now + 2, act: fwd > 0 ? ACT.DASH_R : ACT.DASH_L };
+            this.usage.flashstep = (this.usage.flashstep ?? 0) + 1;
           } else if (!mv.tracking && mv.weight === 'heavy' && this.r() < this.lv.slip * 3) {
             this.input.push({ k: 'act', act: this.r() < 0.5 ? ACT.SLIP_NEAR : ACT.SLIP_FAR });
             this.usage.slip = (this.usage.slip ?? 0) + 1;
@@ -126,7 +146,7 @@ export class Bot {
       const fd = frameData(mv);
       const left = mv.startup - 1 + mv.active + mv.recovery - view.moveF - this.lv.reaction;
       if (recovering && left > 10 && dist < 1.35 && this.r() < this.lv.punish * 0.5) {
-        this.punish(dist, left, fwd);
+        this.punish(dist, left, fwd, me.meter);
         return this.input.take();
       }
       void fd;
@@ -134,7 +154,7 @@ export class Bot {
     if (me.st === ST.BLOCKSTUN && me.stun <= 2 && op.st === ST.ATTACK && op.move >= 0) {
       const fd = frameData(moveOf(op.char, op.move));
       if (fd.onBlock !== null && fd.onBlock <= -10 && dist < 1.3 && this.r() < this.lv.punish) {
-        this.punish(dist, -fd.onBlock, fwd);
+        this.punish(dist, -fd.onBlock, fwd, me.meter);
         return this.input.take();
       }
     }
@@ -157,6 +177,10 @@ export class Bot {
     if (now >= this.nextDecision) {
       this.nextDecision = now + 6 + Math.floor(this.r() * 12);
       const inRange = dist < 1.32;
+      if (me.meter >= TUNE.meterMax && dist < 2.0 && this.r() < this.lv.power * 0.2) {
+        this.strike(SK.SUPER, BAND.MID, fwd, SPEED.NORMAL, 'super_raw');
+        return this.input.take();
+      }
       if (inRange && this.r() < this.lv.aggression) {
         this.attack(dist, fwd, view?.guarding ?? 0, view?.crouch ?? 0);
         return this.input.take();
@@ -165,7 +189,14 @@ export class Bot {
       const want = 1.25 + this.r() * 0.4;
       if (dist > 2.6 && this.r() < 0.25) { this.input.push({ k: 'act', act: fwd > 0 ? ACT.DASH_R : ACT.DASH_L }); this.usage.dash = (this.usage.dash ?? 0) + 1; }
       else if (dist > 2.2 && this.r() < 0.04) { this.input.push({ k: 'act', act: fwd > 0 ? ACT.JUMP_R : ACT.JUMP_L }); this.usage.jump = (this.usage.jump ?? 0) + 1; }
-      else if (dist < 0.95 && this.r() < 0.12) { this.input.push({ k: 'act', act: fwd > 0 ? ACT.DASH_L : ACT.DASH_R }); this.usage.backdash = (this.usage.backdash ?? 0) + 1; }
+      else if (dist < 0.95 && this.r() < 0.12) {
+        this.input.push({ k: 'act', act: fwd > 0 ? ACT.DASH_L : ACT.DASH_R }); this.usage.backdash = (this.usage.backdash ?? 0) + 1;
+        // a spare cell of Light and the guard running low: Fade right out of it
+        if (me.meter >= TUNE.flashCost && me.meter < TUNE.meterMax && me.guard < 50 && this.r() < this.lv.power) {
+          this.pendingAct = { at: now + 3, act: fwd > 0 ? ACT.DASH_L : ACT.DASH_R };
+          this.usage.fade = (this.usage.fade ?? 0) + 1;
+        }
+      }
       this.walkHold = dist > want + 0.15 ? fwd * (60 + this.r() * 40) : dist < want - 0.2 ? -fwd * (50 + this.r() * 40) : 0;
     }
     const hold = this.walkHold * fwd <= 0; // guard while still or backing off
@@ -173,8 +204,10 @@ export class Bot {
     return this.input.take();
   }
 
-  private punish(dist: number, framesLeft: number, fwd: number): void {
-    if (framesLeft >= 20 && dist < 1.2) {
+  private punish(dist: number, framesLeft: number, fwd: number, meter = 0): void {
+    if (meter >= TUNE.meterMax && framesLeft >= 8 && dist < 2.2 && this.r() < this.lv.power) {
+      this.strike(SK.SUPER, BAND.MID, fwd, SPEED.NORMAL, 'super');
+    } else if (framesLeft >= 20 && dist < 1.2) {
       this.strike(SK.UP, BAND.MID, fwd, SPEED.NORMAL, 'punish');
       this.pendingRefine = { at: 0, how: REFINE.HEAVY };
     } else if (dist < 1.0) this.strike(SK.TAP, BAND.MID, fwd, SPEED.NORMAL, 'punish');

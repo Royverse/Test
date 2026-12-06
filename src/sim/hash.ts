@@ -17,7 +17,7 @@ export const FIGHTER_KEYS: (keyof Fighter)[] = [
   'id', 'char', 'px', 'pz', 'py', 'vu', 'vw', 'vy', 'facing', 'hp', 'guard', 'meter', 'st', 'stF', 'stun', 'move',
   'moveF', 'moveHit', 'speed', 'dmgMul', 'windF', 'chargeF', 'atkX', 'atkZ', 'crouch', 'guarding', 'juggle',
   'comboHits', 'comboDmg', 'buf', 'bufF', 'bufRefine', 'grabF', 'sinceBlock', 'invul', 'slipDir', 'walk', 'wall',
-  'airAttacked', 'knockdowns', 'lastHitBy', 'hitDir', 'jdir',
+  'airAttacked', 'knockdowns', 'lastHitBy', 'hitDir', 'jdir', 'flashDir', 'flashX', 'flashZ',
 ];
 
 export function hashMatch(m: Match): number {
