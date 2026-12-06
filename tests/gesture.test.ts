@@ -213,3 +213,35 @@ describe('keyboard parity', () => {
     expect(later.some((e) => e.k === 'charge' && e.on)).toBe(true);
   });
 });
+
+describe('the bolt', () => {
+  const chain = (...legs: [number, number, number][]) => {
+    let pts = stroke(560, 120, legs[0][0], legs[0][1], legs[0][2], 0);
+    for (const [ang, len, ms] of legs.slice(1)) {
+      const e = pts[pts.length - 1];
+      pts = [...pts, ...stroke(e.x, e.y, ang, len, ms, 0).slice(1).map((p) => ({ ...p, t: p.t + e.t }))];
+    }
+    return pts;
+  };
+  const supers = (pts: ReturnType<typeof stroke>) => run(pts).evs.filter((e) => e.ev.k === 'strike' && (e.ev as { cmd: { kind: number } }).cmd.kind === SK.SUPER).length;
+
+  it('a zigzag drawn quickly calls STRIKELIGHT, once', () => {
+    let ok = 0;
+    for (let i = 0; i < 50; i++) {
+      // a lightning bolt: down-right, sharply back down-left, down-right again
+      const a = between(-35, -15), b = between(190, 215), len = between(45, 80), ms = between(50, 110);
+      if (supers(chain([a, len, ms], [b, len * between(0.7, 1), ms], [a, len, ms])) === 1) ok++;
+    }
+    expect(ok).toBeGreaterThanOrEqual(48);
+  });
+
+  it('a back-and-forth scribble counts too', () => {
+    expect(supers(chain([0, 70, 70], [180, 70, 70], [0, 70, 70]))).toBe(1);
+  });
+
+  it('a V (one corner), a hook or a straight is never a bolt', () => {
+    expect(supers(chain([0, 60, 60], [180, 60, 60]))).toBe(0);
+    expect(supers(chain([-30, 70, 80], [210, 70, 80]))).toBe(0);
+    for (let i = 0; i < 200; i++) { const { pts } = genCase(); expect(supers(pts)).toBe(0); }
+  });
+});

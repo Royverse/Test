@@ -1,4 +1,5 @@
 // Title, how-to, settings, pause and results: plain DOM panels over the live 3D scene.
+import { BOLT_SVG } from './hud';
 export type Quality = 'auto' | 'lite' | 'medium' | 'high';
 export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number }
 
@@ -85,6 +86,15 @@ export class Menus {
               <li>Keep the swipe going and it turns <b>heavy</b>; bend it into a <b>hook</b> that chases a slip; hold still at the end to <b>charge</b>.</li>
             </ul>
           </section>
+          <section class="key light">
+            <h3>Light: the storm she carries</h3>
+            <p>Land strikes, take them, block them: her veins fill with Light, three cells of it.</p>
+            <ul>
+              <li><b>FLASHSTEP</b> <small>1 cell</small> Flick forward twice. She vanishes, nothing can touch her, and she steps out behind them. Strikes to the back land harder.</li>
+              <li><b>FADE</b> <small>1 cell</small> Flick back twice. Gone, and well out of reach.</li>
+              <li><b>STRIKELIGHT</b> <small>full</small> Draw a bolt, a quick zigzag, or tap the ${BOLT_SVG} button. She becomes the lightning and goes straight through them, untouchable until it lands. It cuts off any strike you have started.</li>
+            </ul>
+          </section>
           <section class="key">
             <h3>Read the tell</h3>
             <p>Every strike lights the limb and shows its height before it lands. Guard high or crouch to meet it.</p>
@@ -100,7 +110,8 @@ export class Menus {
             <h3>Keys and pads</h3>
             <p class="keys"><kbd>A</kbd><kbd>D</kbd> walk, back guards · <kbd>S</kbd> crouch · <kbd>W</kbd> jump · double-tap to dash · <kbd>E</kbd><kbd>Q</kbd> slip<br>
             <kbd>Space</kbd> jab · <kbd>J</kbd> straight · <kbd>I</kbd> rising · <kbd>K</kbd> overhead · <kbd>U</kbd> hook · <kbd>L</kbd> grab · hold for heavy · <kbd>Shift</kbd> high, <kbd>S</kbd> low<br>
-            Gamepad: left stick moves, right stick flicks are swipes.</p>
+            <kbd>D</kbd><kbd>D</kbd><kbd>D</kbd> Flashstep · <kbd>A</kbd><kbd>A</kbd><kbd>A</kbd> Fade · <kbd>F</kbd> STRIKELIGHT<br>
+            Gamepad: left stick moves, right stick flicks are swipes · <kbd>B</kbd> twice Flashstep · <kbd>RB</kbd> STRIKELIGHT.</p>
           </section>
         </div>
         <button class="btn small close" data-a="close">BACK</button>

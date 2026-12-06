@@ -8,6 +8,7 @@ import type { GestureEvent } from '../input/frame';
 
 const LEVEL_CSS: Record<string, string> = {
   high: '56,228,255', mid: '255,79,216', low: '255,181,52', overhead: '255,255,255', throw: '140,255,90', jab: '220,230,255',
+  super: '255,244,200',
 };
 
 interface Ghost { pts: Pt[]; col: string; heavy: boolean; t: number; commit: number }
@@ -80,9 +81,10 @@ export class TouchControls {
       const t = c.timeStamp || e.timeStamp;
       if (z === 'body') this.onEvents(this.body.move(c.clientX, c.clientY, t));
       else {
-        const before = this.stroke.info.cmd;
+        const before = this.stroke.info.cmd, wasBolt = this.stroke.info.level === 'super';
         this.onEvents(this.stroke.move(c.clientX, c.clientY, t));
         if (!before && this.stroke.info.cmd) this.haptic(6);
+        if (!wasBolt && this.stroke.info.level === 'super') this.haptic([12, 30, 22]);
       }
     }
   }

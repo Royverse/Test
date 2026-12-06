@@ -4,6 +4,8 @@
 // Keyboard (left hand moves, right hand strikes):
 //   A / D        walk (holding back guards)        S        crouch (crouch guard)
 //   W            jump (with A or D: diagonal)       A A / D D  dash / backdash (double tap)
+//   D D D        Flashstep (a third tap, mid-dash, with a cell of Light)   A A A   Fade
+//   F or O       STRIKELIGHT (full Light)
 //   E / Q        slip toward / away from the camera
 //   Space or H   jab (tap)
 //   J            straight toward the opponent       L        grab (pull back toward you)
@@ -16,7 +18,7 @@ import { ACT, BAND, REFINE, SK, SPEED, type StrikeCmd } from '../sim/types';
 import type { GestureEvent } from './frame';
 
 const STRIKE_KEYS: Record<string, string> = {
-  KeyJ: 'fwd', KeyL: 'back', KeyI: 'up', KeyK: 'down', KeyU: 'hook', Space: 'tap', KeyH: 'tap',
+  KeyJ: 'fwd', KeyL: 'back', KeyI: 'up', KeyK: 'down', KeyU: 'hook', Space: 'tap', KeyH: 'tap', KeyF: 'super', KeyO: 'super',
   ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down',
 };
 
@@ -74,7 +76,7 @@ export class KeyboardMapper {
     const walk = a === d ? 0 : d ? 100 : -100;
     out.push({ k: 'body', walk, hold: a || d || s, crouch: s });
     const h = this.held;
-    if (h && STRIKE_KEYS[h.code] !== 'tap') {
+    if (h && STRIKE_KEYS[h.code] !== 'tap' && STRIKE_KEYS[h.code] !== 'super') {
       if (!h.heavy && t - h.t >= this.heavyMs) { h.heavy = true; out.push({ k: 'refine', how: REFINE.HEAVY, t }); }
       if (!h.charge && t - h.t >= this.chargeMs) { h.charge = true; out.push({ k: 'charge', on: true }); }
     }
@@ -92,6 +94,7 @@ export class KeyboardMapper {
       case 'up': return { kind: SK.UP, band: BAND.MID, dir: 1, speed: SPEED.NORMAL };
       case 'down': return { kind: SK.DOWN, band: BAND.MID, dir: 1, speed: SPEED.NORMAL };
       case 'hook': return { kind: SK.HOOK, band, dir: f, speed: SPEED.NORMAL };
+      case 'super': return { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: SPEED.NORMAL };
       default: return { kind: SK.TAP, band: BAND.MID, dir: 1, speed: SPEED.NORMAL };
     }
   }
@@ -103,7 +106,8 @@ export class KeyboardMapper {
 // Left stick moves (back guards, down crouches, a quick push up jumps). Right stick flicks are swipes: flick toward the
 // opponent for a straight, up for rising, down for an overhead, back to grab; push it all the way and hold it for the
 // heavy, keep holding to charge; roll it round while it's out for a hook. LB = high band, LT = low band.
-// A jump, B dash (stick direction, forward by default), X jab, Y slip.
+// A jump, B dash (stick direction, forward by default; B again mid-dash for Flashstep or Fade), X jab, Y slip,
+// RB STRIKELIGHT.
 export interface PadState {
   lx: number; ly: number; rx: number; ry: number; // -1..1, y down positive (browser convention)
   a: boolean; b: boolean; x: boolean; y: boolean; lb: boolean; lt: boolean; rb: boolean; rt: boolean;
@@ -137,6 +141,7 @@ export class GamepadMapper {
     if (pressed('b')) out.push({ k: 'act', act: (Math.abs(lx) > 0.3 ? Math.sign(lx) : this.facing) > 0 ? ACT.DASH_R : ACT.DASH_L, t });
     if (pressed('y')) out.push({ k: 'act', act: ACT.SLIP_NEAR, t });
     if (pressed('x')) out.push({ k: 'strike', cmd: { kind: SK.TAP, band: BAND.MID, dir: 1, speed: SPEED.NORMAL }, t });
+    if (pressed('rb')) out.push({ k: 'strike', cmd: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: SPEED.NORMAL }, t });
     // right stick
     const rm = Math.hypot(p.rx, p.ry);
     if (!this.rOut && rm > 0.6) {

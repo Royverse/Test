@@ -50,6 +50,31 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .hud-side.p2 .hud-guard i { transform-origin: right; }
 .hud-guard.low i { background: #ff8a5c; box-shadow: 0 0 8px #ff8a5c; }
 .hud-guard.broken i { background: #ff3b3b; animation: low .15s infinite alternate; }
+/* Light: three cells under the guard shield, a bolt button when it's full, and one-time coach marks */
+.hud-light { display: flex; gap: 4px; margin-top: .7vh; align-items: center; }
+.hud-side.p2 .hud-light { flex-direction: row-reverse; }
+.hud-light b { position: relative; width: clamp(22px, 5.2vw, 46px); height: 6px; background: rgba(210,235,255,.1); transform: skewX(-24deg); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(220,240,255,.18); }
+.hud-light b i { position: absolute; inset: 0; background: linear-gradient(90deg, #8fd8ff, #f4fbff); transform-origin: left; transform: scaleX(0); }
+.hud-side.p2 .hud-light b i { transform-origin: right; }
+.hud-light b.lit { box-shadow: 0 0 10px rgba(170,225,255,.85), inset 0 0 0 1px #fff; }
+.hud-light-tag { font-size: clamp(8px, 2.2vh, 11px); letter-spacing: .28em; font-weight: 700; color: #f4fbff; opacity: 0; margin: 0 .5vw; text-shadow: 0 0 10px #8fd8ff; transition: opacity .2s; }
+.hud-light.full .hud-light-tag { opacity: 1; animation: crackle 1.1s steps(1) infinite; }
+.hud-light.full b i { background: #fff; animation: crackle 1.1s steps(1) infinite; }
+@keyframes crackle { 0%, 100% { opacity: 1; } 8% { opacity: .35; } 11% { opacity: 1; } 47% { opacity: .55; } 49% { opacity: 1; } }
+.hud-bolt { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 3.5vh); width: clamp(56px, 17vh, 74px); height: clamp(56px, 17vh, 74px); margin-left: calc(clamp(56px, 17vh, 74px) / -2); border-radius: 50%; display: grid; place-items: center; pointer-events: none; opacity: 0; transform: scale(.6); transition: opacity .18s, transform .25s cubic-bezier(.2,1.6,.4,1); z-index: 4;
+  background: radial-gradient(circle, rgba(200,236,255,.32), rgba(20,30,60,.55) 62%); box-shadow: 0 0 0 1.5px rgba(240,250,255,.85), 0 0 26px rgba(140,215,255,.75); }
+.hud-bolt svg { width: 56%; height: 56%; fill: #fff; filter: drop-shadow(0 0 6px #9fe0ff); }
+.hud-bolt span { position: absolute; top: 100%; margin-top: 4px; font-size: 9px; letter-spacing: .3em; font-weight: 700; color: #eaf8ff; white-space: nowrap; text-shadow: 0 0 8px #8fd8ff; }
+.hud-bolt.on { opacity: 1; transform: scale(1); pointer-events: auto; animation: bolt-pulse 1.4s ease-in-out infinite; }
+.hud-bolt:active { transform: scale(.9); }
+@keyframes bolt-pulse { 50% { box-shadow: 0 0 0 1.5px #fff, 0 0 44px rgba(160,225,255,1); } }
+.hud-coach { position: absolute; top: calc(var(--safe-t) + 20vh); left: 50%; transform: translate(-50%, 8px); max-width: 78vw; padding: 1.1vh 1.6vw; font-size: clamp(11px, 3.4vh, 16px); letter-spacing: .04em; text-align: center; white-space: nowrap; opacity: 0; transition: opacity .35s, transform .35s;
+  background: linear-gradient(90deg, transparent, rgba(8,12,26,.82) 12%, rgba(8,12,26,.82) 88%, transparent); color: var(--ink); }
+.hud-coach.in { opacity: 1; transform: translate(-50%, 0); }
+.hud-coach b { color: #f4fbff; letter-spacing: .24em; margin-right: .8em; text-shadow: 0 0 10px #8fd8ff; }
+.hud-coach em { font-style: normal; font-weight: 700; color: #fff; letter-spacing: .12em; }
+.hud-coach kbd { font: inherit; font-weight: 700; padding: 0 .4em; margin: 0 .12em; border: 1px solid rgba(255,255,255,.45); border-radius: 3px; }
+.hud-coach svg { width: 1.1em; height: 1.1em; fill: #fff; vertical-align: -.18em; }
 .hud-timer { min-width: 2.6em; text-align: center; font-weight: 700; font-size: clamp(20px, 8vh, 40px); line-height: 1; padding-top: .2vh; text-shadow: 0 0 18px rgba(160,140,255,.6); font-variant-numeric: tabular-nums; }
 .hud-timer.low { color: #ff6b5c; animation: low .5s infinite alternate; }
 .hud-pause { position: absolute; top: calc(var(--safe-t) + 13vh); left: 50%; transform: translateX(-50%); width: 40px; height: 32px; display: flex; gap: 5px; justify-content: center; align-items: center; pointer-events: auto; opacity: .55; z-index: 4; }
@@ -167,3 +192,6 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .nogl p { margin: 0; font-size: clamp(15px, 4.4vh, 19px); line-height: 1.45; }
 .nogl .mute { color: var(--mute); font-size: clamp(13px, 3.8vh, 16px); }
 
+.how .light li small { font-size: .78em; letter-spacing: .18em; color: #bfe6ff; margin: 0 .5em 0 .2em; }
+.how .light li b { color: #f4fbff; letter-spacing: .12em; text-shadow: 0 0 10px #8fd8ff; }
+.how .light svg { width: 1.05em; height: 1.05em; fill: #fff; vertical-align: -.16em; filter: drop-shadow(0 0 4px #9fe0ff); }

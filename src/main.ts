@@ -13,7 +13,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import { createMatch, defaultConfig, step } from './sim/match';
 import { hashMatch } from './sim/hash';
-import { LV, NO_INPUT, PH, ST, encodeStrike, type FrameInput, type Match, type SimEvent, type StrikeCmd } from './sim/types';
+import { LV, NO_INPUT, PH, SK, ST, encodeStrike, type FrameInput, type Match, type SimEvent, type StrikeCmd } from './sim/types';
 import { ROSTER, moveOf } from './fighters';
 import { Bot } from './ai/bot';
 import { selfPlay } from './ai/selfplay';
@@ -110,6 +110,7 @@ const menus = new Menus(app, settings, {
   sound: (k) => { audio.unlock(); audio.ui(k); },
 });
 hud.pauseBtn.addEventListener('click', () => pause());
+hud.onSuper = () => { if (mode === 'fight' || mode === 'training') playerInput.push({ k: 'strike', cmd: { kind: SK.SUPER, band: 1, dir: 1, speed: 0 } }); };
 
 // ------------------------------------------------------------------ loading
 async function load(): Promise<void> {
@@ -241,6 +242,7 @@ function startMatch(training: boolean): void {
   mode = training ? 'training' : 'fight';
   cam.mode = 'intro';
   hud.setNames('VELA', training ? 'DUMMY' : `VELA · BOT ${settings.level}`);
+  hud.coaching = !new URLSearchParams(location.search).has('nocoach');
   hud.show(true);
   touch.enabled = true;
   touch.hints = 1;
@@ -298,7 +300,7 @@ function readPad(): PadState | null {
 }
 
 touch.onEvents = (evs) => { for (const e of evs) playerInput.push(e); };
-touch.onFirstTouch = () => audio.unlock();
+touch.onFirstTouch = () => { audio.unlock(); hud.device = 'touch'; };
 
 addEventListener('keydown', (e) => {
   audio.unlock();
@@ -309,6 +311,7 @@ addEventListener('keydown', (e) => {
   if (mode !== 'fight' && mode !== 'training') return;
   if (!keyboard.handles(e.code)) return;
   e.preventDefault();
+  hud.device = 'keys';
   for (const ev of keyboard.keydown(e.code, e.timeStamp, e.repeat)) playerInput.push(ev);
 });
 addEventListener('keyup', (e) => {
@@ -322,7 +325,12 @@ function playerFrame(t: number): FrameInput {
   keyboard.facing = match.f[0].facing;
   lists.push(keyboard.frame(t));
   const p = readPad();
-  if (p) { pad.facing = match.f[0].facing; lists.push(pad.frame(p, t)); }
+  if (p) {
+    pad.facing = match.f[0].facing;
+    const evs = pad.frame(p, t);
+    if (evs.some((e) => e.k !== 'body' || e.walk !== 0 || e.hold)) hud.device = 'pad';
+    lists.push(evs);
+  }
   for (const e of mergeBody(lists)) playerInput.push(e);
   return playerInput.take();
 }

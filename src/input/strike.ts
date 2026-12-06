@@ -6,6 +6,8 @@
 //   2. The rest of the stroke shapes the strike during its startup: going on past HEAVY px upgrades it to the heavy
 //      version, bending more than HOOK degrees turns it into a hook, and holding still at the end charges it.
 //   3. A tap (short and quick) is a jab, and so is a press held still before any swipe.
+//   4. A bolt (a zigzag: two sharp corners in one stroke) calls STRIKELIGHT. The sim only answers it with full Light,
+//      and it cancels whatever the first part of the stroke started.
 // Every one of those is its own event on its own frame, so a replay or a rollback re-runs exactly what was drawn.
 import { BAND, REFINE, SK, SPEED, type StrikeCmd } from '../sim/types';
 import type { GestureEvent } from './frame';
@@ -18,6 +20,8 @@ export interface StrokeCfg {
   heavyPx: number;
   hookDeg: number;
   reverseDeg: number;
+  boltDeg: number;
+  boltSpanPx: number;
   stableDeg: number;
   fastPxMs: number;
   slowPxMs: number;
@@ -37,6 +41,8 @@ export function strokeConfig(screenH: number): StrokeCfg {
     heavyPx: 74 * u,
     hookDeg: 48,
     reverseDeg: 115,
+    boltDeg: 95,
+    boltSpanPx: 34 * u,
     stableDeg: 32,
     fastPxMs: 1.15 * u,
     slowPxMs: 0.3 * u,
@@ -56,7 +62,7 @@ export interface StrokeInfo {
   hook: boolean;
   charging: boolean;
   committedAt: number; // index into pts where it fired
-  level: 'high' | 'mid' | 'low' | 'overhead' | 'throw' | 'jab' | null;
+  level: 'high' | 'mid' | 'low' | 'overhead' | 'throw' | 'jab' | 'super' | null;
 }
 
 const DEG = 180 / Math.PI;
@@ -69,6 +75,9 @@ export class StrikeStroke {
   private segX = 0; private segY = 0; private segFrom = 0;
   private commitDirX = 0; private commitDirY = 0;
   private reversed = false;
+  /** recent turns along the path, for corners; corners found so far */
+  private bend: { a: number; l: number }[] = [];
+  private corners = 0;
   private stillSince = 0; private stillX = 0; private stillY = 0;
   /** where the stroke is now, for clients that need it */
   constructor(cfg: StrokeCfg) { this.cfg = cfg; }
@@ -79,6 +88,7 @@ export class StrikeStroke {
     this.state = 'pending';
     this.info = { pts: [{ x, y, t }], cmd: null, heavy: false, hook: false, charging: false, committedAt: -1, level: null };
     this.turn = 0; this.segFrom = 0; this.segX = 0; this.segY = 0; this.reversed = false;
+    this.bend = []; this.corners = 0;
     this.stillSince = t; this.stillX = x; this.stillY = y;
     return [];
   }
@@ -220,6 +230,20 @@ export class StrikeStroke {
     const cross = this.segX * ny - this.segY * nx, dot = this.segX * nx + this.segY * ny;
     const a = Math.atan2(cross, dot) * DEG;
     this.segFrom = n - 1; this.segX = nx; this.segY = ny;
+    // a corner is a sharp turn over a short stretch of path; the second one makes the stroke a bolt
+    this.bend.push({ a, l: sl });
+    let len = 0;
+    for (const b of this.bend) len += b.l;
+    while (this.bend.length > 1 && len - this.bend[0].l >= this.cfg.boltSpanPx) len -= this.bend.shift()!.l;
+    let sum = 0;
+    for (const b of this.bend) sum += b.a;
+    if (Math.abs(sum) >= this.cfg.boltDeg) {
+      this.bend = [];
+      if (++this.corners === 2 && this.info.level !== 'super') {
+        this.info.level = 'super';
+        out.push({ k: 'strike', cmd: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: SPEED.NORMAL }, t });
+      }
+    }
     if (Math.abs(a) >= this.cfg.reverseDeg) {
       if (!this.reversed) { this.reversed = true; out.push({ k: 'refine', how: REFINE.FEINT, t }); }
       return;
@@ -227,7 +251,7 @@ export class StrikeStroke {
     this.turn += a;
     if (!this.info.hook && !this.reversed && Math.abs(this.turn) >= this.cfg.hookDeg) {
       this.info.hook = true;
-      if (this.info.cmd && this.info.cmd.kind !== SK.TAP) {
+      if (this.info.cmd && this.info.cmd.kind !== SK.TAP && this.info.level !== 'super') {
         this.info.level = this.info.cmd.kind === SK.DOWN ? 'high' : this.info.level === 'overhead' ? 'high' : this.info.level;
         out.push({ k: 'refine', how: REFINE.HOOK, t });
       }

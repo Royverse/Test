@@ -31,7 +31,7 @@ export const TUNE = {
   meterMax: 300,
   // Light: what fills it (per point of damage dealt / taken, per point of guard drained) and what it buys
   meterHit: 0.16, meterHurt: 0.12, meterBlockA: 0.8, meterBlockD: 0.5,
-  flashCost: 100, flashWindow: 15, flashVanish: 14, flashRecover: 8, flashStrikeFrom: 3, flashBehind: 0.7, fadeDist: 2.6,
+  flashCost: 100, flashWindow: 20, flashVanish: 14, flashRecover: 8, flashStrikeFrom: 3, flashBehind: 0.7, fadeDist: 2.6,
   backHit: 1.15, // a strike that lands on someone's back
   chargeMax: 48, chargeFull: 28,
   stunDecay: 0.8, // pushback velocity decays by this each frame
@@ -443,9 +443,8 @@ function advanceAttack(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void 
     const d = Math.sqrt(dx * dx + dz * dz);
     if (d > 0.05) { f.atkX = dx / d; f.atkZ = dz / d; }
   }
-  // STRIKELIGHT cancels anything still winding up, or anything that has just connected
-  if (f.bufF > 0 && !mv.air && mv.kind !== 'super' && decodeStrike(f.buf).kind === SK.SUPER &&
-    (f.moveF < mv.startup || (f.moveHit && f.moveF <= mv.startup + mv.active + 10)) && resolveStrike(f, f.buf)) {
+  // STRIKELIGHT cancels any strike on the ground, at any point: full Light and a bolt always answer
+  if (f.bufF > 0 && !mv.air && mv.kind !== 'super' && decodeStrike(f.buf).kind === SK.SUPER && resolveStrike(f, f.buf)) {
     startStrike(m, f, o, f.buf);
     return;
   }

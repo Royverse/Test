@@ -146,6 +146,19 @@ describe('STRIKELIGHT', () => {
     expect(p1Hit).toBe(false);
   });
 
+  it('cancels out of a whiffed strike, even in its recovery', () => {
+    const m = fightReady(3.0);
+    const ev: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      step(m, { ...NO_INPUT, strike: i === 0 ? strike(SK.HORIZ) : i === 1 ? 0 : 0, refine: i === 1 ? REFINE.HEAVY : 0 }, NO_INPUT);
+      for (const e of m.events) ev.push(e.t);
+    }
+    expect(m.f[0].st).toBe(ST.ATTACK);
+    step(m, { ...NO_INPUT, strike: superStrike }, NO_INPUT);
+    for (const e of m.events) ev.push(e.t);
+    expect(ev).toContain('super');
+  });
+
   it('cancels out of a strike that connected', () => {
     const m = fightReady(0.62);
     const ev: string[] = [];

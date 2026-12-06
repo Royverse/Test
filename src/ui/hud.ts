@@ -1,6 +1,8 @@
 // The fight HUD, in the DOM over the canvas: two health bars with a chip trail that drains after the hit, a guard
 // shield under each, round pips, the clock, combo counters on each side, callouts (COUNTER, GUARD BREAK) and the
-// announcer. It reads the sim's numbers each frame; it never writes to the sim.
+// announcer. Under each guard shield, three cells of Light; when the player's Light is full a bolt button rises at the
+// bottom of the screen (tap it, or draw a bolt). The first time each power is in reach a one-line coach mark says how
+// to use it, once per device. It reads the sim's numbers each frame; it never writes to the sim.
 import type { Match } from '../sim/types';
 import { PH } from '../sim/types';
 import { ROSTER } from '../fighters';
@@ -13,8 +15,26 @@ const h = (tag: string, cls = '', html = ''): HTMLElement => {
   return e;
 };
 
+export const BOLT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.2 1 4.5 13.4h6.1L8.9 23l10.6-13.3h-6.3z"/></svg>';
+
+export type InputDevice = 'touch' | 'keys' | 'pad';
+
+const COACH: Record<string, Record<InputDevice, string>> = {
+  flash: {
+    touch: '<b>LIGHT</b> Flick forward twice: <em>FLASHSTEP</em> behind them. Twice back: <em>FADE</em>.',
+    keys: '<b>LIGHT</b> <kbd>D</kbd><kbd>D</kbd><kbd>D</kbd>: <em>FLASHSTEP</em> behind them. <kbd>A</kbd><kbd>A</kbd><kbd>A</kbd>: <em>FADE</em>.',
+    pad: '<b>LIGHT</b> <kbd>B</kbd> then <kbd>B</kbd> mid-dash: <em>FLASHSTEP</em> behind them.',
+  },
+  super: {
+    touch: '<b>FULL LIGHT</b> Draw a bolt, or tap ' + BOLT_SVG + ': <em>STRIKELIGHT</em>.',
+    keys: '<b>FULL LIGHT</b> <kbd>F</kbd>: <em>STRIKELIGHT</em>. It goes straight through them.',
+    pad: '<b>FULL LIGHT</b> <kbd>RB</kbd>: <em>STRIKELIGHT</em>. It goes straight through them.',
+  },
+};
+
 interface Side {
   root: HTMLElement; fill: HTMLElement; chip: HTMLElement; guard: HTMLElement; pips: HTMLElement[]; name: HTMLElement;
+  light: HTMLElement; cells: HTMLElement[]; lightShown: number;
   combo: HTMLElement; comboN: HTMLElement; comboD: HTMLElement; callout: HTMLElement;
   shown: number; chipV: number; chipHold: number; comboT: number; lastHp: number; shake: number;
 }
@@ -28,6 +48,14 @@ export class Hud {
   private annT = 0;
   pauseBtn: HTMLButtonElement;
   private lastTimer = -2;
+  /** the bolt button: tap it with full Light */
+  boltBtn: HTMLButtonElement;
+  onSuper: () => void = () => {};
+  /** coach marks show only in a real fight, never in the attract loop */
+  coaching = false;
+  device: InputDevice = 'touch';
+  private coachEl: HTMLElement;
+  private coachT = 0;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud');
@@ -42,12 +70,15 @@ export class Hud {
       const guard = h('i');
       const gwrap = h('div', 'hud-guard');
       gwrap.append(guard);
+      const light = h('div', 'hud-light');
+      const cells = [0, 1, 2].map(() => { const c = h('b'); c.append(h('i')); return c; });
+      light.append(...cells, h('span', 'hud-light-tag', 'STRIKELIGHT'));
       const pipRow = h('div', 'hud-pips');
       const pips = [h('b'), h('b')];
       pipRow.append(...pips);
       const meta = h('div', 'hud-meta');
       meta.append(name, pipRow);
-      root.append(meta, bar, gwrap);
+      root.append(meta, bar, gwrap, light);
       top.append(root);
       const combo = h('div', `hud-combo p${i + 1}`);
       const comboN = h('b');
@@ -55,7 +86,7 @@ export class Hud {
       combo.append(comboN, h('span', '', 'HITS'), comboD);
       const callout = h('div', `hud-callout p${i + 1}`);
       this.root.append(combo, callout);
-      this.sides.push({ root, fill, chip, guard, pips, name, combo, comboN, comboD, callout, shown: 1, chipV: 1, chipHold: 0, comboT: 0, lastHp: -1, shake: 0 });
+      this.sides.push({ root, fill, chip, guard, pips, name, light, cells, lightShown: 0, combo, comboN, comboD, callout, shown: 1, chipV: 1, chipHold: 0, comboT: 0, lastHp: -1, shake: 0 });
       if (i === 0) {
         this.timer = h('div', 'hud-timer', '60');
         top.append(this.timer);
@@ -68,7 +99,11 @@ export class Hud {
     this.annSub = h('div', 'hud-ann-sub');
     const annWrap = h('div', 'hud-ann-wrap');
     annWrap.append(this.ann, this.annSub);
-    this.root.append(top, this.pauseBtn, annWrap);
+    this.boltBtn = h('button', 'hud-bolt', BOLT_SVG + '<span>STRIKELIGHT</span>') as HTMLButtonElement;
+    this.boltBtn.setAttribute('aria-label', 'STRIKELIGHT');
+    this.boltBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (this.boltBtn.classList.contains('on')) this.onSuper(); });
+    this.coachEl = h('div', 'hud-coach');
+    this.root.append(top, this.pauseBtn, annWrap, this.boltBtn, this.coachEl);
     parent.append(this.root);
   }
 
@@ -88,6 +123,17 @@ export class Hud {
     this.ann.classList.add('in');
     this.annSub.className = 'hud-ann-sub' + (sub ? ' in' : '');
     this.annT = hold;
+  }
+
+  /** a one-line tip, once per device */
+  coach(key: string): void {
+    const id = 'strikelight.coach.' + key;
+    try { if (localStorage.getItem(id)) return; localStorage.setItem(id, '1'); } catch { /* private mode: show it anyway */ }
+    this.coachEl.innerHTML = COACH[key][this.device];
+    this.coachEl.classList.remove('in');
+    void this.coachEl.offsetWidth;
+    this.coachEl.classList.add('in');
+    this.coachT = 5.5;
   }
 
   callout(p: number, text: string, kind = ''): void {
@@ -129,6 +175,22 @@ export class Hud {
       s.guard.parentElement!.classList.toggle('broken', f.st === 18);
       s.guard.parentElement!.classList.toggle('low', g < 0.3);
       s.pips.forEach((p, k) => p.classList.toggle('won', m.wins[i] > k));
+      // Light: three cells; the bar eases toward the number so a spend drains visibly
+      s.lightShown += (f.meter - s.lightShown) * Math.min(1, dt * 12);
+      s.cells.forEach((c, k) => {
+        const v = Math.max(0, Math.min(1, (s.lightShown - k * 100) / 100));
+        (c.firstChild as HTMLElement).style.transform = `scaleX(${v.toFixed(3)})`;
+        c.classList.toggle('lit', f.meter >= (k + 1) * 100);
+      });
+      const full = f.meter >= TUNE.meterMax;
+      s.light.classList.toggle('full', full);
+      if (i === 0) {
+        this.boltBtn.classList.toggle('on', full && m.phase === PH.FIGHT);
+        if (this.coaching && m.phase === PH.FIGHT) {
+          if (full) this.coach('super');
+          else if (f.meter >= TUNE.flashCost) this.coach('flash');
+        }
+      }
       s.shake = Math.max(0, s.shake - dt * 6);
       s.root.style.setProperty('--shake', s.shake.toFixed(3));
       if (s.comboT > 0) { s.comboT -= dt; if (s.comboT <= 0) s.combo.classList.remove('in'); }
@@ -139,6 +201,7 @@ export class Hud {
       this.timer.classList.toggle('low', secs >= 0 && secs <= 10 && m.phase === PH.FIGHT);
       this.lastTimer = secs;
     }
+    if (this.coachT > 0) { this.coachT -= dt; if (this.coachT <= 0) this.coachEl.classList.remove('in'); }
     if (this.annT > 0) {
       this.annT -= dt;
       if (this.annT <= 0) { this.ann.classList.remove('in'); this.ann.classList.add('out'); this.annSub.classList.remove('in'); }
