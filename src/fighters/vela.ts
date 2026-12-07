@@ -15,7 +15,7 @@ const moves: MoveDef[] = [
     startup: 10, active: 2, recovery: 10, damage: 40, chip: 0, guardDmg: 4,
     hitstun: 16, blockstun: 12, pushHit: 0.1, pushBlock: 0.14, hitstop: 5,
     limb: 'handL', windup: [0.22, 1.36], from: [0.42, 1.45], to: [0.86, 1.47], r: 0.09, advance: 0.08,
-    cancel: [12, 21], note: 'The poke. Fastest move; chains into anything on hit or block.',
+    cancel: [12, 21], clip: 'jab', note: 'The poke. Fastest move; chains into anything on hit or block.',
   }),
   m({
     id: 'crouch_jab', name: 'Shin Flick', kind: 'crouch', weight: 'light', level: LV.LOW,
@@ -31,7 +31,7 @@ const moves: MoveDef[] = [
     hitstun: 18, blockstun: 12, pushHit: 0.18, pushBlock: 0.2, hitstop: 7,
     limb: 'handR', windup: [0.05, 1.42], from: [0.4, 1.48], to: [0.95, 1.5], r: 0.1, advance: 0.16,
     heavy: 'straight_high_h', hook: 'hook_high_l', cancel: [15, 24],
-    note: 'Upper-third swipe toward. A fast high; ducks under it lose to its follow-ups.',
+    clip: 'cross', note: 'Upper-third swipe toward. A fast high; ducks under it lose to its follow-ups.',
   }),
   m({
     id: 'straight_mid_l', name: 'Heartline', kind: 'straight', weight: 'light', level: LV.MID,
@@ -39,7 +39,7 @@ const moves: MoveDef[] = [
     hitstun: 19, blockstun: 11, pushHit: 0.18, pushBlock: 0.2, hitstop: 7,
     limb: 'handR', windup: [0.05, 1.12], from: [0.4, 1.15], to: [0.93, 1.13], r: 0.11, advance: 0.16,
     heavy: 'straight_mid_h', hook: 'hook_mid_l', cancel: [16, 25],
-    note: 'Middle-third swipe toward. A body blow that hits crouchers.',
+    clip: 'cross', clipDip: 0.12, note: 'Middle-third swipe toward. A body blow that hits crouchers.',
   }),
   m({
     id: 'straight_low_l', name: 'Ankle Flick', kind: 'straight', weight: 'light', level: LV.LOW,
@@ -47,21 +47,21 @@ const moves: MoveDef[] = [
     hitstun: 16, blockstun: 10, pushHit: 0.16, pushBlock: 0.16, hitstop: 6,
     limb: 'footR', windup: [0.1, 0.42], from: [0.45, 0.32], to: [1.02, 0.17], r: 0.11, advance: 0.1,
     heavy: 'straight_low_h', hook: 'hook_low_l',
-    note: 'Lower-third swipe toward. A kick at the ankles; crouch guard stops it.',
+    clip: 'kickLow', note: 'Lower-third swipe toward. A kick at the ankles; crouch guard stops it.',
   }),
   m({
     id: 'straight_high_h', name: 'Comet Cross', kind: 'straight', weight: 'heavy', level: LV.HIGH,
     startup: 18, active: 3, recovery: 20, damage: 130, chip: 6, guardDmg: 18,
     hitstun: 24, blockstun: 12, pushHit: 0.55, pushBlock: 0.32, hitstop: 10,
     limb: 'handR', windup: [-0.25, 1.5], from: [0.4, 1.5], to: [1.08, 1.52], r: 0.12, advance: 0.38,
-    chargeable: true, note: 'Long upper sweep. Lunging cross; a full charge breaks guard.',
+    chargeable: true, clip: 'lunge', note: 'Long upper sweep. Lunging cross; a full charge breaks guard.',
   }),
   m({
     id: 'straight_mid_h', name: 'Spine Kick', kind: 'straight', weight: 'heavy', level: LV.MID,
     startup: 19, active: 4, recovery: 22, damage: 125, chip: 6, guardDmg: 18,
     hitstun: 30, blockstun: 14, pushHit: 0.75, pushBlock: 0.36, hitstop: 11,
     limb: 'footR', windup: [-0.1, 0.95], from: [0.4, 1.0], to: [1.18, 1.02], r: 0.13, advance: 0.3,
-    chargeable: true, note: 'Long middle sweep. A side kick that sends them flying back.',
+    chargeable: true, clip: 'kickMid', note: 'Long middle sweep. A side kick that sends them flying back.',
   }),
   m({
     id: 'straight_low_h', name: 'Floor Sweep', kind: 'straight', weight: 'heavy', level: LV.LOW,
@@ -115,7 +115,7 @@ const moves: MoveDef[] = [
     startup: 16, active: 4, recovery: 17, damage: 80, chip: 3, guardDmg: 10,
     hitstun: 21, blockstun: 11, pushHit: 0.2, pushBlock: 0.2, hitstop: 8,
     limb: 'footR', windup: [-0.1, 0.8], from: [0.35, 1.0], to: [0.98, 1.06], r: 0.14, advance: 0.12,
-    tracking: true, heavy: 'hook_mid_h', note: 'Curved middle swipe. Roundhouse to the ribs; catches slips.',
+    tracking: true, heavy: 'hook_mid_h', clip: 'round', note: 'Curved middle swipe. Roundhouse to the ribs; catches slips.',
   }),
   m({
     id: 'hook_low_l', name: 'Crescent Sweep', kind: 'hook', weight: 'light', level: LV.LOW,

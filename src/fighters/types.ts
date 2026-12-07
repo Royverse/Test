@@ -57,6 +57,9 @@ export interface MoveDef {
   superFreeze?: number;
   /** strikes through: no push boxes while active, and the defender is flung back the way the attacker came */
   passThrough?: boolean;
+  /** a motion-capture clip (src/render/clips.gen.json) the animator fits to this move, and how far it dips the body: visual only */
+  clip?: string;
+  clipDip?: number;
   /** body spin for animation (turns of the torso over the move), purely visual */
   spin?: number;
   /** the description shown in training and MOVES.md */

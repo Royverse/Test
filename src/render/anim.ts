@@ -13,6 +13,7 @@ import { moveOf } from '../fighters';
 import type { MoveDef } from '../fighters/types';
 import { newPose, type Pose, type Euler3 } from './rig';
 import { kick, newKickOut, type KickOut } from './kick';
+import { clipStrike, CLIPS, newClipEnds, newClipPose, type ClipPose } from './clip';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -65,6 +66,7 @@ interface Strike {
   heavy: boolean;
   hook: boolean; // a hook swings with the elbow up
   kick: KickOut | null; // a kick drives the whole body (kick.ts)
+  clip: ClipPose | null; // a motion-capture strike drives the whole body (clip.ts)
 }
 
 export interface AnimOut {
@@ -109,6 +111,11 @@ export class Animator {
   private kickLastF = 0;
   private kickRest = new THREE.Vector3();
   private kickSupport = new THREE.Vector3();
+  private clipMove = -1; // the clip strike in progress (its move), where she was when it began, where she settles
+  private clipLastF = 0;
+  private clipStart = newClipEnds();
+  private clipEnd = newClipEnds();
+  private clipOut = newClipPose();
   constructor() {
     const mk = (u: number, w: number, yaw: number): Foot => {
       const p = lv(u, ANKLE_Y, w);
@@ -119,7 +126,7 @@ export class Animator {
   }
 
   private blankStrike(): Strike {
-    return { tip: null, limb: null, yaw: 0, lean: 0, roll: 0, shift: new THREE.Vector3(), spin: 0, other: null, stretch: 1, glow: 0, phase: null, level: 0, smear: 0, heavy: false, hook: false, kick: null };
+    return { tip: null, limb: null, yaw: 0, lean: 0, roll: 0, shift: new THREE.Vector3(), spin: 0, other: null, stretch: 1, glow: 0, phase: null, level: 0, smear: 0, heavy: false, hook: false, kick: null, clip: null };
   }
 
   /** a hit landed on this fighter: kick the springs (power 0..1, level 0..4) */
@@ -288,10 +295,12 @@ export class Animator {
     // ---------------------------------------------------------------- the strike
     if (st === ST.ATTACK && f.move >= 0) {
       const mv = moveOf(f.char, f.move);
-      if (mv.limb === 'footL' || mv.limb === 'footR') this.kickStrike(mv, f, a, sk, crouch, stanceScale, gL, gR, toModel);
+      if (mv.clip && CLIPS[mv.clip] && !crouch && f.py < 0.01) this.clipStrike(mv, f, a, sk, gL, gR, kL, kR);
+      else if (mv.limb === 'footL' || mv.limb === 'footR') this.kickStrike(mv, f, a, sk, crouch, stanceScale, gL, gR, toModel);
       else this.strike(mv, f, a, sk);
     }
     if (!sk.kick) this.kickMove = -1;
+    if (!sk.clip) this.clipMove = -1;
     if (sk.kick) {
       const k = sk.kick;
       // the hips turn over under the shoulders; the lean is wanted in model space, so it goes through the hips' turn
@@ -304,7 +313,7 @@ export class Animator {
       shift.x += k.shift.x; shift.z += k.shift.z; rootY += k.shift.y;
       gL.copy(k.handL); gR.copy(k.handR);
       if (k.elbowSame) (sk.limb === 'footL' ? eL : eR).copy(k.elbowSame);
-    } else if (sk.tip) {
+    } else if (sk.tip && !sk.clip) {
       H[1] += sk.yaw * 0.55 + sk.spin; S[1] += sk.yaw * 0.2; C[1] += sk.yaw * 0.25;
       H[0] += sk.lean * 0.5; S[0] += sk.lean * 0.25; C[0] += sk.lean * 0.25;
       H[2] += sk.roll; shift.add(sk.shift);
@@ -323,6 +332,16 @@ export class Animator {
     p.chest[0] = this.chest[0].to(C[0], dt, sk.tip ? 0.05 : ts);
     p.chest[1] = this.chest[1].to(C[1], dt, sk.tip ? 0.04 : ts);
     p.chest[2] = this.chest[2].to(C[2], dt, sk.kick ? 0.05 : ts);
+    if (sk.clip) {
+      // a motion-capture strike sets the body outright; the springs pick up from wherever it leaves her
+      const c = sk.clip;
+      p.root.copy(c.root); this.root.set(c.root);
+      for (let i = 0; i < 3; i++) {
+        p.hips[i] = c.hips[i]; this.hips[i].x = c.hips[i]; this.hips[i].v = 0;
+        p.spine[i] = c.spine[i];
+        p.chest[i] = c.chest[i]; this.chest[i].x = c.chest[i]; this.chest[i].v = 0;
+      }
+    }
     // head: look at the opponent whatever the torso does
     const torsoYaw = p.hips[1] + p.spine[1] + p.chest[1];
     const torsoPitch = p.hips[0] + p.spine[0] + p.chest[0];
@@ -332,7 +351,10 @@ export class Animator {
     p.clavL = [0, 0, guarding ? 0.08 : 0.03]; p.clavR = [0, 0, guarding ? -0.08 : -0.03];
     // hands: the striking one goes exactly where the move says; the other rides its spring
     const ht = 0.045;
-    if (sk.tip && (sk.limb === 'handL' || sk.limb === 'handR')) {
+    if (sk.clip) {
+      p.wristL.copy(sk.clip.wristL); p.wristR.copy(sk.clip.wristR); this.handL.set(p.wristL); this.handR.set(p.wristR);
+      eL.copy(sk.clip.elbowL); eR.copy(sk.clip.elbowR);
+    } else if (sk.tip && (sk.limb === 'handL' || sk.limb === 'handR')) {
       const wristT = sk.tip.clone();
       if (sk.limb === 'handL') { p.wristL.copy(wristT); this.handL.set(wristT); this.handR.to(gR, dt, ht, p.wristR); }
       else { p.wristR.copy(wristT); this.handR.set(wristT); this.handL.to(gL, dt, ht, p.wristL); }
@@ -358,6 +380,7 @@ export class Animator {
     p.ankleHipL = sk.kick !== null && sk.limb === 'footL';
     p.ankleHipR = sk.kick !== null && sk.limb === 'footR';
     if (sk.kick) (sk.limb === 'footL' ? p.kneeL : p.kneeR).copy(sk.kick.pole);
+    if (sk.clip) { p.kneeL.copy(sk.clip.kneeL); p.kneeR.copy(sk.clip.kneeR); }
 
     // ---------------------------------------------------------------- lying down (knockdown, KO), blended
     const lb = this.lieBlend.to(lie, dt, lie > this.lieBlend.x ? 0.09 : 0.12);
@@ -483,6 +506,31 @@ export class Animator {
     }
   }
 
+  // ---------------------------------------------------------------- motion-capture strikes (clip.ts)
+  private clipStrike(mv: MoveDef, f: Fighter, alpha: number, sk: Strike, gL: THREE.Vector3, gR: THREE.Vector3, kL: THREE.Vector3, kR: THREE.Vector3): void {
+    const t = f.moveF - 1 + alpha;
+    const p = this.pose, s = this.clipStart, e = this.clipEnd;
+    if (this.clipMove !== f.move || t < this.clipLastF - 0.5) {
+      // where she is now is where the strike starts from
+      s.root.copy(p.root); s.hips = [...p.hips]; s.spine = [...p.spine]; s.chest = [...p.chest];
+      s.wristL.copy(p.wristL); s.wristR.copy(p.wristR); s.elbowL.copy(p.elbowL); s.elbowR.copy(p.elbowR);
+      s.ankleL.copy(this.freeAnkle[0].value); s.ankleR.copy(this.freeAnkle[1].value);
+      s.kneeL.copy(p.kneeL); s.kneeR.copy(p.kneeR); s.footL = [...p.footL]; s.footR = [...p.footR];
+      this.clipMove = f.move;
+    }
+    this.clipLastF = t;
+    // and her stance is where it settles
+    e.root.copy(lv(0, STANCE.rootY, 0)); e.hips = [...STANCE.hips]; e.spine = [...STANCE.spine]; e.chest = [...STANCE.chest];
+    e.wristL.copy(gL); e.wristR.copy(gR);
+    e.elbowL.set(0.55, -1, -0.35).normalize(); e.elbowR.set(-0.55, -1, -0.35).normalize();
+    e.kneeL.copy(kL); e.kneeR.copy(kR);
+    e.ankleL.copy(lv(STANCE.footL[0], ANKLE_Y, STANCE.footL[1])); e.ankleR.copy(lv(STANCE.footR[0], ANKLE_Y, STANCE.footR[1]));
+    e.footL = [STANCE.footYawL, FOOT_FLAT]; e.footR = [STANCE.footYawR, FOOT_FLAT];
+    const o = clipStrike(mv, t, s, e, this.clipOut);
+    sk.clip = o; sk.tip = o.tip; sk.limb = mv.limb; sk.level = mv.level; sk.phase = o.phase;
+    sk.glow = o.glow; sk.smear = o.smear; sk.stretch = o.stretch; sk.heavy = mv.weight === 'heavy';
+  }
+
   // ---------------------------------------------------------------- kicks (kick.ts)
   private kickStrike(mv: MoveDef, f: Fighter, alpha: number, sk: Strike, crouch: boolean, scale: number,
     gL: THREE.Vector3, gR: THREE.Vector3, toModel: (v: THREE.Vector3) => THREE.Vector3): void {
@@ -541,6 +589,17 @@ export class Animator {
       const ft = this.feet[i];
       const target = i === 0 ? p.ankleL : p.ankleR;
       const fp = i === 0 ? p.footL : p.footR;
+      if (sk.clip && planted) {
+        // a motion-capture strike places both feet; the steps carry on from where it leaves them
+        const c = sk.clip;
+        target.copy(i === 0 ? c.ankleL : c.ankleR);
+        const cf = i === 0 ? c.footL : c.footR;
+        fp[0] = cf[0]; fp[1] = cf[1];
+        ft.pos.copy(toWorld(target.clone().setY(ANKLE_Y))); ft.from.copy(ft.pos); ft.to.copy(ft.pos);
+        ft.t = 1; ft.plant = 1; ft.yaw = cf[0];
+        this.freeAnkle[i].set(target);
+        continue;
+      }
       if (i === kickFoot && sk.kick) {
         // the kicking leg is posed from its hip (kick.ts); the step state follows it so it lands cleanly
         const k = sk.kick;
