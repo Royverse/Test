@@ -69,3 +69,33 @@ Back hits do more. The super is a pass-through strike that sweeps its whole path
 **Storm (D25).** The city is re-rendered with a transparent sky, and the game draws the storm behind it, live: a moon, clouds, mist and lightning, with thunder after each flash. The super calls its own bolt; between supers, random strikes flash the rim light.
 
 **Key art (D26).** `render_keyart.py` poses her own game mesh in Cycles: a high guard, head bowed, eyes burning, the moon set behind her head like a halo, storm and mist painted around her. The loading screen is now that portrait, with her name, her story, the bar and rotating tips, and the glow on her eyes breathes. The first renders came out grey: the area lights were washing out the night-glass. With the lights nearly off, the moonlit sky plane alone rims her, and she reads black.
+
+## 2026-12-07: Lantern String
+
+**The ask.** Roy wanted the fight to feel fluid, natural and satisfying:
+- more natural movement, the kicks above all;
+- variety in the punches, spinning ones included;
+- better powers and dashes, and more of them;
+- a better loading experience;
+- Higgsfield images to push the character model further.
+
+The research came from fighting-game and phone-fighter design writing:
+- Skullgirls' GDC talk on animation (anticipation and hitstop);
+- the twelve principles of animation as applied to games;
+- Shadow Fight 3, HeroVersus and Punch-Out on mobile, for one-thumb rhythm;
+- notes on combo and chain design;
+- motion warping, for fitting captured motion to fixed timing.
+
+**Motion capture (D27).** Six strikes now play CMU motion capture, retargeted to Vela and time-warped onto each move's frame data, with the step scaled so her feet stay planted and the striking limb bent exactly onto the hitbox.
+
+**The Lantern String (D28).** Keep tapping through a jab for the Second Spark, the Lantern Hook and the Comet Spin, a full turn into a backfist that floors them. The links flow on hit and on block, never on a whiff before the active frames end.
+
+**Powers (D29, D30).**
+- **Lantern Spark** (1 cell): an orb thrown down the line. It lights the roof, bursts on a body or a guard, cancels another Spark, and can be jumped.
+- **Stormcall** (2 cells): a ring of runes where they stand, and lightning 28 frames later.
+
+Both have buttons on the touch HUD, keys and pad triggers. Fast moves leave rim-lit afterimages, a Flashstep leaves a bolt along its path, dashes load, lean and brake, and water sprays from her feet. Bots throw Sparks at range, call storms on a grounded opponent, and jump or dash out of what is coming. Side balance P1 51.3%; the ladder holds.
+
+**Loading (D32).** The portrait, story and bar are in the page itself, so they show at once; every big download is preloaded alongside the script; the bar never stalls; the title follows as soon as it is ready.
+
+**The model (D31).** One Higgsfield concept turnaround (1.5 credits) led to a taller crest, a cut-crystal lantern, folded shoulder plates, a sash with tails, a faceted obsidian normal bake and matte cloth wraps. Bone-heat weighting broke on the first build, because the thin crest fin was a single voxel thick in the low mesh. The fin is thicker now, and the build fails loudly if weighting ever misses more than 1% of the body.

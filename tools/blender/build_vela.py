@@ -1,11 +1,15 @@
 # VELA's body: a high-poly sculpt, baked onto a rigged game mesh.
 #
 #   1. HIGH: tapered limb chains (skin modifier) + muscle and armour forms, fused by a voxel remesh and smoothed.
-#      Her silhouette: long legs, narrow waist, boxer's shoulders, wrapped wrists and ankles, a crested mask.
+#      Her silhouette: long legs, narrow waist, boxer's shoulders, wrapped wrists and ankles, a crested mask, the
+#      lantern (a cut crystal set in her sternum), folded obsidian plates on the lead shoulder, a sash with two tails.
+#      (Design reference: a Higgsfield turnaround of the concept, kept out of the repo; see docs/DECISIONS.md.)
+#      The normal bake comes from a faceted copy of HIGH, so the glass reads as cut, knapped obsidian; the mask stays
+#      smooth.
 #   2. LOW: a uniform voxel remesh of HIGH (even quads deform well), about 12k triangles, smart-UV'd.
 #   3. BAKES (Cycles, CPU): tangent normals HIGH->LOW, ambient occlusion, and two procedural masks: the veins of light
-#      (organic Voronoi edges, densest round the heart) and the damage cracks. Packed into one masks texture:
-#      R = occlusion, G = veins, B = cracks.
+#      (organic Voronoi edges, densest round the heart) and the damage cracks, and where she is wrapped in cloth (the
+#      hand and ankle wraps, the sash). Packed into one masks texture: R = occlusion, G = veins, B = cracks, A = cloth.
 #   4. RIG: one shared humanoid skeleton (same bone names for every fighter), automatic weights.
 #   5. EXPORT: GLB with the skin, a keyed jab clip, normal map and masks. The game drives the pose from frame data.
 #   6. PREVIEW: a Cycles render in a fighting stance on a wet floor -> docs/assets/vela.png
@@ -118,8 +122,10 @@ for s, sx in (("L", 1), ("R", -1)):
 forms.append(blob("skull", Vector((0, 0.01, 1.63)), (0.083, 0.098, 0.108)))
 forms.append(blob("jaw", Vector((0, -0.03, 1.575)), (0.062, 0.06, 0.06)))
 forms.append(blob("visor", Vector((0, -0.06, 1.645)), (0.075, 0.04, 0.03)))
-crest_pts = [(Vector((0, -0.06, 1.71)), 0.012, 0.006), (Vector((0, 0.0, 1.745)), 0.018, 0.008), (Vector((0, 0.07, 1.73)), 0.02, 0.008),
-             (Vector((0, 0.14, 1.68)), 0.014, 0.006), (Vector((0, 0.19, 1.62)), 0.006, 0.004)]
+# the crest: a tall fin rising off the brow and sweeping back past the skull, the line the ribbon of light flows from
+# (no thinner than about 1.6 cm across: LOW's remesh voxel is 1.65 cm, and a fin one voxel thick breaks the bone-heat weights)
+crest_pts = [(Vector((0, -0.07, 1.70)), 0.009, 0.006), (Vector((0, -0.02, 1.768)), 0.011, 0.014), (Vector((0, 0.05, 1.805)), 0.012, 0.02),
+             (Vector((0, 0.13, 1.785)), 0.011, 0.017), (Vector((0, 0.2, 1.73)), 0.01, 0.012), (Vector((0, 0.25, 1.655)), 0.008, 0.007)]
 forms.append(chain("crest", crest_pts))
 # trapezius, lats (the V of a fighter's back), a sash at the waist, raised wraps at wrists and ankles, knuckles
 for s_, sx in (("L", 1), ("R", -1)):
@@ -139,6 +145,31 @@ for s_, sx in (("L", 1), ("R", -1)):
     forms.append(blob(f"knuckles.{s_}", lerp(wr_, ht_, 0.78) + Vector((0, -0.012, 0)), (0.046, 0.03, 0.026)))
 bpy.ops.mesh.primitive_torus_add(major_radius=0.128, minor_radius=0.018, major_segments=48, minor_segments=10, location=(0, 0.0, 0.955))
 sash = bpy.context.active_object; sash.scale = (1.0, 0.76, 1.0); forms.append(sash)
+# the lantern: a cut crystal set into the sternum, standing a little proud of the chest (an elongated octahedron)
+bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1, location=(0, -0.112, 1.29))
+gem = bpy.context.active_object
+gem.scale = (0.03, 0.022, 0.046)
+forms.append(gem)
+# the lead (left) shoulder: three plates of folded obsidian, stepping down over the deltoid
+for k_, (dz, dx, ang, sc) in enumerate(((0.05, 0.03, 0.45, (0.08, 0.085, 0.017)), (0.0, 0.058, 0.85, (0.07, 0.08, 0.016)),
+                                        (-0.052, 0.078, 1.15, (0.058, 0.07, 0.015)))):
+    sh_ = V("shoulder.L")
+    bpy.ops.mesh.primitive_cube_add(size=2, location=(sh_.x + dx, sh_.y + 0.005, sh_.z + dz), rotation=(0, ang, 0))
+    pl = bpy.context.active_object
+    pl.scale = sc
+    # the plates taper toward the front and lift at the back edge, like layered shards
+    bev = pl.modifiers.new("bev", "BEVEL"); bev.width = 0.006; bev.segments = 1
+    apply_mods(pl)
+    for v_ in pl.data.vertices:
+        if v_.co.y < 0: v_.co.x *= 0.82
+        else: v_.co.z += 0.12
+    forms.append(pl)
+# the sash's knot on the lead hip and its two tails, lying down the front of the thigh
+forms.append(blob("knot", Vector((0.085, -0.09, 0.945)), (0.035, 0.022, 0.03)))
+forms.append(chain("tail.a", [(Vector((0.085, -0.092, 0.93)), 0.026, 0.011), (Vector((0.095, -0.094, 0.84)), 0.024, 0.01),
+                              (Vector((0.1, -0.088, 0.76)), 0.018, 0.009)]))
+forms.append(chain("tail.b", [(Vector((0.065, -0.096, 0.93)), 0.022, 0.011), (Vector((0.06, -0.1, 0.86)), 0.02, 0.01),
+                              (Vector((0.056, -0.094, 0.8)), 0.014, 0.008)]))
 # shoulder blades and abs, so the back and belly aren't plain tubes
 forms.append(blob("blades", Vector((0, 0.07, 1.33)), (0.12, 0.04, 0.08)))
 forms.append(blob("abs", Vector((0, -0.065, 1.1)), (0.08, 0.035, 0.11)))
@@ -257,19 +288,56 @@ def vein_material(name, kind):
     def shell(pt, r, w):  # a thin ring where a sphere cuts the surface
         return band(math("ABSOLUTE", math("SUBTRACT", dist_to(pt), r)), w * 0.3, w)
 
-    if kind == "veins":
+    def seg_dist(a, b):
+        """(distance from the segment a-b, how far along it 0..1 and beyond) at this point, as node outputs"""
+        ab = Vector(b) - Vector(a)
+        rel = N.new("ShaderNodeVectorMath"); rel.operation = "SUBTRACT"; rel.inputs[1].default_value = tuple(a)
+        L.new(P, rel.inputs[0])
+        dt = N.new("ShaderNodeVectorMath"); dt.operation = "DOT_PRODUCT"; dt.inputs[1].default_value = tuple(ab / ab.length_squared)
+        L.new(rel.outputs[0], dt.inputs[0])
+        t = dt.outputs["Value"]
+        tc_ = math("MINIMUM", math("MAXIMUM", t, 0.0), 1.0)
+        sc_ = N.new("ShaderNodeVectorMath"); sc_.operation = "SCALE"; sc_.inputs[0].default_value = tuple(ab)
+        L.new(tc_, sc_.inputs["Scale"])
+        df = N.new("ShaderNodeVectorMath"); df.operation = "DISTANCE"
+        L.new(rel.outputs[0], df.inputs[0]); L.new(sc_.outputs[0], df.inputs[1])
+        return df.outputs["Value"], t
+
+    def between(x, lo, hi, soft=0.01):
+        return math("MULTIPLY", band(math("SUBTRACT", lo, x), 0.0, soft), band(math("SUBTRACT", x, hi), 0.0, soft))
+
+    def cloth():
+        """the wraps (fists and forearms below the middle, ankles) and the sash with its knot and tails"""
+        w = None
+        for s_ in ("L", "R"):
+            d_, t_ = seg_dist(V(f"elbow.{s_}"), V(f"handTip.{s_}"))
+            arm = math("MULTIPLY", band(d_, 0.075, 0.085), between(t_, 0.5, 1.2))
+            d2, t2 = seg_dist(V(f"knee.{s_}"), V(f"ankle.{s_}"))
+            leg = math("MULTIPLY", band(d2, 0.07, 0.08), between(t2, 0.8, 1.06))
+            m_ = math("MAXIMUM", arm, leg)
+            w = m_ if w is None else math("MAXIMUM", w, m_)
+        xyz_ = N.new("ShaderNodeSeparateXYZ"); L.new(P, xyz_.inputs[0])
+        sash = math("MULTIPLY", between(xyz_.outputs["Z"], 0.925, 0.987, 0.006), band(math("ABSOLUTE", xyz_.outputs["X"]), 0.2, 0.21))
+        tails = math("MULTIPLY", math("MULTIPLY", between(xyz_.outputs["Z"], 0.74, 0.99, 0.008), between(xyz_.outputs["X"], 0.03, 0.135, 0.008)),
+                     band(xyz_.outputs["Y"], -0.075, -0.065))
+        return math("MAXIMUM", w, math("MAXIMUM", sash, tails))
+
+    if kind == "cloth":
+        v = cloth()
+    elif kind == "veins":
         v = network(4.2, 0.012, 2.0, 0.06, 0.6, 1.0)
         v = math("MAXIMUM", v, math("MULTIPLY", network(11.0, 0.016, 4.0, 0.03, 0.45, 7.0), 0.5))
+        v = math("MULTIPLY", v, math("SUBTRACT", 1.0, cloth()))  # the light runs under the glass, not the cloth
         # rings of light round each wrist and ankle: the tell colour runs along these when that limb strikes
         for s_ in ("L", "R"):
             for a_, b_ in (("elbow", "wrist"), ("knee", "ankle")):
                 A_, B_ = V(f"{a_}.{s_}"), V(f"{b_}.{s_}")
                 c = B_ + (B_ - A_).normalized() * -0.02
                 v = math("MAXIMUM", v, shell(tuple(c), 0.045 if b_ == "wrist" else 0.05, 0.004))
-        # the core: a small bright point at the sternum, and a ring round it
-        core = (0.0, -0.1, 1.31)
-        v = math("MAXIMUM", v, band(dist_to(core), 0.012, 0.02))
-        v = math("MAXIMUM", v, math("MULTIPLY", shell(core, 0.042, 0.0045), 0.85))
+        # the lantern: the whole crystal burns, with a ring of light where it is set into her chest
+        core = (0.0, -0.112, 1.29)
+        v = math("MAXIMUM", v, band(dist_to(core), 0.03, 0.04))
+        v = math("MAXIMUM", v, math("MULTIPLY", shell(core, 0.058, 0.005), 0.85))
         # the visor slit across the mask
         xyz = N.new("ShaderNodeSeparateXYZ"); L.new(P, xyz.inputs[0])
         slit = band(math("ABSOLUTE", math("SUBTRACT", xyz.outputs["Z"], 1.648)), 0.002, 0.0055)
@@ -309,9 +377,27 @@ low_mat = principled("VelaBody", base=(0.012, 0.012, 0.016, 1), rough=0.22)
 low.data.materials.clear(); low.data.materials.append(low_mat)
 high.data.materials.clear(); high.data.materials.append(bump_material())
 
+# the cut: a copy of HIGH collapsed to a few thousand flat faces below the neck (the mask keeps its curve), baked as
+# the normal map, so light breaks across her in planes like knapped obsidian while the silhouette stays smooth
+cut = high.copy(); cut.data = high.data.copy(); cut.name = "VelaCut"
+scene.collection.objects.link(cut)
+vg = cut.vertex_groups.new(name="facet")
+vg.add([v.index for v in cut.data.vertices if v.co.z < 1.5], 1.0, "REPLACE")
+dec_ = cut.modifiers.new("cut", "DECIMATE")
+dec_.decimate_type = "COLLAPSE"
+head_faces = sum(1 for pg in cut.data.polygons if pg.center.z >= 1.5)
+dec_.ratio = (head_faces + 3000) / max(1, len(cut.data.polygons))  # about 3000 planes below the neck
+dec_.vertex_group = "facet"
+dec_.vertex_group_factor = 1000.0  # outside the group (the head), nothing collapses
+apply_mods(cut)
+for pg in cut.data.polygons:
+    pg.use_smooth = pg.center.z >= 1.5
+log("CUT", len(cut.data.polygons), "faces")
+
 img_n = new_image("vela_normal", TEX, color=(0.5, 0.5, 1, 1))
 img_n.colorspace_settings.name = "Non-Color"
-bake(low, img_n, "NORMAL", samples=1, selected_to_active=True, sources=[high], extrusion=0.012)
+bake(low, img_n, "NORMAL", samples=1, selected_to_active=True, sources=[cut], extrusion=0.014)
+bpy.data.objects.remove(cut, do_unlink=True)
 img_ao = new_image("vela_ao", TEX, color=(1, 1, 1, 1))
 bake(low, img_ao, "AO", samples=24 if not QUICK else 8, selected_to_active=True, sources=[high], extrusion=0.012)
 high.data.materials.clear(); high.data.materials.append(vein_material("Veins", "veins"))
@@ -320,17 +406,21 @@ bake(low, img_v, "EMIT", samples=1, selected_to_active=True, sources=[high], ext
 high.data.materials.clear(); high.data.materials.append(vein_material("Cracks", "cracks"))
 img_c = new_image("vela_cracks", TEX)
 bake(low, img_c, "EMIT", samples=1, selected_to_active=True, sources=[high], extrusion=0.012)
+high.data.materials.clear(); high.data.materials.append(vein_material("Cloth", "cloth"))
+img_w = new_image("vela_cloth", TEX)
+bake(low, img_w, "EMIT", samples=1, selected_to_active=True, sources=[high], extrusion=0.012)
 
 bpy.data.objects.remove(high, do_unlink=True)  # the sculpt has done its job
 
-# pack: R = occlusion, G = veins, B = cracks
+# pack: R = occlusion, G = veins, B = cracks, A = cloth
 px = lambda im: np.array(im.pixels[:], dtype=np.float32).reshape(TEX, TEX, 4)
-ao, ve, cr = px(img_ao), px(img_v), px(img_c)
+ao, ve, cr, cl = px(img_ao), px(img_v), px(img_c), px(img_w)
 pack = np.ones((TEX, TEX, 4), dtype=np.float32)
 pack[..., 0] = np.clip(ao[..., 0], 0, 1)
 pack[..., 1] = np.clip(ve[..., 0], 0, 1)
-pack[..., 2] = np.clip(cr[..., 0], 0, 1)
-img_m = new_image("vela_masks", TEX)
+pack[..., 2] = np.clip(cr[..., 0], 0, 1) * (1 - np.clip(cl[..., 0], 0, 1))  # cloth doesn't crack
+pack[..., 3] = np.clip(cl[..., 0], 0, 1)
+img_m = new_image("vela_masks", TEX, alpha=True)
 img_m.colorspace_settings.name = "Non-Color"
 img_m.pixels[:] = pack.ravel()
 os.makedirs(A.out, exist_ok=True)
@@ -371,7 +461,21 @@ for name, h, t, parent in BONES:
 bpy.ops.object.mode_set(mode="OBJECT")
 obj_select([low, rig], rig)
 bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-log("rigged", len(low.vertex_groups), "groups")
+# bone heat can't reach every thin piece (the crest's fin, the plates' edges): any vertex it missed goes to its nearest
+# bone. One unweighted vertex is enough for the glTF exporter to drop the whole skin.
+def _seg(p, a, b):
+    ab = b - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-9)))
+    return (p - (a + ab * t)).length
+_mw = low.matrix_world
+missed = [v for v in low.data.vertices if not any(g.weight > 1e-4 for g in v.groups)]
+for v in missed:
+    p = _mw @ v.co
+    name = min(BONES, key=lambda b: _seg(p, V(b[1]), V(b[2])))[0]
+    low.vertex_groups[name].add([v.index], 1.0, "REPLACE")
+log("rigged", len(low.vertex_groups), "groups;", len(missed), "vertices given to their nearest bone")
+if len(missed) > 0.01 * len(low.data.vertices):  # a handful is fine; more means bone heat failed and the joints would be rigid
+    raise SystemExit(f"bone heat failed on {len(missed)} of {len(low.data.vertices)} vertices: check LOW for slivers")
 
 # a keyed jab at its exact frame timing (60 fps: startup 10, active 10-11, recovery to 21) -- pipeline proof; the game
 # poses from frame data with IK, but clips like this can stand in for any move whose procedural pose looks stiff

@@ -37,6 +37,22 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
       .replace('#include <common>', '#include <common>\nvarying vec3 vSlW; varying vec3 vSlO;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvSlW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSlO = position;');
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        #ifdef USE_AOMAP
+        vec4 slM = texture2D(tMasks, vAoMapUv);
+        #else
+        vec4 slM = vec4(1.0, 0.0, 0.0, 0.0);
+        #endif
+        // cloth (the masks' alpha): the hand and ankle wraps and the sash, matte and dark against the glass, wound in bands
+        float slCloth = smoothstep(0.3, 0.7, slM.a);
+        float slWeave = 0.7 + 0.3 * smoothstep(0.15, 0.85, abs(sin(vSlO.y * 190.0 + vSlO.x * 70.0 + vSlO.z * 40.0)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.04, 0.037) * slWeave, slCloth);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.88, slCloth);`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        #ifdef USE_CLEARCOAT
+        material.clearcoat *= 1.0 - slCloth;
+        #endif`)
       .replace('#include <common>', `#include <common>
         varying vec3 vSlW; varying vec3 vSlO;
         uniform sampler2D tMasks; uniform vec3 uHue; uniform float uVein; uniform float uRim;
@@ -48,11 +64,6 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
           return mix(mix(mix(slHash(i), slHash(i + vec3(1,0,0)), f.x), mix(slHash(i + vec3(0,1,0)), slHash(i + vec3(1,1,0)), f.x), f.y),
                      mix(mix(slHash(i + vec3(0,0,1)), slHash(i + vec3(1,0,1)), f.x), mix(slHash(i + vec3(0,1,1)), slHash(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        #ifdef USE_AOMAP
-        vec4 slM = texture2D(tMasks, vAoMapUv);
-        #else
-        vec4 slM = vec4(1.0, 0.0, 0.0, 1.0);
-        #endif
         float vein = slM.g, crack = slM.b;
         // Flashstep: the body comes apart into light from the edges of a noise, and comes back the same way
         float gn = slNoise(vSlO * 13.0) * 0.75 + slNoise(vSlO * 41.0) * 0.25;
@@ -64,9 +75,9 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
         float storm = uKindle > 0.99 ? 0.75 + 0.5 * step(0.62, slNoise(vec3(vSlO.y * 9.0, uTime * 14.0, vSlO.x * 9.0))) : 1.0;
         vec3 slE = mix(uHue, hot, uKindle * uKindle) * vein * uVein * pulse * storm * uLife;
         slE += hot * smoothstep(uGhost * 1.08 + 0.09, uGhost * 1.08, gn) * step(0.001, uGhost) * 9.0;
-        // the lantern: a light held in her chest, and her eyes
-        vec3 cd = vSlO - vec3(0.0, 1.29, 0.1);
-        slE += hot * exp(-dot(cd, cd) / 0.0022) * 2.4 * uCore * uLife * pulse;
+        // the lantern: the crystal in her chest, and her eyes
+        vec3 cd = vSlO - vec3(0.0, 1.29, 0.12);
+        slE += hot * exp(-dot(cd, cd) / 0.003) * 2.6 * uCore * uLife * pulse;
         vec3 ed = vec3(abs(vSlO.x) - 0.031, vSlO.y - 1.648, vSlO.z - 0.096);
         slE += vec3(1.0) * exp(-(ed.x * ed.x / 0.00035 + ed.y * ed.y / 0.00004 + ed.z * ed.z / 0.0006)) * 14.0 * uEye * uLife;
         // the tell: the striking limb lights in its level's colour
@@ -78,7 +89,7 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
         slE += uCrackCol * crack * reveal * 3.5 * (0.6 + 0.4 * sin(uTime * 5.0 + vSlO.x * 20.0));
         // rim: a thin edge of her own light, so a dark body still reads against a dark sky
         float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.5);
-        slE += mix(uHue, vec3(1.0), 0.3) * fr * uRim * uLife;
+        slE += mix(uHue, vec3(1.0), 0.3) * fr * uRim * uLife * (1.0 - 0.6 * slCloth);
         slE += uFlashCol * uFlash;
         totalEmissiveRadiance += slE;`);
   };

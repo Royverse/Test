@@ -26,7 +26,7 @@ Most phone fighters put buttons under your thumbs. STRIKELIGHT gives the right t
 
 | Stroke | Strike |
 |---|---|
-| tap, or press and hold still | jab |
+| tap, or press and hold still | jab; keep tapping for the Lantern String |
 | swipe toward or away | straight: high, mid or low by screen third |
 | swipe up | rising strike (mid) |
 | swipe down | overhead |
@@ -36,22 +36,26 @@ Most phone fighters put buttons under your thumbs. STRIKELIGHT gives the right t
 | hold still at the end | charge (chargeable heavies) |
 | reverse the stroke | feint |
 
+**The Lantern String.** Tap again during a strike's cancel window and the next link comes out: jab, **Second Spark** (the rear straight), **Lantern Hook** (the lead hook, homing) and **Comet Spin** (she turns all the way round into a backfist that floors them). Each link combos into the next on hit. They also come out on block, and on a whiff once the active frames are over, so a whiffed string still ends wide open. The backfist is very unsafe on block.
+
 Keyboard and gamepad map onto the same gestures; bots send the same gestures too. Every controller pours into one funnel (`src/input/frame.ts`), which hands the sim exactly one input per frame.
 
 ## Light: the storm she carries
 
-Every fighter carries a captured lightning strike. Landing a hit, taking one or blocking one fills **Light**: a meter of three cells under the health bar. Light is spent on three powers:
+Every fighter carries a captured lightning strike. Landing a hit, taking one or blocking one fills **Light**: a meter of three cells under the health bar. Light is spent on five powers:
 
 | Power | Cost | Does | Touch | Keys | Pad |
 |---|---|---|---|---|---|
 | **FLASHSTEP** | 1 cell | She dissolves mid-dash and re-forms behind the opponent, turned to face their back. Untouchable while gone, and she can strike 3 frames after she appears. A strike to the back does 1.15×. | flick forward twice | <kbd>D</kbd><kbd>D</kbd><kbd>D</kbd> | <kbd>B</kbd>, then <kbd>B</kbd> mid-dash |
 | **FADE** | 1 cell | The same vanish, backward: 2.6 m out of reach. With her back to the wall she appears in front of them instead. | flick back twice | <kbd>A</kbd><kbd>A</kbd><kbd>A</kbd> | stick back, <kbd>B</kbd>, then <kbd>B</kbd> mid-backdash |
+| **LANTERN SPARK** | 1 cell | An orb of her light thrown down the line at chest height (70 damage). It lights the roof as it flies and bursts on a body or a guard. Two Sparks cancel each other out, and a jump clears one. One in flight at a time. | tap the spark button | <kbd>G</kbd> | <kbd>LT</kbd> |
+| **STORMCALL** | 2 cells | A ring of runes lands where they stand; 28 frames later lightning comes down in it (110, overhead, launches). Walk out, dash out or guard. | tap the storm button | <kbd>R</kbd> | <kbd>RT</kbd> |
 | **STRIKELIGHT** | all 3 | The super. Time stops (30 frames) while lightning comes down into her; then she becomes the bolt and goes straight through them: 250 damage and a knockdown, untouchable until it lands. It cancels out of any grounded strike, hit or miss. | draw a zigzag on the strike side, or tap the bolt button | <kbd>F</kbd> | <kbd>RB</kbd> |
 
 How the powers are taught:
-- The meter's cells crackle when full, and a bolt button appears on the strike side.
+- The meter's cells crackle when full, and a bolt button appears on the strike side. The spark and storm buttons light up when there is enough Light for them.
 - The first time each power is available, a coach mark names it in the device's own words (touch, keys or pad), once ever.
-- The loading screen's tips and the How to Play sheet list all three.
+- The loading screen's tips and the How to Play sheet list them.
 
 On the body, Light shows as the veins: dim at an empty meter, brighter with each cell, and storm-white and flickering at full, with arcs crawling over her. The eyes always burn.
 
@@ -83,7 +87,7 @@ Every strike lights its limb during startup and shows its height above it, in co
 
 ## Fighters
 
-**Vela, the Lantern Dancer.** The all-rounder who teaches the game: fast hands, long legs, a ribbon of light from her mask. Her body is black glass veined with light; damage shows as cracks that glow. Colourways: violet (P1) and ember crimson (mirror match).
+**Vela, the Lantern Dancer.** The all-rounder who teaches the game: fast hands, long legs, a ribbon of light from her mask. Her body is black glass veined with light, cut into facets like knapped obsidian; damage shows as cracks that glow. A tall crest sweeps back from her brow, a cut crystal (her lantern) is set in her sternum, folded obsidian plates step down her lead shoulder, and matte cloth wraps her fists, shins and waist, where a sash is knotted on her lead hip with two tails. The design came from a concept turnaround (D31). Colourways: violet (P1) and ember crimson (mirror match).
 
 She was a roof-runner in the Upper Ward, the night the storm broke. She caught a falling strike in her chest and would not let it go, and it burns there still: her lantern. She fights the way light moves, there and then not there, and her Flashstep is the first thing every Kindled learns from her. Her portrait on the loading screen is rendered from her own game mesh (`tools/blender/render_keyart.py`).
 
@@ -98,6 +102,9 @@ She was a roof-runner in the Upper Ward, the night the storm broke. She caught a
 - A block is a hard bright clack and blue sparks that die fast; nothing reaches the body.
 - The music leans in as the fight gets close and falls away for a knockout.
 - A Flashstep is a dissolve from the feet up into a streak of light, a glint where she will appear, and a hiss and a crack as she re-forms.
+- Strikes move like a fighter's: the jab, the cross, the lunging cross, the body blow and the kicks play motion capture of real boxing and martial-arts takes, fitted to the frame data (D27).
+- Every fast move leaves afterimages: rim-lit copies of her pose that fade behind her on dashes, slips, Flashsteps, the Comet Spin and STRIKELIGHT. Dashes load, lean and brake; backdashes hop; water sprays from her feet.
+- A Lantern Spark lights the floor as it passes and bursts in a spray of embers; two Sparks meeting go off together. A Stormcall sends a bolt up from her hand; the runes close in round them, and the lightning lands with a flash, thunder and a ring across the roof.
 - A STRIKELIGHT is the whole storm at once: time stops, the screen drains of colour, a bolt comes down into her, thunder rolls; then a jagged streak of light through the opponent, a white flash and the biggest hit in the game.
 
 ## Rating

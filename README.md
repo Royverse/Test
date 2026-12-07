@@ -6,7 +6,7 @@ M1, the feel slice: Vela vs Vela on the Upper Ward rooftop, against a bot that r
 
 ## Play
 
-`npm install`, then `npm run dev` and open the URL it prints (add `--host` to reach it from a phone on the same network). Keyboard: <kbd>A</kbd>/<kbd>D</kbd> walk, <kbd>W</kbd> jump, <kbd>S</kbd> crouch, <kbd>Space</kbd> jab, <kbd>J</kbd> <kbd>I</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>L</kbd> strikes and grab (hold for heavy). Full controls are on the title screen under *How to play* and in [docs/GAME_BIBLE.md](docs/GAME_BIBLE.md).
+`npm install`, then `npm run dev` and open the URL it prints (add `--host` to reach it from a phone on the same network). Keyboard: <kbd>A</kbd>/<kbd>D</kbd> walk, <kbd>W</kbd> jump, <kbd>S</kbd> crouch, <kbd>Space</kbd> jab, <kbd>J</kbd> <kbd>I</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>L</kbd> strikes and grab (hold for heavy), <kbd>Space</kbd> again for the Lantern String; powers <kbd>G</kbd> Lantern Spark, <kbd>R</kbd> Stormcall, <kbd>F</kbd> STRIKELIGHT (pad: <kbd>LT</kbd>, <kbd>RT</kbd>, <kbd>RB</kbd>). Full controls are on the title screen under *How to play* and in [docs/GAME_BIBLE.md](docs/GAME_BIBLE.md).
 
 URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw calls and frame rate, `?seed=N` fixes the match seed.
 
@@ -21,6 +21,7 @@ URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw cal
 | `src/render` | stage, fighters, procedural animation, effects, camera, post |
 | `src/audio`, `src/ui` | synthesised sound; HUD, touch overlay, menus |
 | `tools/blender` | headless Blender scripts that build every 3D asset and the key art |
+| `tools/mocap` | motion capture → strike clips (`src/render/clips.gen.json`) |
 | `public/assets` | exported, optimised GLBs and textures (generated: never edit by hand) |
 | `docs` | game bible, decisions, moves, balance, performance, devlog, previews |
 
@@ -31,6 +32,7 @@ URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw cal
 | `npm run dev` / `build` / `preview` | develop, build to `dist/`, serve the build |
 | `npm test` | Vitest: sim determinism, frame data, gestures, Light powers |
 | `npm run assets` | rebuild every 3D asset in Blender and render the loading screen's key art, optimise to meshopt + KTX2 + WebP, check budgets (`-- --quick` for fast previews, `-- --only vela,rooftop,keyart`) |
+| `npm run clips` | retarget the CMU motion capture takes onto Vela → `src/render/clips.gen.json` |
 | `npm run moves` | regenerate `docs/MOVES.md` from the move data |
 | `npm run balance` | 1,200+ bot matches: side balance and bot ladder → `docs/BALANCE.md` |
 | `npm run e2e` | the build in Chromium at 844×390: loads, browser/Node determinism, gestures, pause, a full match |
@@ -40,4 +42,6 @@ URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw cal
 
 `npm run assets` needs Blender 5.x: set `BLENDER=/path/to/blender`, or unpack it to `~/tools/blender-<version>/`.
 
-Everything here is original. Fonts: Chakra Petch (SIL Open Font License).
+Everything here is original, except the motion capture and the font:
+- Motion capture: the data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217.
+- Fonts: Chakra Petch (SIL Open Font License).

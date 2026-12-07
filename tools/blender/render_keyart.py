@@ -90,9 +90,9 @@ def fmath(op, a=None, v=None, bb=None):
 vein = fmath("POWER", sep.outputs["Green"], 3.0)
 hue = N.new("ShaderNodeRGB"); hue.outputs[0].default_value = (*HUE, 1)
 veinC = vmath("SCALE", hue.outputs[0], scale=fmath("MULTIPLY", vein.outputs[0], 0.75).outputs[0])
-# the lantern: a small glow over her heart, a little left of the game's chest point (three (0, 1.29, 0.1) = Blender (0, -0.1, 1.29))
+# the lantern: the cut crystal in her sternum, glowing from within (the game's lantern point, three (0, 1.29, 0.12))
 attr = N.new("ShaderNodeAttribute"); attr.attribute_name = "rest"
-d = vmath("DISTANCE", attr.outputs["Vector"], vec=(0.035, -0.1, 1.33))
+d = vmath("DISTANCE", attr.outputs["Vector"], vec=(0.0, -0.112, 1.29))
 g = fmath("EXPONENT", fmath("MULTIPLY", fmath("POWER", d.outputs["Value"], 2.0).outputs[0], -1 / 0.05 ** 2).outputs[0])
 hot = N.new("ShaderNodeRGB"); hot.outputs[0].default_value = (0.62, 0.42, 1.0, 1)
 coreC = vmath("SCALE", hot.outputs[0], scale=fmath("MULTIPLY", g.outputs[0], 1.3).outputs[0])

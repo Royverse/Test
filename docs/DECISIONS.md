@@ -120,3 +120,38 @@ The loading screen's portrait is rendered by `tools/blender/render_keyart.py` fr
 - **Post.** Bloom, vignette and grain, saved through AgX.
 
 `keyart.json` records where her eyes land, so the loading screen can lay a breathing glow exactly over them. The screen fades the portrait up, slowly breathes it and flickers lightning across it. It stays at least 1.8 s once shown (a tap skips it), then dissolves into the title.
+
+### D27. Strikes are motion capture, fitted to the frame data
+Roy wanted the kicks and punches to move naturally. Procedural poses read as stiff, so six of Vela's strikes now play motion capture of real boxing and martial-arts takes from the CMU Graphics Lab Motion Capture Database: the jab, the cross, the lunging Comet Cross, the Heartline body blow, the low and mid front kicks and the turning Crescent Kick.
+- `tools/mocap` (`npm run clips`) parses ASF/AMC, retargets each take to Vela's model space and leg length, and writes `src/render/clips.gen.json`.
+- `src/render/clip.ts` time-warps a clip onto the move's startup, active and recovery frames, so the frame data stays the truth and the animation follows it (the same idea as motion warping).
+- It scales the clip's step to the move's advance so planted feet stay planted, blends in from her current pose and back out to her stance, and bends the striking limb exactly onto the hitbox at the active frame.
+
+The data is credited in the README: it was obtained from mocap.cs.cmu.edu, and the database was created with funding from NSF EIA-0196217.
+
+### D28. Strings by tapping on
+Roy asked for variety in the punches, spinning punches included. Phone fighters that feel good (Shadow Fight 3, HeroVersus) give the thumb a rhythm to follow, so the variety is reached by **tapping on**: a tap during a strike's cancel window chains the next link of the **Lantern String** (jab, Second Spark, Lantern Hook, Comet Spin). The links flow on hit and on block, and on a whiff once the active frames are over, so mashing still ends wide open. Each link combos into the next on hit; the spinning backfist floors them and is very unsafe on block. Bots tap on by level.
+
+### D29. Two more powers on the same meter
+The powers needed range and spectacle. Both new ones spend the same Light (D22), so the meter stays the only thing to read:
+- **Lantern Spark** (1 cell): a projectile at chest height, one in flight at a time. A jump clears it, a guard stops it, and two Sparks cancel. It answers a turtle at range.
+- **Stormcall** (2 cells): a delayed area strike that lands where the opponent stood (28 frames, 0.62 m ring). It controls space and punishes a getup: bots call it on a knocked-down opponent.
+
+They get their own buttons (touch HUD, <kbd>G</kbd>/<kbd>R</kbd>, <kbd>LT</kbd>/<kbd>RT</kbd>) rather than more gestures: the strike side already has enough strokes, and a button that lights up when it is affordable teaches itself. The balance run counts both; the side and ladder gates still pass.
+
+### D30. Afterimages on fast moves
+A dash or a Flashstep needed to read as speed, not just as a position change. Fast moves now leave **afterimages**: two or three skinned clones of her body (two on the lite tier), with a rim-lit additive material, snapped to her pose and fading out. Dashes and backdashes also got a wind-up, a lean and a brake, after the "anticipation and follow-through" principle. The clones share her skeleton's pose by copying bone transforms, so they cost draw calls but no extra animation work.
+
+### D31. The model follows a concept turnaround
+Roy suggested Higgsfield images to push the character model. One concept turnaround was generated (Seedream, 1.5 credits; the default image model needs a paid plan, which was not bought). It was used as a design reference only and is kept out of the repository. The model is still built entirely by `tools/blender/build_vela.py`; nothing in it is traced or projected from the image. From the concept, the script now adds:
+- a taller crest sweeping back from the brow;
+- a cut crystal for the lantern;
+- three folded plates on the lead shoulder;
+- a sash knot with two tails;
+- a faceted normal bake, from a decimated copy of the high mesh, so the glass reads as knapped obsidian;
+- a cloth mask in the masks texture's alpha, which the game shades as matte, dark woven wraps without clear coat.
+
+Bone-heat weighting failed on most of the body when the crest fin was thinner than LOW's remesh voxel. The crest is now at least 1.6 cm across. The script gives any vertex bone heat misses to its nearest bone, and it fails the build if more than 1% are missed, because one unweighted vertex is enough for the glTF exporter to drop the skin.
+
+### D32. The loading screen is in the HTML
+The loading screen used to wait for the 1 MB game script before anything showed. Now the portrait, name, story and bar are plain HTML in `index.html`, so they are up within a few hundred milliseconds. A Vite plugin adds `preload` links for the portrait, both models, the rig, the sky and the light, at exactly the `?v=` URLs the script will ask for, so the downloads run alongside the script instead of after it. The bar eases toward the real progress and creeps while a step takes its time. The GPU steps yield a frame between them, and shaders compile asynchronously where the browser can. The title comes up as soon as it is ready.
