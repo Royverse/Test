@@ -19,7 +19,8 @@ def args():
     p.add_argument("--preview", default="")
     p.add_argument("--quick", action="store_true", help="smaller bakes for iteration")
     p.add_argument("--skip-bake", action="store_true", help="rooftop: keep the last lightmap and arena.glb, render only the backdrop and env")
-    return p.parse_args(argv)
+    p.add_argument("--stage", default="", help="stop after a stage and render it (head, body): for iterating on a sculpt")
+    return p.parse_known_args(argv)[0]
 
 
 def reset():
