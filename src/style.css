@@ -186,7 +186,9 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 /* the loading screen: Vela's portrait, cover-fit (cropped round her face: 66% across, 30% down), the eye glows inside the same box */
 .loading { position: absolute; inset: 0; z-index: 8; display: none; overflow: hidden; background: #05060b; }
 .loading.on { display: block; }
-.loading.out { opacity: 0; transition: opacity .8s ease; pointer-events: none; }
+.loading.out { opacity: 0; transition: opacity .65s ease; pointer-events: none; }
+/* the words go first, so the loading screen's logo never sits over the title's on the way out */
+.loading.out .load-front { opacity: 0; transform: translateY(-1.5vh); transition: opacity .18s ease, transform .3s ease; }
 .load-art { position: absolute; width: max(100vw, 177.78vh); height: max(56.25vw, 100vh); left: calc((100vw - max(100vw, 177.78vh)) * .66); top: calc((100vh - max(56.25vw, 100vh)) * .3);
   opacity: 0; transform: scale(1.07); transform-origin: 62% 32%; transition: opacity 1.6s ease, transform 3.4s cubic-bezier(.2,.7,.2,1); }
 .load-breathe { position: absolute; inset: 0; transform-origin: 62% 32%; }
@@ -213,7 +215,10 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .load-who b { color: #fff; font-weight: 700; letter-spacing: .3em; font-size: 1.35em; text-shadow: 0 0 14px rgba(160,120,255,.8); }
 .load-lore { margin: 0; max-width: 46ch; font-size: clamp(12px, 2.3vh, 15px); line-height: 1.5; font-style: italic; color: rgba(226,220,246,.74); }
 .load-bar { width: min(36vw, 360px); height: 2px; margin-top: 1vh; background: rgba(255,255,255,.12); }
-.load-bar i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, #8a6bff, #d8c8ff); transition: transform .25s; box-shadow: 0 0 12px #9b7bff; }
+.load-bar i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, #8a6bff, #d8c8ff); box-shadow: 0 0 12px #9b7bff; }
+/* before the script is up: a glint running along the empty bar */
+.load-bar.pre i { transform: none; box-shadow: none; background: linear-gradient(90deg, transparent, #c8b6ff, transparent) no-repeat; background-size: 35% 100%; animation: load-pre 1.3s linear infinite; }
+@keyframes load-pre { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 .load-msg { color: var(--mute); letter-spacing: .14em; font-size: 11px; text-transform: uppercase; }
 .load-tip { min-height: 1.4em; font-size: clamp(11px, 2vh, 14px); color: rgba(230,225,250,.85); opacity: 0; transition: opacity .35s; }
 .load-tip.on { opacity: 1; }

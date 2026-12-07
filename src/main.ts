@@ -127,13 +127,13 @@ async function load(): Promise<void> {
     .then((r) => (r.ok ? r.text() : '')).then((t) => (t.trimStart().startsWith('{') ? JSON.parse(t) : {})) // a dev server answers with index.html
     .catch(() => ({}));
   const src = (name: string) => hosted[name] || base + name + (__ASSET_HASH__[name] ? '?v=' + __ASSET_HASH__[name] : '');
-  // the portrait first: it is the loading screen (where her eyes are comes with it, for the glow that breathes over them)
+  // the portrait is already up (index.html); where her eyes are in it comes with it, for the glow that breathes over them
   void fetch(src('keyart.json')).then((r) => r.json() as Promise<{ eyes?: [number, number][] }>).catch(() => null)
-    .then((k) => menus.showArt(src('keyart.webp'), k?.eyes));
+    .then((k) => menus.showArt(k?.eyes));
   // an HDR the host can only serve as base64 text (see hosted.json above): decoded here, then parsed as usual
-  const loadHDR = async (url: string): Promise<THREE.DataTexture> => {
+  const loadHDR = async (url: string, onProgress: (f: number) => void): Promise<THREE.DataTexture> => {
     const loader = new HDRLoader();
-    if (!url.endsWith('.b64.txt')) return loader.loadAsync(url);
+    if (!url.endsWith('.b64.txt')) return new Promise((res, rej) => loader.load(url, res, (e) => e.total && onProgress(e.loaded / e.total), rej));
     const txt = (await (await fetch(url)).text()).replace(/\s+/g, '');
     const bin = Uint8Array.from(atob(txt), (c) => c.charCodeAt(0));
     const tex = new THREE.DataTexture();
@@ -148,7 +148,7 @@ async function load(): Promise<void> {
     progress.set(k, f);
     let t = 0;
     for (const [kk, v] of progress) t += (weights[kk] ?? 0) * v;
-    menus.setLoading(t);
+    menus.setLoading(t * 0.84); // the last part of the bar is for getting it all onto the GPU
   };
   const glb = (name: string, key: string) => new Promise<GLTF>((res, rej) =>
     gltfLoader.load(src(name), res, (e) => e.total && bump(key, e.loaded / e.total), rej));
@@ -157,9 +157,12 @@ async function load(): Promise<void> {
     glb('vela.glb', 'vela'),
     fetch(src('vela_rig.json')).then((r) => r.json() as Promise<RigData>).then((r) => { bump('rig', 1); return r; }),
     new THREE.TextureLoader().loadAsync(src('backdrop.webp')).then((t) => { bump('sky', 1); return t; }),
-    loadHDR(src('env.hdr')).then((t) => { bump('env', 1); return t; }),
+    loadHDR(src('env.hdr'), (f) => bump('env', f)).then((t) => { bump('env', 1); return t; }),
   ]);
-  menus.setLoading(1, 'Lighting the rooftop…');
+  // each step below holds the main thread for a moment: let the bar and its message show between them
+  const breathe = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  menus.setLoading(0.86, 'Lighting the rooftop…');
+  await breathe();
   // the lightmap and the masks hold encoded data, not colours
   let lightTex: THREE.Texture | null = null;
   arena.scene.traverse((o) => {
@@ -185,6 +188,8 @@ async function load(): Promise<void> {
   fx = new FX(tier.particles, tier.shards);
   scene.add(fx.group);
 
+  menus.setLoading(0.91, 'Waking Vela…');
+  await breathe();
   let normal: THREE.Texture | null = null, masks: THREE.Texture | null = null;
   vela.scene.traverse((o) => {
     const m = o as THREE.SkinnedMesh;
@@ -204,9 +209,12 @@ async function load(): Promise<void> {
   powers = views.map((v) => new PowerView(v, vela.scene, ghosts));
   for (const p of powers) scene.add(...p.objects());
   resize();
-  // compile every shader now, not on the first punch (hidden things are skipped, so show the powers for it)
+  menus.setLoading(0.95, 'Calling the storm…');
+  await breathe();
+  // compile every shader now, not on the first punch (hidden things are skipped, so show the powers for it); where the
+  // browser can compile in the background, the page stays alive while it does
   for (const p of powers) p.warm(true);
-  renderer.compile(scene, cam.cam);
+  await renderer.compileAsync(scene, cam.cam);
   for (const p of powers) p.warm(false);
   attract();
   menus.doneLoading();

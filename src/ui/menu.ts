@@ -1,8 +1,6 @@
 // Title, how-to, settings, pause and results: plain DOM panels over the live 3D scene.
 import { BOLT_SVG } from './hud';
 
-/** Vela's story, as the loading screen tells it (the long form is in docs/GAME_BIBLE.md) */
-const LORE = 'The night the storm broke over the Upper Ward, she caught a falling strike of lightning in her chest and would not let it go. It burns there still: her lantern.';
 /** one line each, shown in turn under the bar while the rooftop loads (touch wording on phones, keys elsewhere) */
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const TIPS = [
@@ -56,21 +54,25 @@ export class Menus {
 
   constructor(private parent: HTMLElement, settings: Settings, private hooks: MenuHooks) {
     this.s = settings;
-    // the loading screen: Vela's portrait (tools/blender/render_keyart.py) under the name, her story and the bar
-    this.loading = el(`
+    // the loading screen is in index.html (Vela's portrait from tools/blender/render_keyart.py, her story, the bar), so
+    // it is up before this script arrives; a page without it gets a bare one
+    this.loading = parent.querySelector<HTMLElement>('.loading') ?? el(`
       <div class="loading on">
         <div class="load-art"><div class="load-breathe"><img alt="" decoding="async"><i class="eye" hidden></i><i class="eye" hidden></i></div></div>
-        <div class="load-flash"></div>
-        <div class="load-veil"></div>
+        <div class="load-flash"></div><div class="load-veil"></div>
         <div class="load-front">
           <div class="logo"><span>STRIKE</span><span>LIGHT</span></div>
-          <div class="load-who"><b>VELA</b><span>the Lantern Dancer</span></div>
-          <p class="load-lore">${LORE}</p>
-          <div class="load-bar"><i></i></div>
+          <div class="load-bar pre"><i></i></div>
           <div class="load-msg">Loading the rooftop…</div>
           <div class="load-tip"></div>
         </div>
       </div>`);
+    this.barEl = this.loading.querySelector('.load-bar') as HTMLElement;
+    this.barFill = this.barEl.querySelector('i') as HTMLElement;
+    const img = this.loading.querySelector('.load-art img') as HTMLImageElement;
+    if (img.complete && img.naturalWidth) { this.artAt = performance.now(); this.loading.classList.add('in'); }
+    else img.addEventListener('load', () => { this.artAt = performance.now(); this.loading.classList.add('in'); }, { once: true });
+    this.barLoop();
     this.tips();
     this.title = el(`
       <div class="panel title">
@@ -176,7 +178,8 @@ export class Menus {
         </div>
       </div>`);
     this.rotate = el(`<div class="rotate"><div class="phone"></div><p>Turn your phone sideways to fight</p></div>`);
-    parent.append(this.loading, this.title, this.how, this.opts, this.pause, this.results, this.rotate);
+    if (!this.loading.isConnected) parent.append(this.loading);
+    parent.append(this.title, this.how, this.opts, this.pause, this.results, this.rotate);
 
     let back: HTMLElement = this.title;
     const open = (p: HTMLElement) => { for (const x of [this.title, this.how, this.opts, this.pause, this.results]) x.classList.toggle('on', x === p); };
@@ -236,30 +239,49 @@ export class Menus {
     this.results.classList.add('on');
   }
 
+  /** how far along loading is (0..1); the bar eases toward it and keeps creeping a little while a step takes its time */
   setLoading(frac: number, msg?: string): void {
-    (this.loading.querySelector('.load-bar i') as HTMLElement).style.transform = `scaleX(${frac.toFixed(3)})`;
+    this.barTarget = Math.max(this.barTarget, frac);
+    this.barEl.classList.remove('pre');
     if (msg) (this.loading.querySelector('.load-msg') as HTMLElement).textContent = msg;
   }
 
-  /** the portrait fades up once it has arrived; `eyes` (from keyart.json) places the glow that breathes over her eyes */
-  showArt(url: string, eyes?: [number, number][]): void {
-    const img = this.loading.querySelector('.load-art img') as HTMLImageElement;
-    const glows = this.loading.querySelectorAll<HTMLElement>('.load-art .eye');
-    eyes?.forEach(([x, y], i) => { if (glows[i]) { glows[i].style.left = `${x * 100}%`; glows[i].style.top = `${y * 100}%`; glows[i].hidden = false; } });
-    img.onload = () => { this.artAt = performance.now(); this.loading.classList.add('in'); };
-    img.src = url;
+  private barEl: HTMLElement;
+  private barFill: HTMLElement;
+  private barTarget = 0;
+  private barShown = 0;
+  private barRaf = 0;
+  private barLoop(): void {
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const t = this.barTarget;
+      // toward the target quickly; past it, slowly, never more than a few percent (a step that takes a while still moves)
+      if (this.barShown < t) this.barShown += (t - this.barShown) * Math.min(1, dt * 7);
+      else if (t > 0 && t < 1) this.barShown = Math.min(t + 0.05, this.barShown + dt * 0.012);
+      this.barFill.style.transform = `scaleX(${Math.min(1, this.barShown).toFixed(4)})`;
+      if (this.loading.classList.contains('on')) this.barRaf = requestAnimationFrame(tick);
+    };
+    this.barRaf = requestAnimationFrame(tick);
   }
 
-  /** the portrait stays at least a moment once shown (a tap skips it), then the loading screen dissolves into the title */
+  /** where her eyes are in the portrait (keyart.json), for the glow that breathes over them */
+  showArt(eyes?: [number, number][]): void {
+    const glows = this.loading.querySelectorAll<HTMLElement>('.load-art .eye');
+    eyes?.forEach(([x, y], i) => { if (glows[i]) { glows[i].style.left = `${x * 100}%`; glows[i].style.top = `${y * 100}%`; glows[i].hidden = false; } });
+  }
+
+  /** the bar fills, the portrait has had a moment (a tap skips it), and the loading screen dissolves into the title */
   doneLoading(): void {
+    this.setLoading(1);
     const go = () => {
       if (!this.loading.classList.contains('on') || this.loading.classList.contains('out')) return;
       this.loading.classList.add('out');
       clearInterval(this.tipTimer);
-      setTimeout(() => this.loading.classList.remove('on', 'out', 'in'), 800);
+      setTimeout(() => { this.loading.classList.remove('on', 'out', 'in'); cancelAnimationFrame(this.barRaf); }, 650);
     };
-    const hold = this.artAt ? this.artAt + 1800 - performance.now() : 0;
-    if (hold <= 0) return go();
+    const hold = Math.max(this.artAt ? this.artAt + 900 - performance.now() : 0, 260);
     const t = setTimeout(go, hold);
     this.loading.addEventListener('pointerdown', () => { clearTimeout(t); go(); }, { once: true });
   }

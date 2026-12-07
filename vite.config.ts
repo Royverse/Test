@@ -11,11 +11,36 @@ function assetHashes(): Record<string, string> {
   return out;
 }
 
+// The page starts every download the game needs before its script has even arrived: the portrait the loading screen
+// shows (in index.html itself, so it is up at once), and the models and light the script will ask for, at the same
+// URLs, so the script finds them already on their way (src() in main.ts builds the same ones).
+function preloads(hash: Record<string, string>): { tag: string; attrs: Record<string, string | boolean>; injectTo: 'head-prepend' }[] {
+  const url = (f: string) => `assets/${f}?v=${hash[f]}`;
+  const out: { tag: string; attrs: Record<string, string | boolean>; injectTo: 'head-prepend' }[] = [];
+  const link = (f: string, as: string, extra: Record<string, string | boolean> = {}) => {
+    if (hash[f]) out.push({ tag: 'link', attrs: { rel: 'preload', href: url(f), as, ...extra }, injectTo: 'head-prepend' });
+  };
+  link('keyart.webp', 'image', { fetchpriority: 'high' });
+  link('arena.glb', 'fetch', { crossorigin: 'anonymous' });
+  link('vela.glb', 'fetch', { crossorigin: 'anonymous' });
+  link('vela_rig.json', 'fetch', { crossorigin: 'anonymous' });
+  link('env.hdr', 'fetch', { crossorigin: 'anonymous' });
+  link('backdrop.webp', 'image', { crossorigin: 'anonymous' }); // TextureLoader asks for it with CORS
+  return out;
+}
+
 // base './' so the same build works at a Netlify URL, a deploy preview, a portfolio sub-path, itch.io and a claude.ai artifact.
 export default defineConfig({
   base: './',
   define: { __ASSET_HASH__: JSON.stringify(assetHashes()) },
   plugins: [
+    {
+      name: 'preload-assets',
+      transformIndexHtml(html) {
+        const hash = assetHashes();
+        return { html: html.replace('%KEYART%', `assets/keyart.webp?v=${hash['keyart.webp'] ?? ''}`), tags: preloads(hash) };
+      },
+    },
     {
       // an empty host map, so hosts that serve every file type don't log a 404 for it (see load() in main.ts)
       name: 'empty-hosted-map',

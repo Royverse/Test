@@ -10,9 +10,25 @@
     <meta name="description" content="STRIKELIGHT: a phone-first 3D fighting game where your thumb draws the strike." />
     <title>STRIKELIGHT</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2306070d'/%3E%3Cpath d='M19 3 8 18h7l-2 11 11-15h-7z' fill='%23a080ff'/%3E%3C/svg%3E" />
+    <style>html, body { margin: 0; background: #05060b; color-scheme: dark; }</style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- the loading screen is here, not built by the script, so the portrait is up before the game's code arrives -->
+      <div class="loading on">
+        <div class="load-art"><div class="load-breathe"><img alt="" src="%KEYART%" fetchpriority="high" decoding="async" onload="this.closest('.loading').classList.add('in')"><i class="eye" hidden></i><i class="eye" hidden></i></div></div>
+        <div class="load-flash"></div>
+        <div class="load-veil"></div>
+        <div class="load-front">
+          <div class="logo"><span>STRIKE</span><span>LIGHT</span></div>
+          <div class="load-who"><b>VELA</b><span>the Lantern Dancer</span></div>
+          <p class="load-lore">The night the storm broke over the Upper Ward, she caught a falling strike of lightning in her chest and would not let it go. It burns there still: her lantern.</p>
+          <div class="load-bar pre"><i></i></div>
+          <div class="load-msg">Loading the rooftop…</div>
+          <div class="load-tip"></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
