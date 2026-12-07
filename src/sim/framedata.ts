@@ -47,6 +47,7 @@ export function lintMove(mv: MoveDef): string[] {
   const fastest = mv.superFreeze ? mv.superFreeze + mv.startup : canBeFast && mv.weight === 'light' ? mv.startup - 2 : mv.startup;
   if (fastest < minTell) out.push(`${mv.id}: tell of ${fastest}f is under the ${minTell}f floor`);
   if (mv.air) return out; // advantage after an air move depends on when it lands
+  if (mv.projectile || mv.call) return out; // a power hits on its own time, long after her own frames
   if (fd.onBlock !== null && mv.startup <= 13 && fd.onBlock >= -5 && mv.damage >= 80) out.push(`${mv.id}: fast, safe and strong`);
   if (mv.weight === 'heavy' && fd.onBlock !== null && fd.onBlock > -6) out.push(`${mv.id}: a heavy that is safe on block (${fd.onBlock})`);
   return out;

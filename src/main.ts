@@ -22,6 +22,7 @@ import { KeyboardMapper, GamepadMapper, type PadState } from './input/devices';
 import { probeDevice, chooseTier } from './render/device';
 import { Post } from './render/post';
 import { Stage } from './render/stage';
+import { PowerView } from './render/powers';
 import { FighterView, LEVEL_COLOR, type FighterAssets } from './render/fighter';
 import type { RigData } from './render/rig';
 import { FightCam } from './render/camera';
@@ -82,6 +83,7 @@ const playerInput = new InputFrame();
 const keyboard = new KeyboardMapper();
 const pad = new GamepadMapper();
 let views: FighterView[] = [];
+let powers: PowerView[] = [];
 let stage: Stage | null = null;
 let fx: FX | null = null;
 let acc = 0;
@@ -113,6 +115,7 @@ const menus = new Menus(app, settings, {
   sound: (k) => { audio.unlock(); audio.ui(k); },
 });
 hud.pauseBtn.addEventListener('click', () => pause());
+hud.onPower = (which: number) => { if (mode === 'fight' || mode === 'training') playerInput.push({ k: 'strike', cmd: { kind: SK.SUPER, band: 1, dir: 1, speed: which } }); };
 hud.onSuper = () => { if (mode === 'fight' || mode === 'training') playerInput.push({ k: 'strike', cmd: { kind: SK.SUPER, band: 1, dir: 1, speed: 0 } }); };
 
 // ------------------------------------------------------------------ loading
@@ -197,9 +200,14 @@ async function load(): Promise<void> {
     new FighterView(assets, 1, new THREE.Color(...def.altHue), normal, masks, tier.ribbon),
   ];
   for (const v of views) scene.add(...v.objects());
+  const ghosts = tier.tier === 'lite' ? 2 : 3;
+  powers = views.map((v) => new PowerView(v, vela.scene, ghosts));
+  for (const p of powers) scene.add(...p.objects());
   resize();
-  // compile every shader now, not on the first punch
+  // compile every shader now, not on the first punch (hidden things are skipped, so show the powers for it)
+  for (const p of powers) p.warm(true);
   renderer.compile(scene, cam.cam);
+  for (const p of powers) p.warm(false);
   attract();
   menus.doneLoading();
   menus.showTitle();
@@ -453,6 +461,8 @@ function onEvent(ev: SimEvent): void {
       const f = match.f[ev.p], v = views[ev.p];
       const dir = tmpV2.set(ev.tx - ev.x, 0, ev.tz - ev.z).normalize();
       fx.vanish(v.chestWorld, v.hue, dir);
+      powers[ev.p].vanishAt.copy(v.chestWorld);
+      powers[ev.p].after.snap(0.9, 0.45);
       stage.flash(f.px, 1.2, f.pz, v.hue, 5, 3, 7);
       juice.aberration = Math.max(juice.aberration, 0.004);
       if (sfx()) audio.vanish(screenX(f.px, f.pz));
@@ -463,6 +473,9 @@ function onEvent(ev: SimEvent): void {
       const v = views[ev.p];
       const at = tmpV.set(ev.x, 1.2, ev.z);
       fx.appear(at, v.hue);
+      // the way she went, burnt into the air for a breath: a bolt from where she vanished to here
+      const pv = powers[ev.p].vanishAt;
+      if (pv.lengthSq() > 0) fx.bolt(pv, at, tmpC.copy(v.hue).lerp(WHITE, 0.5), 0.26, 0.07);
       stage.flash(ev.x, 1.2, ev.z, tmpC.copy(v.hue).lerp(WHITE, 0.5), 7, 3.5, 6);
       cam.shake(0.1);
       juice.aberration = Math.max(juice.aberration, 0.006);
@@ -483,6 +496,64 @@ function onEvent(ev: SimEvent): void {
       if (sfx()) audio.superCharge(screenX(f.px, f.pz));
       if (live) { hud.announce('STRIKELIGHT', '', 'super', 0.9); touch.haptic(you(ev.p) ? [20, 40, 70] : [12, 30, 20]); }
       stats.supers[ev.p]++;
+      break;
+    }
+    case 'power': {
+      // a cell of Light spent: her veins flare and the hand that will throw it lights
+      const f = match.f[ev.p], v = views[ev.p];
+      fx.ring(v.chestWorld, tmpC.copy(v.hue).lerp(WHITE, 0.4), 0.9, 0.2, false, 0.05);
+      stage.flash(f.px, 1.3, f.pz, v.hue, 3, 2.5, 6);
+      if (sfx()) audio.powerUp(screenX(f.px, f.pz));
+      if (live && you(ev.p)) touch.haptic(12);
+      break;
+    }
+    case 'spark': {
+      const v = views[ev.p];
+      const at = tmpV.set(ev.x, 1.22, ev.z);
+      fx.sparkBurst(at, tmpC.copy(v.hue).lerp(WHITE, 0.45), false);
+      stage.flash(ev.x, 1.2, ev.z, tmpC, 5, 3, 7);
+      cam.shake(0.06);
+      if (sfx()) audio.sparkThrow(screenX(ev.x, ev.z));
+      break;
+    }
+    case 'sparkEnd': {
+      const v = views[ev.p];
+      const at = tmpV.set(ev.x, 1.22, ev.z);
+      const col = tmpC.copy(v.hue).lerp(WHITE, 0.45);
+      if (ev.how === 'fizzle') { fx.motes(at, col, 16); if (sfx()) audio.sparkFizzle(screenX(ev.x, ev.z)); break; }
+      fx.sparkBurst(at, col, ev.how === 'clash');
+      stage.flash(ev.x, 1.2, ev.z, col, ev.how === 'clash' ? 9 : 6, 3.5, 5);
+      if (ev.how === 'clash') { cam.shake(0.25); juice.aberration = Math.max(juice.aberration, 0.008); juice.flash.setRGB(0.05, 0.05, 0.07); }
+      if (sfx()) audio.sparkBurst(ev.how === 'clash' ? 1 : 0.7, screenX(ev.x, ev.z));
+      break;
+    }
+    case 'storm': {
+      // she points at the sky; a thread of light goes up from her hand
+      const v = views[ev.p], f = match.f[ev.p];
+      const from = tmpV.copy(v.tipWorld.lengthSq() > 0 ? v.tipWorld : v.chestWorld);
+      fx.bolt(from, tmpV2.set(from.x + (Math.random() - 0.5) * 1.5, 16, from.z - 2), tmpC.copy(v.hue).lerp(WHITE, 0.5), 0.22, 0.04);
+      stage.lightning(time, 0.5, tmpV3.set(ev.x - cam.cam.position.x, 0, ev.z - cam.cam.position.z));
+      if (sfx()) audio.stormCall(screenX(f.px, f.pz));
+      if (live) hud.callout(ev.p, 'STORMCALL', 'storm');
+      break;
+    }
+    case 'stormStrike': {
+      const v = views[ev.p];
+      const col = tmpC.copy(v.hue).lerp(WHITE, 0.55);
+      const ground = tmpV.set(ev.x, 0.05, ev.z);
+      fx.bolt(tmpV2.set(ev.x + (Math.random() - 0.5) * 2, 18, ev.z - 3), ground, col, 0.42, 0.16);
+      fx.bolt(tmpV2.set(ev.x + (Math.random() - 0.5) * 3, 18, ev.z - 2), tmpV3.set(ev.x, 1.5, ev.z), col, 0.3, 0.07);
+      fx.splash(ground, 1.4);
+      fx.ring(tmpV2.set(ev.x, 0.03, ev.z), col, 3.2, 0.45, true, 0.04);
+      fx.sparkBurst(tmpV2.set(ev.x, 0.4, ev.z), col, true);
+      stage.lightning(time, 1.0, tmpV3.set(ev.x - cam.cam.position.x, 0, ev.z - cam.cam.position.z));
+      stage.flash(ev.x, 1.5, ev.z, col, 7, 5, 4);
+      cam.impact(ground, ev.hit ? 1 : 0.6);
+      juice.flash.setRGB(0.05, 0.05, 0.07);
+      juice.aberration = Math.max(juice.aberration, 0.01);
+      juice.zoom = Math.max(juice.zoom, 0.03);
+      if (sfx()) audio.stormStrike(screenX(ev.x, ev.z));
+      if (live) touch.haptic(you(ev.p) ? [20, 20, 40] : [40, 30, 80]);
       break;
     }
     case 'whiff': break;
@@ -608,6 +679,7 @@ function draw(now: number): void {
   const m = match;
   const vdt = running ? dt * (m.slowmo > 0 ? 0.4 : 1) : 0;
   for (const v of views) v.update(vdt, time, m, m.f[v.id], m.f[1 - v.id], alpha, cam.cam);
+  for (const p of powers) p.update(vdt, time, m, m.f[p.id], alpha, cam.cam, fx, stage);
   // the camera
   const koIdx = m.f[0].st === ST.KO ? 0 : m.f[1].st === ST.KO ? 1 : -1;
   if (mode !== 'title' && cam.mode !== 'pinned') {

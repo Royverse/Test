@@ -7,7 +7,7 @@ export interface MoveDef {
   id: string;
   name: string;
   /** what drew it: jab (tap), straight, rising, overhead, hook, grab, air */
-  kind: 'jab' | 'straight' | 'rising' | 'overhead' | 'hook' | 'grab' | 'air' | 'crouch' | 'super';
+  kind: 'jab' | 'straight' | 'rising' | 'overhead' | 'hook' | 'grab' | 'air' | 'crouch' | 'super' | 'power';
   weight: 'light' | 'heavy';
   level: Level;
   /** first active frame (the tell is visible for startup-1 frames before it) */
@@ -64,6 +64,9 @@ export interface MoveDef {
   /** a motion-capture clip (src/render/clips.gen.json) the animator fits to this move, and how far it dips the body: visual only */
   clip?: string;
   clipDip?: number;
+  /** a Light power: the strike's own limb never hits; it throws a Lantern Spark, or calls the storm down on them */
+  projectile?: boolean;
+  call?: boolean;
   /** body spin for animation (turns of the torso over the move), purely visual */
   spin?: number;
   /** the description shown in training and MOVES.md */

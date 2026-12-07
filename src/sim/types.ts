@@ -56,6 +56,8 @@ export interface Fighter {
   jdir: number; // jump direction on the screen (-1, 0, +1)
   flashDir: number; // the current Flashstep: +1 behind the opponent, -1 a Fade away
   flashX: number; flashZ: number; // where it reappears (the glint shows there from the moment it vanishes)
+  sparkF: number; sparkX: number; sparkZ: number; sparkDX: number; sparkDZ: number; // a Lantern Spark in flight: frames left, where, which way
+  stormF: number; stormX: number; stormZ: number; // a Stormcall: frames until the lightning comes down, and where
 }
 
 export interface Match {
@@ -93,6 +95,11 @@ export type SimEvent =
   | { t: 'flash'; p: number; dir: number; x: number; z: number; tx: number; tz: number }
   | { t: 'appear'; p: number; x: number; z: number }
   | { t: 'super'; p: number }
+  | { t: 'power'; p: number; move: number }
+  | { t: 'spark'; p: number; x: number; z: number; dx: number; dz: number }
+  | { t: 'sparkEnd'; p: number; x: number; z: number; how: 'hit' | 'block' | 'fizzle' | 'clash' }
+  | { t: 'storm'; p: number; x: number; z: number }
+  | { t: 'stormStrike'; p: number; x: number; z: number; hit: boolean }
   | { t: 'block'; a: number; d: number; move: number; level: number; x: number; y: number; z: number; power: number }
   | { t: 'guardbreak'; p: number; x: number; y: number; z: number }
   | { t: 'whiff'; p: number; move: number }
@@ -123,6 +130,8 @@ export interface FrameInput {
 export const ACT = { NONE: 0, JUMP_UP: 1, JUMP_R: 2, JUMP_L: 3, DASH_R: 4, DASH_L: 5, SLIP_NEAR: 6, SLIP_FAR: 7 } as const;
 export const REFINE = { NONE: 0, HEAVY: 1, HOOK: 2, FEINT: 3 } as const;
 /** Strike kinds as the input layer sees them (screen-space). */
+/** with SK.SUPER, the stroke's speed bits say which power: the whole meter's STRIKELIGHT, or a cell's worth */
+export const POWER = { STRIKELIGHT: 0, SPARK: 1, STORM: 2 } as const;
 export const SK = { NONE: 0, TAP: 1, HORIZ: 2, UP: 3, DOWN: 4, HOOK: 5, GRAB: 6, SUPER: 7 } as const;
 export const BAND = { HIGH: 0, MID: 1, LOW: 2 } as const;
 export const SPEED = { NORMAL: 0, FAST: 1, SLOW: 2 } as const;

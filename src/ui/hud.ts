@@ -15,6 +15,8 @@ const h = (tag: string, cls = '', html = ''): HTMLElement => {
   return e;
 };
 
+export const SPARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 1.5l1.3 5.2-1.3-.9-1.3.9zM12 22.5l-1.3-5.2 1.3.9 1.3-.9zM1.5 12l5.2-1.3-.9 1.3.9 1.3zM22.5 12l-5.2 1.3.9-1.3-.9-1.3z"/></svg>';
+export const STORM_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 10.5a5 5 0 0 1 9.6-1.9A3.9 3.9 0 1 1 17.6 16H7a3.6 3.6 0 0 1-.5-5.5z" opacity=".55"/><path d="M12.8 12.2 9.6 17.6h2.6l-1.1 4.9 4.6-6.4h-2.7l1.5-3.9z"/></svg>';
 export const BOLT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.2 1 4.5 13.4h6.1L8.9 23l10.6-13.3h-6.3z"/></svg>';
 
 export type InputDevice = 'touch' | 'keys' | 'pad';
@@ -24,6 +26,11 @@ const COACH: Record<string, Record<InputDevice, string>> = {
     touch: '<b>LIGHT</b> Flick forward twice: <em>FLASHSTEP</em> behind them. Twice back: <em>FADE</em>.',
     keys: '<b>LIGHT</b> <kbd>D</kbd><kbd>D</kbd><kbd>D</kbd>: <em>FLASHSTEP</em> behind them. <kbd>A</kbd><kbd>A</kbd><kbd>A</kbd>: <em>FADE</em>.',
     pad: '<b>LIGHT</b> <kbd>B</kbd> then <kbd>B</kbd> mid-dash: <em>FLASHSTEP</em> behind them.',
+  },
+  power: {
+    touch: '<b>LIGHT</b> Tap ' + SPARK_SVG + ' to throw a <em>SPARK</em>. With two cells, ' + STORM_SVG + ' calls the <em>STORM</em> down on them.',
+    keys: '<b>LIGHT</b> <kbd>G</kbd>: throw a <em>SPARK</em>. With two cells, <kbd>R</kbd>: call the <em>STORM</em> down on them.',
+    pad: '<b>LIGHT</b> <kbd>LT</kbd>: throw a <em>SPARK</em>. With two cells, <kbd>RT</kbd>: call the <em>STORM</em> down on them.',
   },
   super: {
     touch: '<b>FULL LIGHT</b> Draw a bolt, or tap ' + BOLT_SVG + ': <em>STRIKELIGHT</em>.',
@@ -51,6 +58,10 @@ export class Hud {
   /** the bolt button: tap it with full Light */
   boltBtn: HTMLButtonElement;
   onSuper: () => void = () => {};
+  /** the Spark and Stormcall buttons: tap with one and two cells of Light */
+  sparkBtn: HTMLButtonElement;
+  stormBtn: HTMLButtonElement;
+  onPower: (which: number) => void = () => {};
   /** coach marks show only in a real fight, never in the attract loop */
   coaching = false;
   device: InputDevice = 'touch';
@@ -103,7 +114,15 @@ export class Hud {
     this.boltBtn.setAttribute('aria-label', 'STRIKELIGHT');
     this.boltBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (this.boltBtn.classList.contains('on')) this.onSuper(); });
     this.coachEl = h('div', 'hud-coach');
-    this.root.append(top, this.pauseBtn, annWrap, this.boltBtn, this.coachEl);
+    const pw = (cls: string, svg: string, label: string, which: number) => {
+      const b = h('button', 'hud-pw ' + cls, svg + '<span>' + label + '</span>') as HTMLButtonElement;
+      b.setAttribute('aria-label', label);
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (b.classList.contains('on')) this.onPower(which); });
+      return b;
+    };
+    this.sparkBtn = pw('spark', SPARK_SVG, 'SPARK', 1);
+    this.stormBtn = pw('storm', STORM_SVG, 'STORM', 2);
+    this.root.append(top, this.pauseBtn, annWrap, this.boltBtn, this.sparkBtn, this.stormBtn, this.coachEl);
     parent.append(this.root);
   }
 
@@ -186,8 +205,11 @@ export class Hud {
       s.light.classList.toggle('full', full);
       if (i === 0) {
         this.boltBtn.classList.toggle('on', full && m.phase === PH.FIGHT);
+        this.sparkBtn.classList.toggle('on', f.meter >= 100 && f.sparkF === 0 && m.phase === PH.FIGHT);
+        this.stormBtn.classList.toggle('on', f.meter >= 200 && f.stormF === 0 && m.phase === PH.FIGHT);
         if (this.coaching && m.phase === PH.FIGHT) {
           if (full) this.coach('super');
+          else if (f.meter >= 200) this.coach('power');
           else if (f.meter >= TUNE.flashCost) this.coach('flash');
         }
       }

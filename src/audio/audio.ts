@@ -313,6 +313,83 @@ export class Audio {
     this.osc('sine', 180, 60, t, 0.16, g3);
   }
 
+  /** a cell of Light spent: a short rising chime */
+  powerUp(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.14, t, 0.01, 0.35, out, 0.8);
+    this.osc('triangle', 660, 1320, t, 0.3, g);
+    const g2 = this.env(0.08, t + 0.05, 0.01, 0.3, out, 0.8);
+    this.osc('sine', 990, 1980, t + 0.05, 0.3, g2);
+  }
+
+  /** a Lantern Spark leaves her hand: a crackling throw with a falling whistle */
+  sparkThrow(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.45, t, 0.002, 0.18, out, 0.5);
+    const bp = this.filter('bandpass', 3200, 1.4, g);
+    bp.frequency.setValueAtTime(5200, t);
+    bp.frequency.exponentialRampToValueAtTime(1400, t + 0.18);
+    this.noiseSrc(t, 0.22, bp, 1.6);
+    const g2 = this.env(0.16, t, 0.004, 0.5, out, 0.9);
+    this.osc('sawtooth', 880, 220, t, 0.5, this.filter('lowpass', 2200, 3, g2));
+    const g3 = this.env(0.3, t, 0.002, 0.12, out);
+    this.osc('sine', 160, 70, t, 0.14, g3);
+  }
+
+  /** ...and bursts on a body, a guard, or another Spark */
+  sparkBurst(power: number, x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.55 * power + 0.2, t, 0.001, 0.25, out, 0.8);
+    this.noiseSrc(t, 0.3, this.filter('highpass', 1600, 0.7, g), 1.4);
+    const g2 = this.env(0.5 * power + 0.2, t, 0.002, 0.3, out, 0.5);
+    this.osc('sine', 220, 50, t, 0.3, g2);
+    const g3 = this.env(0.1, t + 0.01, 0.002, 0.6, out, 1);
+    this.osc('triangle', 2400, 1200, t, 0.6, g3);
+  }
+
+  sparkFizzle(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.12, t, 0.01, 0.3, out, 0.9);
+    this.noiseSrc(t, 0.35, this.filter('bandpass', 4200, 3, g), 1.2);
+  }
+
+  /** Stormcall: she calls it, and the clouds answer with a growl */
+  stormCall(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.3, t, 0.01, 0.3, out, 0.7);
+    const bp = this.filter('bandpass', 2000, 3, g);
+    bp.frequency.setValueAtTime(800, t);
+    bp.frequency.exponentialRampToValueAtTime(7000, t + 0.3);
+    this.noiseSrc(t, 0.35, bp, 2);
+    // the charge: a low drone that swells for the count
+    const g2 = this.env(0.22, t + 0.05, 0.4, 0.15, out, 0.8);
+    this.osc('sawtooth', 55, 110, t + 0.05, 0.55, this.filter('lowpass', 500, 4, g2));
+    this.thunder(0.5, 0.15);
+  }
+
+  /** ...and the lightning comes down in the ring */
+  stormStrike(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(1.0, t, 0.001, 0.3, out, 1);
+    this.noiseSrc(t, 0.35, this.filter('highpass', 700, 0.5, g), 1.7);
+    const g2 = this.env(0.9, t, 0.002, 0.7, out, 0.7);
+    this.osc('sine', 95, 30, t, 0.8, g2);
+    this.thunder(1, 0.05);
+    this.duckFor(0.35, 0.35);
+  }
+
   /** STRIKELIGHT: the world holds its breath (the charge), then the bolt */
   superCharge(x = 0): void {
     if (!this.ctx) return;

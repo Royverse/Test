@@ -50,12 +50,12 @@ md.push('## Bot ladder', '', 'Each level against the one below it, sides swapped
 md.push('| Matchup | Matches | Higher wins | Lower wins | Draws |', '|---|---:|---:|---:|---:|');
 for (const r of ladder) md.push(`| ${r.label} | ${r.n} | ${pct(r.p1, r.p1 + r.p2)} | ${pct(r.p2, r.p1 + r.p2)} | ${r.draws} |`);
 md.push('', `**Ladder: ${ladderOk ? 'PASS' : 'FAIL'}**`, '');
-md.push('## Light', '', 'How often the powers come out in mirror matches, per round (both fighters together). Not a gate: a check that STRIKELIGHT stays an event, about once a round at most.', '');
-md.push('| Matchup | Flashsteps | Fades | STRIKELIGHTs | …that landed | Back hits |', '|---|---:|---:|---:|---:|---:|');
+md.push('## Light', '', 'How often the powers come out in mirror matches, per round (both fighters together). Not a gate: a check that STRIKELIGHT stays an event, about once a round at most, and that the Spark and the Stormcall come out without taking over.', '');
+md.push('| Matchup | Flashsteps | Fades | Sparks | …that hit | Stormcalls | …caught in it | STRIKELIGHTs | …that landed | Back hits |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
 for (const r of mirror) {
   const rounds = Math.max(1, r.tally.rounds ?? 0);
   const f = (k: string) => ((r.tally[k] ?? 0) / rounds).toFixed(2);
-  md.push(`| ${r.label} | ${f('flashstep')} | ${f('fade')} | ${f('super')} | ${f('superHit')} | ${f('backHit')} |`);
+  md.push(`| ${r.label} | ${f('flashstep')} | ${f('fade')} | ${f('spark')} | ${f('sparkHit')} | ${f('storm')} | ${f('stormHit')} | ${f('super')} | ${f('superHit')} | ${f('backHit')} |`);
 }
 md.push('');
 const out = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../docs/BALANCE.md');

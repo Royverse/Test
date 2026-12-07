@@ -6,7 +6,7 @@ import { ROSTER, moveOf } from '../fighters';
 import { TUNE } from '../sim/match';
 import { frameData } from '../sim/framedata';
 import { rand } from '../sim/rng';
-import { ACT, BAND, LV, PH, REFINE, SK, SPEED, ST, type FrameInput, type Match } from '../sim/types';
+import { ACT, BAND, LV, PH, POWER, REFINE, SK, SPEED, ST, type FrameInput, type Match } from '../sim/types';
 import { InputFrame } from '../input/frame';
 
 export interface BotLevel {
@@ -50,6 +50,8 @@ export class Bot {
   private pendingAct: { at: number; act: number } | null = null;
   private cashedHit = -1;
   private chainMove = -1;
+  private sawSpark = -1;
+  private sawStorm = -1;
   /** counts of what it chose, for the balance runner */
   usage: Record<string, number> = {};
   oppBlocks = 0;
@@ -116,6 +118,47 @@ export class Bot {
     if (actionable && view && (op.st === ST.AIR) && op.py > 0.25 && dist < 1.25 && this.r() < this.lv.combo * 0.35) {
       this.strike(op.py > 0.9 ? SK.UP : SK.TAP, BAND.MID, fwd, SPEED.FAST, 'juggle');
       return this.input.take();
+    }
+
+    // a Lantern Spark coming at it: jump it, guard it, or Flashstep through it (once per Spark, as it gets close)
+    if (op.sparkF > 0 && this.sawSpark !== op.sparkF + now) {
+      const sx = me.px - op.sparkX, sz = me.pz - op.sparkZ;
+      const along = sx * op.sparkDX + sz * op.sparkDZ;
+      const frames = along / TUNE.sparkV;
+      if (along > 0 && frames < 16 + this.lv.reaction && frames > this.lv.reaction * 0.5) {
+        this.sawSpark = op.sparkF + now;
+        if ((actionable || inBlockstun) && this.r() < this.lv.block) {
+          const r = this.r();
+          if (actionable && r < 0.3 && frames > 6) {
+            this.input.push({ k: 'act', act: fwd > 0 ? ACT.JUMP_R : ACT.JUMP_L });
+            this.usage.jumpSpark = (this.usage.jumpSpark ?? 0) + 1;
+            return this.input.take();
+          }
+          if (actionable && r < 0.45 && me.meter >= TUNE.flashCost && me.meter < TUNE.meterMax && this.r() < this.lv.power) {
+            const act = fwd > 0 ? ACT.DASH_R : ACT.DASH_L;
+            this.input.push({ k: 'act', act });
+            this.pendingAct = { at: now + 2, act };
+            this.usage.flashstep = (this.usage.flashstep ?? 0) + 1;
+            return this.input.take();
+          }
+          this.guardCrouch = false;
+          this.guardUntil = now + Math.ceil(frames) + 6;
+        }
+      }
+    } else if (op.sparkF <= 0) this.sawSpark = -1;
+    // a Stormcall's ring around it: get out (forward, at the caller, or back), or guard it
+    if (op.stormF > 0 && this.sawStorm !== op.stormX * 1000 + op.stormZ) {
+      const dx = me.px - op.stormX, dz = me.pz - op.stormZ;
+      if (dx * dx + dz * dz < (TUNE.stormR + 0.2) ** 2 && op.stormF < TUNE.stormDelay - this.lv.reaction) {
+        this.sawStorm = op.stormX * 1000 + op.stormZ;
+        if (actionable && this.r() < this.lv.read + 0.2) {
+          const toward = this.r() < 0.6;
+          this.input.push({ k: 'act', act: (fwd > 0) === toward ? ACT.DASH_R : ACT.DASH_L });
+          this.usage.dodgeStorm = (this.usage.dodgeStorm ?? 0) + 1;
+          return this.input.take();
+        }
+        if (actionable || inBlockstun) { this.guardCrouch = false; this.guardUntil = now + op.stormF + 4; }
+      }
     }
 
     // what it saw coming
@@ -187,6 +230,12 @@ export class Bot {
 
     if (!actionable) return this.input.take();
 
+    // they are down: a storm waiting for them as they stand (it lands after they're up and hittable again)
+    if (op.st === ST.KNOCKDOWN && me.meter >= 200 && me.sparkF <= 0 && me.stormF <= 0 && op.stF === 4 && this.r() < this.lv.power * 0.5) {
+      this.strike(SK.SUPER, BAND.MID, fwd, POWER.STORM, 'storm_meaty');
+      return this.input.take();
+    }
+
     // neutral decisions, a few times a second
     if (now >= this.nextDecision) {
       this.nextDecision = now + 6 + Math.floor(this.r() * 12);
@@ -197,6 +246,16 @@ export class Bot {
       }
       if (inRange && this.r() < this.lv.aggression) {
         this.attack(dist, fwd, view?.guarding ?? 0, view?.crouch ?? 0);
+        return this.input.take();
+      }
+      // at range, the Light reaches where fists can't: a Spark down the line, or the storm called down on them
+      const busy = me.sparkF > 0 || me.stormF > 0;
+      if (!busy && dist > 1.8 && me.meter >= 200 && (op.st === ST.WALK || op.st === ST.IDLE || op.st === ST.CROUCH) && this.r() < this.lv.power * 0.4) {
+        this.strike(SK.SUPER, BAND.MID, fwd, POWER.STORM, 'storm');
+        return this.input.take();
+      }
+      if (!busy && dist > 1.7 && me.meter >= 100 && op.py < 0.1 && this.r() < this.lv.power * 0.7) {
+        this.strike(SK.SUPER, BAND.MID, fwd, POWER.SPARK, 'spark');
         return this.input.take();
       }
       // spacing

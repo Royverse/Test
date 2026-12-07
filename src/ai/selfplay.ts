@@ -34,6 +34,9 @@ export function selfPlay(seed: number, levels: [number, number], opts: { maxFram
     for (const e of m.events) {
       if (e.t === 'flash') add(e.dir > 0 ? 'flashstep' : 'fade');
       else if (e.t === 'super') add('super');
+      else if (e.t === 'spark') add('spark');
+      else if (e.t === 'stormStrike') { add('storm'); if (e.hit) add('stormHit'); }
+      else if (e.t === 'sparkEnd' && e.how === 'hit') add('sparkHit');
       else if (e.t === 'hit' && e.back) add('backHit');
       else if (e.t === 'roundEnd') add('rounds');
       if (e.t === 'hit' && e.move >= 0 && moveOf(m.f[e.a].char, e.move).kind === 'super') add('superHit');

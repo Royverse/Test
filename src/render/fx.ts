@@ -139,7 +139,7 @@ export class FX {
       this.group.add(m);
       this.rings.push({ mesh: m, mat, t: 1, dur: 0.3, size: 1, flat: false });
     }
-    for (let i = 0; i < 3; i++) { const b = new Bolt(); this.bolts.push(b); this.group.add(b.mesh); }
+    for (let i = 0; i < 5; i++) { const b = new Bolt(); this.bolts.push(b); this.group.add(b.mesh); }
     if (shards) {
       const geo = new THREE.TetrahedronGeometry(1, 0);
       geo.scale(1, 1.8, 0.6);
@@ -236,6 +236,24 @@ export class FX {
       v.set(Math.cos(a) * 1.2, 0.2 + Math.random() * 0.5, Math.sin(a) * 1.2);
       this.emit(at, v, c.copy(col).multiplyScalar(0.5), 0.07, 0, 0.35, 5, 0, 0.1);
     }
+  }
+
+  /** one glowing mote: a power's embers, the spray behind a dash */
+  ember(at: THREE.Vector3, v: THREE.Vector3, col: THREE.Color, size = 0.012, life = 0.3, drag = 3, grav = 0): void {
+    this.emit(at, v, col, size, 0.02, life, drag, grav, 0.8);
+  }
+
+  /** a Lantern Spark bursts: hit, blocked, or two of them cancelling out */
+  sparkBurst(at: THREE.Vector3, col: THREE.Color, big: boolean): void {
+    const v = new THREE.Vector3(), c = new THREE.Color();
+    for (let i = 0; i < (big ? 60 : 34); i++) {
+      v.set(Math.random() - 0.5, Math.random() - 0.4, Math.random() - 0.5).normalize().multiplyScalar(3 + Math.random() * (big ? 8 : 5));
+      c.copy(col).lerp(WHITE_C, Math.random() * 0.5).multiplyScalar(2.5 + Math.random() * 2);
+      this.emit(at, v, c, 0.01 + Math.random() * 0.01, 0.03, 0.22 + Math.random() * 0.3, 3, 5, 1.0);
+    }
+    this.emit(at, v.set(0, 0, 0), c.copy(col).lerp(WHITE_C, 0.6).multiplyScalar(3.5), big ? 0.9 : 0.55, 0, 0.14, 0, 0, 1.6);
+    this.ring(at, col, big ? 2.2 : 1.2, big ? 0.35 : 0.24, false, 0.05);
+    if (big) this.ring(at, WHITE_C, 1.4, 0.2, false, 0.03);
   }
 
   // ---------------------------------------------------------------- Light

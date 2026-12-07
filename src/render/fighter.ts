@@ -99,7 +99,7 @@ const STRIP_FRAG = /* glsl */ `
     gl_FragColor = vec4(c, 1.0);
   }`;
 
-class Strip {
+export class Strip {
   mesh: THREE.Mesh;
   pos: Float32Array;
   mat: THREE.ShaderMaterial;
@@ -162,7 +162,7 @@ const GLYPH_FRAG = /* glsl */ `
   }`;
 
 // a camera-facing sprite: the eyes' glow, the glint where a Flashstep will land
-const SPRITE_VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+export const SPRITE_VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
   c.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)); gl_Position = projectionMatrix * c; }`;
 const EYE_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uAmt; varying vec2 vUv;
   void main(){ vec2 p = vUv * 2.0 - 1.0; p.y *= 2.2; float d = length(p);
@@ -173,7 +173,7 @@ const GLINT_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uAmt; varying 
     float core = exp(-dot(p, p) * 30.0);
     gl_FragColor = vec4((uColor * star * 1.5 + vec3(1.0) * core * 3.0) * uAmt, 1.0); }`;
 
-function sprite(frag: string, col: THREE.Color): THREE.Mesh {
+export function sprite(frag: string, col: THREE.Color): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
     vertexShader: SPRITE_VERT, fragmentShader: frag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uColor: { value: col.clone() }, uAmt: { value: 0 } },

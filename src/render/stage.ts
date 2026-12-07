@@ -281,14 +281,14 @@ export class Stage {
   rain: THREE.Mesh;
   splash: THREE.Mesh;
   reflection: PlanarReflection | null = null;
-  dyn: { pos: THREE.Vector4; col: THREE.Color; base: THREE.Color; life: number; decay: number }[] = [];
+  dyn: { pos: THREE.Vector4; col: THREE.Color; base: THREE.Color; life: number; decay: number; owner: unknown }[] = [];
   blobs: THREE.Vector4[] = Array.from({ length: 6 }, () => new THREE.Vector4());
   lights: { sign: THREE.PointLight; edgeA: THREE.PointLight; edgeB: THREE.PointLight; skyA: THREE.PointLight; skyB: THREE.PointLight; door: THREE.PointLight; moon: THREE.DirectionalLight; rim: THREE.DirectionalLight; hemi: THREE.HemisphereLight };
   starLevel = 0;
 
   constructor(private tier: TierCfg, lightTex: THREE.Texture, envCube: THREE.Texture, skyTex: THREE.Texture, gltf: THREE.Group) {
     const lite = tier.reflection <= 0;
-    for (let i = 0; i < MAX_DYN; i++) this.dyn.push({ pos: new THREE.Vector4(0, 0, 0, 0), col: new THREE.Color(0, 0, 0), base: new THREE.Color(), life: 0, decay: 1 });
+    for (let i = 0; i < MAX_DYN; i++) this.dyn.push({ pos: new THREE.Vector4(0, 0, 0, 0), col: new THREE.Color(0, 0, 0), base: new THREE.Color(), life: 0, decay: 1, owner: null });
     const uniforms = {
       tLight: { value: lightTex }, uRange: { value: RANGES.lightmap }, uGain: { value: 0.72 }, // uGain: the bake is lit for the eye in Blender; the fighters need a darker stage to stand out
       tEnv: { value: envCube }, uEnvMax: { value: 6 },
@@ -422,7 +422,20 @@ export class Stage {
     best.pos.set(x, y, z, radius);
     best.base.copy(col).multiplyScalar(intensity);
     best.col.copy(best.base);
-    best.life = 1; best.decay = decay;
+    best.life = 1; best.decay = decay; best.owner = null;
+  }
+
+  /** a light that something carries (a Spark in flight): call it every frame; it keeps its slot and fades when it stops */
+  lamp(owner: unknown, x: number, y: number, z: number, col: THREE.Color, intensity: number, radius: number): void {
+    let best = this.dyn.find((d) => d.owner === owner && d.life > 0);
+    if (!best) {
+      best = this.dyn[0];
+      for (const d of this.dyn) if (d.life * d.base.r + d.life * d.base.g < best.life * best.base.r + best.life * best.base.g) best = d;
+    }
+    best.pos.set(x, y, z, radius);
+    best.base.copy(col).multiplyScalar(intensity);
+    best.col.copy(best.base);
+    best.life = 1; best.decay = 14; best.owner = owner;
   }
 
   setBlob(i: number, x: number, z: number, r: number, s: number): void { this.blobs[i].set(x, z, r, s); }

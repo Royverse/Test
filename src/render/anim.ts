@@ -229,14 +229,24 @@ export class Animator {
       }
       case ST.LAND: rootY -= 0.07 * (1 - f.stF / 5); C[0] += 0.08; break;
       case ST.DASH: {
-        const k = Math.sin(clamp01(f.stF / 16) * Math.PI);
-        H[0] += 0.22 * k; C[0] += 0.12 * k; rootY -= 0.07 * k; shift.z += 0.06 * k;
-        gL.z += 0.05; stepSpeed = 2.2; break;
+        // load the back leg for a couple of frames, explode forward low and leaning, then brake into the stance
+        const s = clamp01(f.stF / 16);
+        const load = 1 - clamp01(s / 0.15);
+        const k = Math.sin(s * Math.PI);
+        const brake = clamp01((s - 0.72) / 0.28);
+        H[0] += 0.32 * k - 0.08 * brake; C[0] += 0.16 * k - 0.04 * brake;
+        rootY -= 0.05 * load + 0.09 * k; shift.z += 0.1 * k - 0.02 * load;
+        gL.z += 0.05; gL.y -= 0.03 * k; gR.y -= 0.02 * k; // fists tight, chin down
+        stepSpeed = 2.6; break;
       }
       case ST.BACKDASH: {
-        const k = Math.sin(clamp01(f.stF / 20) * Math.PI);
-        H[0] -= 0.18 * k; C[0] -= 0.1 * k; rootY -= 0.03 * k; shift.z -= 0.05 * k;
-        gL.x += 0.06 * k; gR.x -= 0.08 * k; stepSpeed = 2.2; break;
+        // a hop back: up off the front foot, leaning away, landing low
+        const s = clamp01(f.stF / 20);
+        const k = Math.sin(s * Math.PI);
+        const land = clamp01((s - 0.7) / 0.3);
+        H[0] -= 0.22 * k; C[0] -= 0.12 * k; rootY += 0.03 * Math.sin(clamp01(s / 0.7) * Math.PI) - 0.06 * Math.sin(land * Math.PI);
+        shift.z -= 0.07 * k;
+        gL.x += 0.06 * k; gR.x -= 0.08 * k; stepSpeed = 2.4; break;
       }
       case ST.SLIP: {
         const k = Math.sin(clamp01(f.stF / 18) * Math.PI);

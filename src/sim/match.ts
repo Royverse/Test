@@ -10,7 +10,7 @@ import { ROSTER, moveIndex, moveOf, totalFrames } from '../fighters';
 import type { MoveDef } from '../fighters/types';
 import { abs, clamp, segSegDist2 } from './fmath';
 import {
-  ACT, BAND, LV, NO_INPUT, PH, REFINE, SK, SPEED, ST, decodeStrike,
+  ACT, POWER, BAND, LV, NO_INPUT, PH, REFINE, SK, SPEED, ST, decodeStrike,
   type FrameInput, type Fighter, type Match, type MatchConfig, type SimEvent,
 } from './types';
 
@@ -32,6 +32,8 @@ export const TUNE = {
   // Light: what fills it (per point of damage dealt / taken, per point of guard drained) and what it buys
   meterHit: 0.16, meterHurt: 0.12, meterBlockA: 0.8, meterBlockD: 0.5,
   flashCost: 100, flashWindow: 20, flashVanish: 14, flashRecover: 8, flashStrikeFrom: 3, flashBehind: 0.7, fadeDist: 2.6,
+  sparkV: 0.105, sparkLife: 44, sparkR: 0.2, // the Lantern Spark: metres a frame, frames in flight, its radius
+  stormDelay: 28, stormR: 0.62, // the Stormcall: frames from the ring to the lightning, the ring's radius
   backHit: 1.15, // a strike that lands on someone's back
   chargeMax: 48, chargeFull: 28,
   stunDecay: 0.8, // pushback velocity decays by this each frame
@@ -57,6 +59,7 @@ function newFighter(id: number, char: number): Fighter {
     atkX: 1, atkZ: 0, crouch: 0, guarding: 0, juggle: 0, comboHits: 0, comboDmg: 0,
     buf: 0, bufF: 0, bufRefine: 0, grabF: 0, sinceBlock: 999, invul: 0, slipDir: 0, walk: 0, wall: -1, flashDir: 0, flashX: 0, flashZ: 0,
     airAttacked: 0, knockdowns: 0, lastHitBy: -1, hitDir: 0, jdir: 0,
+    sparkF: 0, sparkX: 0, sparkZ: 0, sparkDX: 0, sparkDZ: 0, stormF: 0, stormX: 0, stormZ: 0,
   };
 }
 
@@ -119,6 +122,7 @@ export function step(m: Match, in0: FrameInput, in1: FrameInput): void {
   for (let i = 0; i < 2; i++) think(m, m.f[i], m.f[1 - i], inputs[i]);
   integrate(m);
   resolveHits(m);
+  powersStep(m);
   for (let i = 0; i < 2; i++) throwStep(m, m.f[i], m.f[1 - i]);
   roundLogic(m);
 }
@@ -358,6 +362,12 @@ export function resolveStrike(f: Fighter, code: number): MoveDef | null {
   const def = ROSTER[f.char];
   const id = (s: string) => def.moves[moveIndex(def, s)];
   const airborne = f.st === ST.JUMP;
+  if (c.kind === SK.SUPER && c.speed !== POWER.STRIKELIGHT) {
+    // a cell's worth of Light: the Spark (one in flight at a time) or the Stormcall (one storm at a time)
+    const pw = def.moves.find((x) => (c.speed === POWER.SPARK ? x.projectile : x.call));
+    const busy = c.speed === POWER.SPARK ? f.sparkF > 0 : f.stormF > 0;
+    return pw && !airborne && !busy && f.meter >= (pw.meterCost ?? 0) ? pw : null;
+  }
   if (c.kind === SK.SUPER) {
     const sup = def.moves.find((x) => x.kind === 'super');
     return sup && !airborne && f.meter >= (sup.meterCost ?? 0) ? sup : null;
@@ -392,7 +402,7 @@ function startStrike(m: Match, f: Fighter, o: Fighter, code: number): void {
   f.crouch = mv.kind === 'crouch' ? 1 : 0;
   f.guarding = 0;
   // how the stroke was drawn: fast strokes start sooner but land softer, slow ones wind up bigger
-  const canSpeed = !mv.link && mv.kind !== 'jab' && mv.kind !== 'crouch' && mv.kind !== 'air' && mv.kind !== 'grab' && mv.kind !== 'super';
+  const canSpeed = !mv.link && mv.kind !== 'power' && mv.kind !== 'jab' && mv.kind !== 'crouch' && mv.kind !== 'air' && mv.kind !== 'grab' && mv.kind !== 'super';
   f.speed = canSpeed ? c.speed : SPEED.NORMAL;
   f.moveF = f.speed === SPEED.FAST ? 3 : 1;
   f.windF = f.speed === SPEED.SLOW ? 3 : 0;
@@ -401,7 +411,10 @@ function startStrike(m: Match, f: Fighter, o: Fighter, code: number): void {
   if (wasJump) f.airAttacked = 1;
   else { f.vu = 0; f.vy = 0; }
   f.vw = 0;
-  if (mv.meterCost) {
+  if (mv.meterCost && mv.kind === 'power') {
+    f.meter -= mv.meterCost;
+    m.events.push({ t: 'power', p: f.id, move: idx });
+  } else if (mv.meterCost) {
     // the light gathers: everything freezes, and she can't be touched until the strike is through
     f.meter -= mv.meterCost;
     f.invul = mv.startup + mv.active + 1;
@@ -449,7 +462,9 @@ function advanceAttack(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void 
     if (d > 0.05) { f.atkX = dx / d; f.atkZ = dz / d; }
   }
   // STRIKELIGHT cancels any strike on the ground, at any point: full Light and a bolt always answer
-  if (f.bufF > 0 && !mv.air && mv.kind !== 'super' && decodeStrike(f.buf).kind === SK.SUPER && resolveStrike(f, f.buf)) {
+  if (mv.projectile && f.moveF === mv.startup) throwSpark(m, f);
+  if (mv.call && f.moveF === mv.startup) callStorm(m, f, o);
+  if (f.bufF > 0 && !mv.air && mv.kind !== 'super' && decodeStrike(f.buf).kind === SK.SUPER && decodeStrike(f.buf).speed === POWER.STRIKELIGHT && resolveStrike(f, f.buf)) {
     startStrike(m, f, o, f.buf);
     return;
   }
@@ -578,11 +593,16 @@ export function hitTip(mv: MoveDef, moveF: number): [number, number] | null {
   return [mv.from[0] + (mv.to[0] - mv.from[0]) * t, mv.from[1] + (mv.to[1] - mv.from[1]) * t];
 }
 
-interface PendingHit { a: Fighter; d: Fighter; mv: MoveDef; tipU: number; tipY: number; du: number }
+interface PendingHit {
+  a: Fighter; d: Fighter; mv: MoveDef; tipU: number; tipY: number; du: number;
+  /** a power hitting on its own (a Spark or the storm): where, which way it pushes, and its move */
+  at?: { x: number; y: number; z: number; away: number; move: number };
+}
 
 function detect(m: Match, a: Fighter, d: Fighter): PendingHit | null {
   if (a.st !== ST.ATTACK || a.move < 0 || a.moveHit) return null;
   const mv = moveOf(a.char, a.move);
+  if (mv.projectile || mv.call) return null; // the power does the hitting, not her hand
   const tip = hitTip(mv, a.moveF);
   if (!tip) return null;
   if (d.invul > 0 || d.st === ST.GRABBED || d.st === ST.THROW || d.st === ST.KO) return null;
@@ -630,10 +650,12 @@ function applyHit(m: Match, h: PendingHit): void {
   const toward = du(m, a, d) >= 0 ? 1 : -1; // +axis direction from attacker to defender
   // a strike that goes straight through flings them back the way the attacker came
   const travel = a.atkX * m.ax + a.atkZ * m.az >= 0 ? 1 : -1;
-  const away = mv.passThrough ? -travel : toward;
-  const back = !mv.passThrough && d.facing * du(m, d, a) < 0; // the attacker is behind them
+  const away = h.at ? h.at.away : mv.passThrough ? -travel : toward;
+  const back = !h.at && !mv.passThrough && d.facing * du(m, d, a) < 0; // the attacker is behind them
   const iu = Math.min(h.tipU, h.du - 0.14);
-  const x = a.px + a.atkX * iu, z = a.pz + a.atkZ * iu, y = a.py + h.tipY;
+  const x = h.at ? h.at.x : a.px + a.atkX * iu, z = h.at ? h.at.z : a.pz + a.atkZ * iu, y = h.at ? h.at.y : a.py + h.tipY;
+  const moveIdx = h.at ? h.at.move : a.move;
+  const setHit = (v: number) => { if (!h.at) a.moveHit = v; };
   const heavy = mv.weight === 'heavy';
 
   if (mv.level === LV.THROW) {
@@ -660,7 +682,7 @@ function applyHit(m: Match, h: PendingHit): void {
   );
 
   if (blocked) {
-    a.moveHit = 2;
+    setHit(2);
     d.sinceBlock = 0;
     d.hp = Math.max(1, d.hp - mv.chip);
     d.guard -= mv.guardDmg + (fullCharge ? 999 : 0);
@@ -679,13 +701,13 @@ function applyHit(m: Match, h: PendingHit): void {
     d.guarding = crouched ? 2 : 1;
     d.vu = away * mv.pushBlock * (1 - TUNE.stunDecay);
     m.hitstop = Math.max(m.hitstop, Math.max(4, mv.hitstop - 3));
-    m.events.push({ t: 'block', a: a.id, d: d.id, move: a.move, level: lvl, x, y, z, power: heavy ? 0.7 : 0.35 });
+    m.events.push({ t: 'block', a: a.id, d: d.id, move: moveIdx, level: lvl, x, y, z, power: heavy ? 0.7 : 0.35 });
     return;
   }
 
   // it lands
-  a.moveHit = 1;
-  const counter = d.st === ST.ATTACK && d.move >= 0 && d.moveF < moveOf(d.char, d.move).startup;
+  setHit(1);
+  const counter = !h.at && d.st === ST.ATTACK && d.move >= 0 && d.moveF < moveOf(d.char, d.move).startup;
   const comboing = d.st === ST.HITSTUN || d.st === ST.AIR || d.st === ST.GUARDBREAK;
   if (!comboing) { d.comboHits = 0; d.comboDmg = 0; d.juggle = 0; }
   const scale = d.comboHits === 0 ? 1 : Math.max(TUNE.comboFloor, 1 - TUNE.comboScale * d.comboHits);
@@ -693,7 +715,7 @@ function applyHit(m: Match, h: PendingHit): void {
   dmg = Math.floor(dmg + 0.5);
   d.hp = Math.max(0, d.hp - dmg);
   d.comboHits++; d.comboDmg += dmg;
-  d.lastHitBy = a.move; d.hitDir = away;
+  d.lastHitBy = moveIdx; d.hitDir = away;
   if (!mv.meterCost) a.meter = Math.min(TUNE.meterMax, a.meter + dmg * TUNE.meterHit);
   d.meter = Math.min(TUNE.meterMax, d.meter + dmg * TUNE.meterHurt);
   d.crouch = 0; d.guarding = 0; d.buf = 0; d.bufF = 0;
@@ -727,7 +749,68 @@ function applyHit(m: Match, h: PendingHit): void {
   }
   const power = Math.min(1, (heavy ? 0.75 : 0.42) + (counter ? 0.15 : 0) + (launch || kd ? 0.15 : 0) + (ko ? 0.4 : 0));
   m.hitstop = Math.max(m.hitstop, mv.hitstop + (counter ? 2 : 0) + (ko ? 6 : 0));
-  m.events.push({ t: 'hit', a: a.id, d: d.id, move: a.move, level: lvl, dmg, counter, back, x, y, z, power, launch, kd, ko, combo: d.comboHits });
+  m.events.push({ t: 'hit', a: a.id, d: d.id, move: moveIdx, level: lvl, dmg, counter, back, x, y, z, power, launch, kd, ko, combo: d.comboHits });
+}
+
+// ------------------------------------------------------------------ Light powers: the Spark and the storm
+function throwSpark(m: Match, f: Fighter): void {
+  f.sparkF = TUNE.sparkLife;
+  f.sparkDX = f.atkX; f.sparkDZ = f.atkZ;
+  f.sparkX = f.px + f.atkX * 0.55; f.sparkZ = f.pz + f.atkZ * 0.55;
+  m.events.push({ t: 'spark', p: f.id, x: f.sparkX, z: f.sparkZ, dx: f.sparkDX, dz: f.sparkDZ });
+}
+
+function callStorm(m: Match, f: Fighter, o: Fighter): void {
+  // the ring lands where they stand now; the lightning follows the ring, not them
+  f.stormF = TUNE.stormDelay;
+  f.stormX = o.px; f.stormZ = o.pz;
+  m.events.push({ t: 'storm', p: f.id, x: f.stormX, z: f.stormZ });
+}
+
+const powerHittable = (d: Fighter) => d.invul === 0 && d.st !== ST.GRABBED && d.st !== ST.THROW && d.st !== ST.KO &&
+  d.st !== ST.KNOCKDOWN && d.st !== ST.GETUP;
+
+function powersStep(m: Match): void {
+  const [f0, f1] = m.f;
+  // two Sparks that meet put each other out
+  if (f0.sparkF > 0 && f1.sparkF > 0) {
+    const dx = f1.sparkX - f0.sparkX, dz = f1.sparkZ - f0.sparkZ;
+    if (dx * dx + dz * dz < TUNE.sparkR * TUNE.sparkR * 4) {
+      for (const f of m.f) { m.events.push({ t: 'sparkEnd', p: f.id, x: f.sparkX, z: f.sparkZ, how: 'clash' }); f.sparkF = 0; }
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    const a = m.f[i], d = m.f[1 - i];
+    if (a.sparkF > 0) {
+      a.sparkF--;
+      a.sparkX += a.sparkDX * TUNE.sparkV; a.sparkZ += a.sparkDZ * TUNE.sparkV;
+      const dx = d.px - a.sparkX, dz = d.pz - a.sparkZ;
+      const along = dx * a.sparkDX + dz * a.sparkDZ, across = dx * a.sparkDZ - dz * a.sparkDX;
+      // it flies at chest height: a jump clears it
+      if (abs(along) < TUNE.sparkR + 0.18 && abs(across) < 0.45 && d.py < 0.55 && powerHittable(d)) {
+        const mv = ROSTER[a.char].moves[moveIndex(ROSTER[a.char], 'spark')];
+        const away = a.sparkDX * m.ax + a.sparkDZ * m.az >= 0 ? 1 : -1;
+        const before = m.events.length;
+        applyHit(m, { a, d, mv, tipU: 0, tipY: 0, du: 0, at: { x: a.sparkX, y: 1.25 + d.py, z: a.sparkZ, away, move: moveIndex(ROSTER[a.char], 'spark') } });
+        const blocked = m.events.slice(before).some((e) => e.t === 'block' || e.t === 'guardbreak');
+        m.events.push({ t: 'sparkEnd', p: a.id, x: a.sparkX, z: a.sparkZ, how: blocked ? 'block' : 'hit' });
+        a.sparkF = 0;
+      } else if (a.sparkF === 0) m.events.push({ t: 'sparkEnd', p: a.id, x: a.sparkX, z: a.sparkZ, how: 'fizzle' });
+    }
+    if (a.stormF > 0) {
+      a.stormF--;
+      if (a.stormF === 0) {
+        const dx = d.px - a.stormX, dz = d.pz - a.stormZ;
+        const inRing = dx * dx + dz * dz < TUNE.stormR * TUNE.stormR && d.py < 1.4 && powerHittable(d);
+        m.events.push({ t: 'stormStrike', p: a.id, x: a.stormX, z: a.stormZ, hit: inRing });
+        if (inRing) {
+          const mvi = moveIndex(ROSTER[a.char], 'storm');
+          const away = du(m, a, d) >= 0 ? 1 : -1;
+          applyHit(m, { a, d, mv: ROSTER[a.char].moves[mvi], tipU: 0, tipY: 0, du: 0, at: { x: d.px, y: 1.2 + d.py, z: d.pz, away, move: mvi } });
+        }
+      }
+    }
+  }
 }
 
 // ------------------------------------------------------------------ throws

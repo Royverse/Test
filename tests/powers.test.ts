@@ -173,3 +173,60 @@ describe('STRIKELIGHT', () => {
     expect(ev).toContain('super');
   });
 });
+
+describe('Lantern Spark and Stormcall', () => {
+  const power = (which: number) => encodeStrike({ kind: SK.SUPER, band: BAND.MID, dir: 1, speed: which });
+  const run = (m: Match, p1: (i: number) => FrameInput, p2: (i: number) => FrameInput = () => NO_INPUT, n = 120) => {
+    const ev: string[] = [];
+    for (let i = 0; i < n; i++) { step(m, p1(i), p2(i)); for (const e of m.events) ev.push(e.t); }
+    return ev;
+  };
+
+  it('a Spark costs a cell, flies along the roof and hits them from across the stage', () => {
+    const m = fightReady(3.0, 100);
+    const ev = run(m, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(1) : 0 }));
+    expect(ev).toContain('spark');
+    expect(ev).toContain('hit');
+    expect(m.f[0].meter).toBeLessThan(100); // spent (the hit gives a little back)
+    expect(m.f[1].hp).toBeLessThan(1000);
+  });
+
+  it('a guard stops a Spark, and a jump clears it', () => {
+    const g = fightReady(3.0, 100);
+    const evG = run(g, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(1) : 0 }), () => ({ ...NO_INPUT, hold: true }));
+    expect(evG).toContain('block');
+    expect(evG).not.toContain('hit');
+    const j = fightReady(3.0, 100);
+    // P2 jumps as the Spark arrives (P2 faces left: jumping straight up)
+    const evJ = run(j, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(1) : 0 }), (i) => ({ ...NO_INPUT, act: i === 22 ? ACT.JUMP_UP : 0 }));
+    expect(evJ).toContain('spark');
+    expect(evJ).not.toContain('hit');
+  });
+
+  it('without the Light there is no Spark', () => {
+    const m = fightReady(3.0, 60);
+    const ev = run(m, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(1) : 0 }));
+    expect(ev).not.toContain('spark');
+  });
+
+  it('Stormcall: the ring lands under them; stay and the lightning throws them up, walk out and it misses', () => {
+    const stay = fightReady(2.0, 200);
+    const evS = run(stay, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(2) : 0 }));
+    expect(evS).toContain('storm');
+    expect(evS).toContain('stormStrike');
+    expect(evS).toContain('hit');
+    expect(stay.f[0].meter).toBeLessThan(200);
+    const walk = fightReady(2.0, 200);
+    // P2 walks away (screen right) as soon as the ring appears
+    const evW = run(walk, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(2) : 0 }), (i) => ({ ...NO_INPUT, walk: i > 18 ? 100 : 0 }));
+    expect(evW).toContain('stormStrike');
+    expect(evW).not.toContain('hit');
+  });
+
+  it('a standing guard holds the storm off', () => {
+    const m = fightReady(2.0, 200);
+    const ev = run(m, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(2) : 0 }), () => ({ ...NO_INPUT, hold: true }));
+    expect(ev).toContain('block');
+    expect(ev).not.toContain('hit');
+  });
+});

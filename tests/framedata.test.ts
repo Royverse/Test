@@ -23,6 +23,7 @@ function commandFor(mv: MoveDef): { strike: number; refines: number[]; crouch: b
     case 'crouch_jab': return { strike: s(SK.TAP), refines: [], crouch: true };
     case 'grab': return null;
   }
+  if (mv.link) return null; // reached by tapping on through a string (tests/strings.test.ts)
   if (mv.air) return null;
   const heavy = mv.weight === 'heavy' ? [REFINE.HEAVY] : [];
   if (mv.kind === 'straight') return { strike: s(SK.HORIZ, band), refines: heavy, crouch: false };

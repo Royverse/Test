@@ -14,11 +14,11 @@
 //   Shift        high band   (S held: low band; neither: mid)
 //   Hold a strike key past ~110 ms for the heavy version; keep holding to charge it.
 //   Arrow keys   strike directions on the screen, like swipes: right/left, up, down
-import { ACT, BAND, REFINE, SK, SPEED, type StrikeCmd } from '../sim/types';
+import { ACT, BAND, POWER, REFINE, SK, SPEED, type StrikeCmd } from '../sim/types';
 import type { GestureEvent } from './frame';
 
 const STRIKE_KEYS: Record<string, string> = {
-  KeyJ: 'fwd', KeyL: 'back', KeyI: 'up', KeyK: 'down', KeyU: 'hook', Space: 'tap', KeyH: 'tap', KeyF: 'super', KeyO: 'super',
+  KeyJ: 'fwd', KeyL: 'back', KeyI: 'up', KeyK: 'down', KeyU: 'hook', Space: 'tap', KeyH: 'tap', KeyF: 'super', KeyO: 'super', KeyG: 'spark', KeyR: 'storm',
   ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down',
 };
 
@@ -94,7 +94,9 @@ export class KeyboardMapper {
       case 'up': return { kind: SK.UP, band: BAND.MID, dir: 1, speed: SPEED.NORMAL };
       case 'down': return { kind: SK.DOWN, band: BAND.MID, dir: 1, speed: SPEED.NORMAL };
       case 'hook': return { kind: SK.HOOK, band, dir: f, speed: SPEED.NORMAL };
-      case 'super': return { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: SPEED.NORMAL };
+      case 'super': return { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.STRIKELIGHT };
+      case 'spark': return { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.SPARK };
+      case 'storm': return { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.STORM };
       default: return { kind: SK.TAP, band: BAND.MID, dir: 1, speed: SPEED.NORMAL };
     }
   }
@@ -141,7 +143,9 @@ export class GamepadMapper {
     if (pressed('b')) out.push({ k: 'act', act: (Math.abs(lx) > 0.3 ? Math.sign(lx) : this.facing) > 0 ? ACT.DASH_R : ACT.DASH_L, t });
     if (pressed('y')) out.push({ k: 'act', act: ACT.SLIP_NEAR, t });
     if (pressed('x')) out.push({ k: 'strike', cmd: { kind: SK.TAP, band: BAND.MID, dir: 1, speed: SPEED.NORMAL }, t });
-    if (pressed('rb')) out.push({ k: 'strike', cmd: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: SPEED.NORMAL }, t });
+    if (pressed('rb')) out.push({ k: 'strike', cmd: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.STRIKELIGHT }, t });
+    if (pressed('lt')) out.push({ k: 'strike', cmd: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.SPARK }, t });
+    if (pressed('rt')) out.push({ k: 'strike', cmd: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.STORM }, t });
     // right stick
     const rm = Math.hypot(p.rx, p.ry);
     if (!this.rOut && rm > 0.6) {

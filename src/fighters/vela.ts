@@ -194,6 +194,23 @@ const moves: MoveDef[] = [
     limb: 'footR', windup: [0.3, 1.2], from: [0.55, 0.9], to: [0.75, -0.05], r: 0.14, advance: 0,
     air: true, note: 'Swipe down in the air. Overhead heel drop.',
   }),
+  // ---------------------------------------------------------------- Light powers
+  m({
+    id: 'spark', name: 'Lantern Spark', kind: 'power', weight: 'light', level: LV.MID,
+    startup: 14, active: 1, recovery: 18, damage: 70, chip: 8, guardDmg: 14,
+    hitstun: 20, blockstun: 14, pushHit: 0.3, pushBlock: 0.25, hitstop: 7,
+    limb: 'handR', windup: [-0.05, 1.22], from: [0.35, 1.3], to: [0.62, 1.3], r: 0.2, advance: 0.04,
+    meterCost: 100, projectile: true,
+    note: 'One cell of Light: tap the spark button. She throws a ball of lightning along the roof; jump it or guard it.',
+  }),
+  m({
+    id: 'storm', name: 'Stormcall', kind: 'power', weight: 'heavy', level: LV.OVERHEAD,
+    startup: 16, active: 1, recovery: 20, damage: 110, chip: 12, guardDmg: 30,
+    hitstun: 0, blockstun: 16, pushHit: 0.1, pushBlock: 0.15, hitstop: 12,
+    limb: 'handL', windup: [0.05, 1.55], from: [0.15, 2.05], to: [0.3, 2.15], r: 0.6, advance: 0,
+    launchVy: 0.13, meterCost: 200, call: true,
+    note: 'Two cells: tap the storm button. A ring marks where they stand; a moment later the lightning comes down there and throws them up. Move out of the ring, or stand and guard.',
+  }),
   // ---------------------------------------------------------------- with full Light
   m({
     id: 'strikelight', name: 'STRIKELIGHT', kind: 'super', weight: 'heavy', level: LV.MID,

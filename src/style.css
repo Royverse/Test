@@ -68,6 +68,14 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .hud-bolt.on { opacity: 1; transform: scale(1); pointer-events: auto; animation: bolt-pulse 1.4s ease-in-out infinite; }
 .hud-bolt:active { transform: scale(.9); }
 @keyframes bolt-pulse { 50% { box-shadow: 0 0 0 1.5px #fff, 0 0 44px rgba(160,225,255,1); } }
+.hud-pw { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 4vh); width: clamp(44px, 13vh, 58px); height: clamp(44px, 13vh, 58px); border-radius: 50%; display: grid; place-items: center; pointer-events: none; opacity: 0; transform: scale(.6); transition: opacity .18s, transform .25s cubic-bezier(.2,1.6,.4,1); z-index: 4;
+  background: radial-gradient(circle, rgba(190,170,255,.28), rgba(20,16,50,.6) 64%); box-shadow: 0 0 0 1.5px rgba(225,215,255,.8), 0 0 18px rgba(150,120,255,.6); }
+.hud-pw.spark { left: calc(50% + clamp(56px, 17vh, 74px) * .5 + 2.2vw); }
+.hud-pw.storm { left: calc(50% + clamp(56px, 17vh, 74px) * .5 + 2.2vw + clamp(44px, 13vh, 58px) + 1.8vw); }
+.hud-pw svg { width: 58%; height: 58%; fill: #fff; filter: drop-shadow(0 0 5px #b9a6ff); }
+.hud-pw span { position: absolute; top: 100%; margin-top: 3px; font-size: 8px; letter-spacing: .28em; font-weight: 700; color: #efeaff; white-space: nowrap; text-shadow: 0 0 8px #a58cff; }
+.hud-pw.on { opacity: 1; transform: scale(1); pointer-events: auto; }
+.hud-pw:active { transform: scale(.88); }
 .hud-coach { position: absolute; top: calc(var(--safe-t) + 20vh); left: 50%; transform: translate(-50%, 8px); max-width: 78vw; padding: 1.1vh 1.6vw; font-size: clamp(11px, 3.4vh, 16px); letter-spacing: .04em; text-align: center; white-space: nowrap; opacity: 0; transition: opacity .35s, transform .35s;
   background: linear-gradient(90deg, transparent, rgba(8,12,26,.82) 12%, rgba(8,12,26,.82) 88%, transparent); color: var(--ink); }
 .hud-coach.in { opacity: 1; transform: translate(-50%, 0); }
@@ -236,3 +244,4 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 
 .hud-ann.super { color: #fff; font-size: clamp(30px, 15vh, 92px); letter-spacing: .1em; text-shadow: 0 0 40px #8fd8ff, 0 0 90px #5aa8ff, 0 0 6px #fff; }
 .hud-callout.back { color: #fff; text-shadow: 0 0 16px #8fd8ff, 0 0 4px #fff; }
+.hud-callout.storm { color: #fff; text-shadow: 0 0 18px #b48cff, 0 0 4px #fff; }
