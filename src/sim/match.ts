@@ -10,7 +10,7 @@ import { ROSTER, moveIndex, moveOf, totalFrames } from '../fighters';
 import type { MoveDef } from '../fighters/types';
 import { abs, clamp, segSegDist2 } from './fmath';
 import {
-  ACT, POWER, BAND, LV, NO_INPUT, PH, REFINE, SK, SPEED, ST, decodeStrike,
+  ACT, POWER, BAND, LV, NO_INPUT, PH, REFINE, SK, SPEED, ST, decodeStrike, encodeStrike,
   type FrameInput, type Fighter, type Match, type MatchConfig, type SimEvent,
 } from './types';
 
@@ -25,6 +25,7 @@ export const TUNE = {
   backdashFrames: 20, backdashV: 0.072, backdashGuardFrom: 15,
   slipFrames: 18, slipV: 0.07, slipStrikeFrom: 10, slipGuardFrom: 12,
   buffer: 8, refineWindow: 8,
+  superBuffer: 30, // STRIKELIGHT, drawn while it can't go yet (stunned, down, mid-dash), waits this long for its moment
   lateralTol: 0.36, trackingTol: 1.1,
   knockdownFrames: 30, getupFrames: 18, getupInvul: 18,
   guardMax: 100, guardRegen: 0.3, guardRegenDelay: 45, guardBreakFrames: 46, guardAfterBreak: 45,
@@ -57,7 +58,7 @@ function newFighter(id: number, char: number): Fighter {
     hp: def.hp, guard: TUNE.guardMax, meter: 0,
     st: ST.IDLE, stF: 0, stun: 0, move: -1, moveF: 0, moveHit: 0, speed: 0, dmgMul: 1, windF: 0, chargeF: 0,
     atkX: 1, atkZ: 0, crouch: 0, guarding: 0, juggle: 0, comboHits: 0, comboDmg: 0,
-    buf: 0, bufF: 0, bufRefine: 0, grabF: 0, sinceBlock: 999, invul: 0, slipDir: 0, walk: 0, wall: -1, flashDir: 0, flashX: 0, flashZ: 0,
+    buf: 0, bufF: 0, supF: 0, bufRefine: 0, grabF: 0, sinceBlock: 999, invul: 0, slipDir: 0, walk: 0, wall: -1, flashDir: 0, flashX: 0, flashZ: 0,
     airAttacked: 0, knockdowns: 0, lastHitBy: -1, hitDir: 0, jdir: 0,
     sparkF: 0, sparkX: 0, sparkZ: 0, sparkDX: 0, sparkDZ: 0, stormF: 0, stormX: 0, stormZ: 0,
   };
@@ -135,6 +136,27 @@ function bufferInput(f: Fighter, inp: FrameInput): void {
   }
 }
 
+const STRIKELIGHT_CODE = encodeStrike({ kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.STRIKELIGHT });
+const isStrikelight = (code: number): boolean => {
+  const c = decodeStrike(code);
+  return c.kind === SK.SUPER && c.speed === POWER.STRIKELIGHT;
+};
+
+/** STRIKELIGHT is drawn in a moment of need: under pressure, knocked down, mid-dash. The ordinary buffer would lose it
+ *  (8 frames, and a hit clears it), so a drawn bolt stays armed for half a second, through hits, stun and a knockdown,
+ *  and is put back in the buffer each frame it could go: it fires at the first moment it legally can (a reversal out
+ *  of blockstun or hitstun, on waking, out of a dash, or cancelling a strike). Any other strike drawn disarms it. */
+function armStrikelight(f: Fighter, inp: FrameInput): void {
+  if (inp.strike) f.supF = isStrikelight(inp.strike) ? TUNE.superBuffer : 0;
+  if (f.supF <= 0) return;
+  f.supF--;
+  const sup = ROSTER[f.char].moves.find((x) => x.kind === 'super');
+  if (!sup || f.meter < (sup.meterCost ?? 0)) return;
+  if (f.st === ST.GRABBED || f.st === ST.THROW || f.st === ST.KO || f.st === ST.WIN ||
+    f.st === ST.JUMP || f.st === ST.PREJUMP || f.st === ST.AIR) return;
+  f.buf = STRIKELIGHT_CODE; f.bufF = Math.max(f.bufF, 1);
+}
+
 function applyRefine(f: Fighter, how: number): boolean {
   if (f.st !== ST.ATTACK || f.move < 0 || f.moveHit !== 0) return false;
   if (f.moveF > TUNE.refineWindow) return false;
@@ -155,6 +177,7 @@ function think(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
   const hadRefine = inp.refine;
   if (inp.strike) { f.buf = inp.strike; f.bufF = TUNE.buffer; f.bufRefine = 0; }
   if (hadRefine && !applyRefine(f, hadRefine) && f.bufF > 0) f.bufRefine = hadRefine;
+  armStrikelight(f, inp);
   f.sinceBlock++;
   if (f.sinceBlock > TUNE.guardRegenDelay && f.guard < TUNE.guardMax) f.guard = Math.min(TUNE.guardMax, f.guard + TUNE.guardRegen);
 
@@ -396,6 +419,7 @@ function startStrike(m: Match, f: Fighter, o: Fighter, code: number): void {
   if (!mv) return;
   const c = decodeStrike(code);
   const idx = moveIndex(ROSTER[f.char], mv.id);
+  if (mv.kind === 'super') f.supF = 0;
   const wasJump = f.st === ST.JUMP;
   f.st = ST.ATTACK; f.stF = 0;
   f.move = idx; f.moveHit = 0; f.chargeF = 0; f.windF = 0;

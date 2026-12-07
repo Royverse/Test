@@ -203,8 +203,10 @@ export class Hud {
       });
       const full = f.meter >= TUNE.meterMax;
       s.light.classList.toggle('full', full);
+      s.light.classList.toggle('armed', full && f.supF > 0);
       if (i === 0) {
         this.boltBtn.classList.toggle('on', full && m.phase === PH.FIGHT);
+        this.boltBtn.classList.toggle('armed', full && f.supF > 0 && m.phase === PH.FIGHT);
         this.sparkBtn.classList.toggle('on', f.meter >= 100 && f.sparkF === 0 && m.phase === PH.FIGHT);
         this.stormBtn.classList.toggle('on', f.meter >= 200 && f.stormF === 0 && m.phase === PH.FIGHT);
         if (this.coaching && m.phase === PH.FIGHT) {

@@ -42,6 +42,7 @@ export interface Fighter {
   juggle: number; // juggle hits taken in the current combo
   comboHits: number; comboDmg: number;
   buf: number; bufF: number; // buffered strike command and frames it stays alive
+  supF: number; // a drawn STRIKELIGHT stays armed this many frames more, through hits and stun (see think())
   bufRefine: number; // a refine that arrived with/just after the buffered strike
   grabF: number; // frames into a throw sequence
   sinceBlock: number; // frames since this fighter last blocked (guard regenerates after a while)

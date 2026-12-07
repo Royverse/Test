@@ -68,6 +68,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .hud-bolt.on { opacity: 1; transform: scale(1); pointer-events: auto; animation: bolt-pulse 1.4s ease-in-out infinite; }
 .hud-bolt:active { transform: scale(.9); }
 @keyframes bolt-pulse { 50% { box-shadow: 0 0 0 1.5px #fff, 0 0 44px rgba(160,225,255,1); } }
+/* STRIKELIGHT drawn and waiting for its moment (stunned, down): held lit, white, steady: it will go */
+.hud-bolt.armed { opacity: 1; transform: scale(1.08); animation: none; background: radial-gradient(circle, rgba(255,255,255,.75), rgba(120,190,255,.5) 62%); box-shadow: 0 0 0 2px #fff, 0 0 52px rgba(190,235,255,1); }
+.hud-light.armed b i { animation: none; box-shadow: 0 0 12px #fff; }
+.hud-light.armed .hud-light-tag { animation: none; }
 .hud-pw { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 4vh); width: clamp(44px, 13vh, 58px); height: clamp(44px, 13vh, 58px); border-radius: 50%; display: grid; place-items: center; pointer-events: none; opacity: 0; transform: scale(.6); transition: opacity .18s, transform .25s cubic-bezier(.2,1.6,.4,1); z-index: 4;
   background: radial-gradient(circle, rgba(190,170,255,.28), rgba(20,16,50,.6) 64%); box-shadow: 0 0 0 1.5px rgba(225,215,255,.8), 0 0 18px rgba(150,120,255,.6); }
 .hud-pw.spark { left: calc(50% + clamp(56px, 17vh, 74px) * .5 + 2.2vw); }

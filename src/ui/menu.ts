@@ -123,7 +123,7 @@ export class Menus {
             <ul>
               <li><b>FLASHSTEP</b> <small>1 cell</small> Flick forward twice. She vanishes, nothing can touch her, and she steps out behind them. Strikes to the back land harder.</li>
               <li><b>FADE</b> <small>1 cell</small> Flick back twice. Gone, and well out of reach.</li>
-              <li><b>STRIKELIGHT</b> <small>full</small> Draw a bolt, a quick zigzag, or tap the ${BOLT_SVG} button. She becomes the lightning and goes straight through them, untouchable until it lands. It cuts off any strike you have started.</li>
+              <li><b>STRIKELIGHT</b> <small>full</small> Draw a bolt, a quick zigzag, or tap the ${BOLT_SVG} button. She becomes the lightning and goes straight through them, untouchable until it lands. It cuts off any strike you have started, and drawn while you're stunned or down, it goes the moment you're free.</li>
             </ul>
           </section>
           <section class="key">
