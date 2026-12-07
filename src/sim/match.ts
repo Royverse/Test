@@ -365,7 +365,12 @@ export function resolveStrike(f: Fighter, code: number): MoveDef | null {
   if (airborne) return c.kind === SK.DOWN ? id('air_axe') : id('air_kick');
   const band = c.band === BAND.HIGH ? 'high' : c.band === BAND.LOW ? 'low' : 'mid';
   switch (c.kind) {
-    case SK.TAP: return f.crouch ? id('crouch_jab') : id('jab');
+    case SK.TAP: {
+      if (f.crouch) return id('crouch_jab');
+      // a tap during a string's strike throws its next link
+      const cur = f.st === ST.ATTACK && f.move >= 0 ? def.moves[f.move] : null;
+      return cur?.chain ? id(cur.chain) : id('jab');
+    }
     case SK.HORIZ: return c.dir === f.facing ? id(`straight_${band}_l`) : id('grab');
     case SK.UP: return id('rising_l');
     case SK.DOWN: return id('overhead_l');
@@ -387,7 +392,7 @@ function startStrike(m: Match, f: Fighter, o: Fighter, code: number): void {
   f.crouch = mv.kind === 'crouch' ? 1 : 0;
   f.guarding = 0;
   // how the stroke was drawn: fast strokes start sooner but land softer, slow ones wind up bigger
-  const canSpeed = mv.kind !== 'jab' && mv.kind !== 'crouch' && mv.kind !== 'air' && mv.kind !== 'grab' && mv.kind !== 'super';
+  const canSpeed = !mv.link && mv.kind !== 'jab' && mv.kind !== 'crouch' && mv.kind !== 'air' && mv.kind !== 'grab' && mv.kind !== 'super';
   f.speed = canSpeed ? c.speed : SPEED.NORMAL;
   f.moveF = f.speed === SPEED.FAST ? 3 : 1;
   f.windF = f.speed === SPEED.SLOW ? 3 : 0;
@@ -450,6 +455,12 @@ function advanceAttack(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void 
   }
   // cancel into the next strike of a string once this one has connected
   if (mv.cancel && f.moveHit && f.bufF > 0 && f.moveF >= mv.cancel[0] && f.moveF <= mv.cancel[1]) {
+    startStrike(m, f, o, f.buf);
+    return;
+  }
+  // a string flows on even when a link whiffs, once its active frames are over: a whiffed string still ends unsafe
+  if (mv.chain && mv.cancel && !f.moveHit && f.bufF > 0 && decodeStrike(f.buf).kind === SK.TAP &&
+    f.moveF >= mv.startup + mv.active && f.moveF <= mv.cancel[1]) {
     startStrike(m, f, o, f.buf);
     return;
   }

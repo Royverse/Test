@@ -15,7 +15,7 @@ const moves: MoveDef[] = [
     startup: 10, active: 2, recovery: 10, damage: 40, chip: 0, guardDmg: 4,
     hitstun: 16, blockstun: 12, pushHit: 0.1, pushBlock: 0.14, hitstop: 5,
     limb: 'handL', windup: [0.22, 1.36], from: [0.42, 1.45], to: [0.86, 1.47], r: 0.09, advance: 0.08,
-    cancel: [12, 21], clip: 'jab', note: 'The poke. Fastest move; chains into anything on hit or block.',
+    cancel: [12, 21], chain: 'one_two', clip: 'jab', note: 'The poke. Fastest move; chains into anything on hit or block. Keep tapping for the Lantern String.',
   }),
   m({
     id: 'crouch_jab', name: 'Shin Flick', kind: 'crouch', weight: 'light', level: LV.LOW,
@@ -24,13 +24,38 @@ const moves: MoveDef[] = [
     limb: 'footL', windup: [0.15, 0.35], from: [0.4, 0.28], to: [0.92, 0.2], r: 0.1, advance: 0.05,
     note: 'Tap while crouching. A quick low that keeps standing guards honest.',
   }),
+  // ---------------------------------------------------------------- keep tapping: the Lantern String
+  m({
+    id: 'one_two', name: 'Second Spark', kind: 'straight', weight: 'light', level: LV.HIGH,
+    startup: 11, active: 3, recovery: 14, damage: 55, chip: 2, guardDmg: 6,
+    hitstun: 18, blockstun: 12, pushHit: 0.12, pushBlock: 0.16, hitstop: 6,
+    limb: 'handR', windup: [0.05, 1.42], from: [0.4, 1.48], to: [0.92, 1.5], r: 0.1, advance: 0.1,
+    cancel: [13, 25], chain: 'lantern_hook', clip: 'cross', link: true,
+    note: 'Tap again after the jab. The rear straight; the hips turn over behind it.',
+  }),
+  m({
+    id: 'lantern_hook', name: 'Lantern Hook', kind: 'hook', weight: 'light', level: LV.HIGH,
+    startup: 13, active: 3, recovery: 16, damage: 65, chip: 3, guardDmg: 8,
+    hitstun: 20, blockstun: 12, pushHit: 0.14, pushBlock: 0.18, hitstop: 7,
+    limb: 'handL', windup: [0.1, 1.42], from: [0.3, 1.47], to: [0.8, 1.45], r: 0.12, advance: 0.1,
+    tracking: true, cancel: [15, 27], chain: 'comet_spin', link: true,
+    note: 'Third tap (or a tap after the Lantern Cross). The lead hook, elbow up; it curls round a slip.',
+  }),
+  m({
+    id: 'comet_spin', name: 'Comet Spin', kind: 'hook', weight: 'heavy', level: LV.HIGH,
+    startup: 16, active: 4, recovery: 24, damage: 105, chip: 5, guardDmg: 16,
+    hitstun: 0, blockstun: 12, pushHit: 0.4, pushBlock: 0.3, hitstop: 12,
+    limb: 'handR', windup: [-0.3, 1.5], from: [0.2, 1.52], to: [0.98, 1.5], r: 0.14, advance: 0.3,
+    knockdown: true, spin: 1, link: true,
+    note: 'Fourth tap. She turns all the way round into a backfist that floors them; very unsafe if blocked.',
+  }),
   // ---------------------------------------------------------------- swipe toward: straights by band
   m({
     id: 'straight_high_l', name: 'Lantern Cross', kind: 'straight', weight: 'light', level: LV.HIGH,
     startup: 12, active: 3, recovery: 14, damage: 70, chip: 2, guardDmg: 8,
     hitstun: 18, blockstun: 12, pushHit: 0.18, pushBlock: 0.2, hitstop: 7,
     limb: 'handR', windup: [0.05, 1.42], from: [0.4, 1.48], to: [0.95, 1.5], r: 0.1, advance: 0.16,
-    heavy: 'straight_high_h', hook: 'hook_high_l', cancel: [15, 24],
+    heavy: 'straight_high_h', hook: 'hook_high_l', cancel: [15, 24], chain: 'lantern_hook',
     clip: 'cross', note: 'Upper-third swipe toward. A fast high; ducks under it lose to its follow-ups.',
   }),
   m({

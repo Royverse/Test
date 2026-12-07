@@ -12,8 +12,11 @@ Health 1000 · walk 1.92 m/s forward, 1.56 m/s back
 
 | Move | How | Height | Dmg | Startup | Active | Recovery | On hit | On block | Notes |
 |---|---|---|---:|---:|---:|---:|---:|---:|---|
-| **Spark Jab** `jab` | tap | high | 40 | 10 | 2 | 10 | +5 | +1 | The poke. Fastest move; chains into anything on hit or block. |
+| **Spark Jab** `jab` | tap | high | 40 | 10 | 2 | 10 | +5 | +1 | The poke. Fastest move; chains into anything on hit or block. Keep tapping for the Lantern String. |
 | **Shin Flick** `crouch_jab` | tap while crouching | low | 35 | 11 | 2 | 13 | +1 | -3 | Tap while crouching. A quick low that keeps standing guards honest. |
+| **Second Spark** `one_two` | swipe toward / away (band = screen third) | high | 55 | 11 | 3 | 14 | +2 | -4 | Tap again after the jab. The rear straight; the hips turn over behind it. |
+| **Lantern Hook** `lantern_hook` | bend the swipe | high | 65 | 13 | 3 | 16 | +2 | -6 | Third tap (or a tap after the Lantern Cross). The lead hook, elbow up; it curls round a slip. *homing* |
+| **Comet Spin** `comet_spin` | bend the swipe, long (heavy) | high | 105 | 16 | 4 | 24 | KD | -15 | Fourth tap. She turns all the way round into a backfist that floors them; very unsafe if blocked. *knocks down* |
 | **Lantern Cross** `straight_high_l` | swipe toward / away (band = screen third) | high | 70 | 12 | 3 | 14 | +2 | -4 | Upper-third swipe toward. A fast high; ducks under it lose to its follow-ups. |
 | **Heartline** `straight_mid_l` | swipe toward / away (band = screen third) | mid | 65 | 13 | 3 | 15 | +2 | -6 | Middle-third swipe toward. A body blow that hits crouchers. |
 | **Ankle Flick** `straight_low_l` | swipe toward / away (band = screen third) | low | 55 | 14 | 3 | 17 | -3 | -9 | Lower-third swipe toward. A kick at the ankles; crouch guard stops it. |

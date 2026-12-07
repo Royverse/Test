@@ -109,7 +109,7 @@ export class Menus {
           <section>
             <h3>Right thumb: your strikes</h3>
             <ul>
-              <li><b>Tap</b> for a jab: the fastest thing you have.</li>
+              <li><b>Tap</b> for a jab: the fastest thing you have. <b>Keep tapping</b> on the beat for the Lantern String: jab, cross, lead hook, then a spinning backfist that floors them.</li>
               <li><b>Swipe</b> toward or away: a straight. The third of the screen you cross picks the height: high, mid or low.</li>
               <li><b>Up</b> for a rising strike, <b>down</b> for an overhead. Swipe back toward yourself, close in, to grab.</li>
               <li>Keep the swipe going and it turns <b>heavy</b>; bend it into a <b>hook</b> that chases a slip; hold still at the end to <b>charge</b>.</li>

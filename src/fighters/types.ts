@@ -43,6 +43,10 @@ export interface MoveDef {
   chargeable?: boolean;
   /** frames (inclusive) where another strike may cancel this one once it has connected */
   cancel?: [number, number];
+  /** a string: a tap during this move's cancel window (on hit, on block, or once it has whiffed) throws this next */
+  chain?: string;
+  /** a link of a string: reached only by tapping on, never drawn on its own (so never sped up by a fast stroke) */
+  link?: boolean;
   /** refine targets: a longer stroke upgrades to `heavy`, a bent stroke to `hook` */
   heavy?: string;
   hook?: string;

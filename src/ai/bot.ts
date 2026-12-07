@@ -49,6 +49,7 @@ export class Bot {
   private lastGrabSeen = -1;
   private pendingAct: { at: number; act: number } | null = null;
   private cashedHit = -1;
+  private chainMove = -1;
   /** counts of what it chose, for the balance runner */
   usage: Record<string, number> = {};
   oppBlocks = 0;
@@ -67,6 +68,15 @@ export class Bot {
     this.seen.push({ st: op.st, stF: op.stF, move: op.move, moveF: op.moveF, u, py: op.py, crouch: op.crouch, guarding: op.guarding, frame: m.frame });
     if (this.seen.length > 40) this.seen.shift();
     if (m.phase !== PH.FIGHT || m.hitstop > 0) return this.input.take();
+    // strings: on the last active frame of a link, decide whether to tap on into the next (more often when it landed)
+    if (me.st === ST.ATTACK && me.move >= 0) {
+      const mv = ROSTER[me.char].moves[me.move];
+      if (mv.chain && me.moveF >= mv.startup + mv.active - 1 && this.chainMove !== me.move) {
+        this.chainMove = me.move;
+        const want = me.moveHit === 1 ? this.lv.combo : me.moveHit ? this.lv.combo * 0.4 : this.lv.aggression * 0.25;
+        if (this.r() < want) this.input.push({ k: 'strike', cmd: { kind: SK.TAP, band: BAND.MID, dir: me.facing, speed: SPEED.NORMAL } });
+      }
+    } else this.chainMove = -1;
 
     const view = this.seen[Math.max(0, this.seen.length - 1 - this.lv.reaction)];
     const dist = Math.abs(u);
