@@ -14,14 +14,17 @@ const TIPS = [
   TOUCH ? 'Swipe to strike. The way you swipe is the strike you throw.' : 'Hold a strike key for the heavy one. Keep holding to charge it.',
 ];
 export type Quality = 'auto' | 'lite' | 'medium' | 'high';
+/** who a first visit fights as: Roy (the game's maker fights as himself); the pick on the title screen changes it */
+export const DEFAULT_FIGHTER = Math.max(0, ROSTER.findIndex((d) => d.id === 'roy'));
+
 export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number; fighter: number }
 
 const KEY = 'strikelight.settings.v1';
 export function loadSettings(): Settings {
-  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2, fighter: 0 };
+  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2, fighter: DEFAULT_FIGHTER };
   let s = d;
   try { s = { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode */ }
-  if (!(s.fighter >= 0 && s.fighter < ROSTER.length)) s.fighter = 0;
+  if (!(s.fighter >= 0 && s.fighter < ROSTER.length)) s.fighter = DEFAULT_FIGHTER;
   return s;
 }
 export function saveSettings(s: Settings): void {
