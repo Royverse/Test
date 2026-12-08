@@ -353,6 +353,23 @@ def features(head, edges):
     move(0.0, 1.579, 0.013, (0.0, -0.001, 0.0012), aniso=(1.3, 1.0, 1.0))  # tipped up a touch: the nostrils show
     move(0.019, 1.5725, 0.014, (0.0009, -0.0008, 0.0))  # the wings, round, flaring gently into the cheeks
     push(0.0, 1.600, 0.013, -0.0016, aniso=(1.0, 1.0, 1.4))
+    # then the head sheet's button nose (its profile and front view): shorter and turned up, the tip and the
+    # columella lifted, the wings a quarter as much, the lower bridge shortened; a touch narrower
+    nose = diffuse(face_set_verts(head, {FS_NOSE}).astype(float), edges, 3)
+    zr, xr = S.V[:, 2], np.abs(S.V[:, 0])
+    # (the nose's face set stops just over the tip: the lift is carried on up the bridge's middle and faded out there
+    # over 3 cm, so nothing above the tip is bunched into a shelf)
+    bridge = (1 - smoothstep(0.008, 0.02, xr)) * smoothstep(1.582, 1.592, zr) * smoothstep(-0.04, -0.06, S.V[:, 1])
+    lift = (NOSE_LIFT * np.maximum(nose, bridge) * smoothstep(1.555, 1.566, zr) * (1 - smoothstep(1.588, 1.622, zr))
+            * (1 - NOSE_WING_LAG * smoothstep(0.008, 0.02, xr)))
+    V[:, 2] += lift
+    V[:, 0] -= S.V[:, 0] * NOSE_NARROW * nose * (1 - smoothstep(1.60, 1.615, zr))
+    # one broad bulb, as the sheet's front view: the tip ball wider, and the grooves between it and the wings filled, so
+    # the tip and the wings read as one nose, not a ridge between two lobes
+    widen(0.0, 1.5815, 0.013, NOSE_BALL, aniso=(1.2, 1.0, 0.9))
+    # (beside the tip, not the nostrils)
+    w = nose * smoothstep(0.004, 0.009, xr) * (1 - smoothstep(0.02, 0.026, xr)) * smoothstep(1.575, 1.581, zr)
+    V = soft_fill(V, S.N, edges, w, iters=NOSE_GROOVE_FILL, lam=0.6, inward=0.2)
     # the mouth: wider (his corners are at x = ±0.0405)
     widen(0.0, 1.548, 0.05, 1.12, aniso=(1.3, 1.0, 0.5))
     # the smile: the corners drawn up and back into the cheeks, the cheeks lifted and full
@@ -366,7 +383,6 @@ def features(head, edges):
     # fuller lips
     #   (moved forward, not along their normals: pushed along the normals, the lips cross where they meet)
     move(0.0, 1.5535, 0.021, (0.0, -0.0034, 0.0), aniso=(1.8, 1.0, 0.45))
-    move(0.0, 1.5515, 0.02, (0.0, -0.0022, 0.0), aniso=(1.9, 1.0, 0.28))  # the upper lip's own roll, under the bow
     move(0.0, 1.5395, 0.022, (0.0, -0.0058, 0.0), aniso=(1.6, 1.0, 0.55))
     # a round, soft chin, broad; the soft crease under the lower lip
     push(0.0, 1.508, 0.026, 0.003, aniso=(1.15, 1.0, 1.1))
@@ -394,13 +410,72 @@ def features(head, edges):
          * smoothstep(-0.02, -0.04, S.V[:, 1]) * (1 - np.clip(keep * 2.5, 0, 1)))
     V = soft_fill(V, S.N, edges, w, iters=60, lam=0.5)
     V = round_face(V, diffuse(face_set_verts(head, {FS_EARS}).astype(float), edges, 3))
-    # his dimple: one, on his left cheek, out from the mouth corner (the sheet: a short upright crescent at x 0.067,
-    # z 1.5535 in this frame), not a fold round the mouth
-    push(0.0667, 1.5535, 0.0065, -0.0011, aniso=(0.55, 1.0, 1.25), sym=False)
     V = profile(V, S.N, head, edges)
+    V = close_lips(V, head)
+    V = dimple(V, head)
     V = round_forehead(V)
     V = throat(V)
     set_co(head, V)
+
+
+def dimple(V, head):
+    """his dimple, on the cheek out from the mouth corner, not at the mouth: the head sheet's crescent (called out on his
+    left cheek, the viewer's right; a fainter one shows on his right), cut as a narrow groove into the surface as it
+    finally stands, deepest in its middle"""
+    set_co(head, V)
+    S = Surface(head)
+    zs = np.linspace(DIMPLE_CURVE[0][1], DIMPLE_CURVE[-1][1], 13)
+    xs = np.interp(zs, [z for _, z in DIMPLE_CURVE], [x for x, _ in DIMPLE_CURVE]) + DIMPLE_OUT
+    V = V.copy()
+    for side, depth in ((1, DIMPLE_CUT[0]), (-1, DIMPLE_CUT[1])):
+        w = np.zeros(len(V))
+        for i, (x, z) in enumerate(zip(xs, zs)):
+            c, _ = S.front(side * x, z)
+            taper = math.sin(math.pi * (i + 0.5) / len(zs)) ** 0.8
+            w = np.maximum(w, taper * falloff(V, c, DIMPLE_CUT[2], (1.0, 1.6, 1.0)))
+        V -= S.N * (depth * w)[:, None]
+    return V
+
+
+def close_lips(V, head):
+    """the lips together: his head sheet's closed smile has a soft line where they meet, not a parted mouth (the base's
+    lips stand a little apart through the middle, and the gap renders black). Each column's gap, found by rays from the
+    front, is pinched shut about its middle, the move fading a few millimetres above and below"""
+    set_co(head, V)
+    S = Surface(head)
+    xs = np.arange(0.0, 0.0381, 0.002)
+    zc, half = [], []
+    for x in xs:
+        z0 = np.interp(x, (0.0, 0.021, 0.036), LIP_LINE)
+        zz = np.arange(z0 - 0.005, z0 + 0.005, 0.0001)
+        ys = []
+        for z in zz:
+            loc, _ = S.front(x, z)
+            ys.append(loc[1] if loc is not None and np.isfinite(loc).all() else 1.0)
+        ys = np.array(ys)
+        deep = ys > ys.min() + LIP_HOLE  # a ray that went in past the lips: the gap
+        if deep.any():
+            k = np.where(deep)[0]
+            zc.append(0.5 * (zz[k[0]] + zz[k[-1]])); half.append(0.5 * (zz[k[-1]] - zz[k[0]]) + 0.0001)
+        else:
+            zc.append(zz[ys.argmax()]); half.append(0.0)
+    zc, half = gauss(np.array(zc), 1.0), gauss(np.array(half), 1.0)
+    print("lips: gap", " ".join(f"{2 * h * 1000:.1f}" for h in half), "mm, x 0..0.038")
+    ax = np.abs(V[:, 0])
+    c = np.interp(ax, xs, zc); a = np.interp(ax, xs, half, right=0.0)
+    s = V[:, 2] - c
+    k = np.exp((a / LIP_PINCH) ** 2)
+    V = V.copy()
+    V[:, 2] -= s * k * np.exp(-(s / LIP_PINCH) ** 2) * np.minimum(a / 0.0003, 1.0) * (1 - smoothstep(0.036, 0.042, ax))
+    # and the sheet's profile: a thin upper lip, the lower lip fuller, rolled out at its top (it stands in front of the
+    # upper), its foot set back into the crease above the chin
+    # (by place, not by the base's lip face sets: those are the lips' inner faces)
+    lo = smoothstep(-0.100, -0.110, V[:, 1]) * (1 - smoothstep(0.0, 0.0012, V[:, 2] - c))
+    d = np.clip(c - V[:, 2], 0, None)
+    wx = 1 - smoothstep(0.018, 0.038, ax)
+    V[:, 1] -= LIP_LOWER_OUT * lo * wx * np.clip(1 - (d / 0.007) ** 2, 0, 1) ** 2
+    V[:, 1] += LIP_LOWER_FOOT * lo * wx * np.exp(-((d - 0.0085) / 0.003) ** 2)
+    return V
 
 
 # The cheeks' and jaw's cross-section. His head sheet shows the one dimple from both sides (front-on at x 0.0653,
@@ -490,6 +565,22 @@ def round_face(V, ear):
 # A small round button nose; the nose's top and its tip measured off the sheet's profile
 NOSE_TOP = (-0.118, 1.6017)  # (y, z) where the nose leaves the bridge
 NOSE_DEPTH = 0.47  # its projection, in front of the top (its length, front-on, is already his)
+# his dimple's crescent, (x, z) here, top to bottom (the head sheet's front view, game x 0.097, z 1.492 down to 0.0895,
+# 1.4805), and its cut: depth on his left, on his right, and the groove's half-width (m). The line is laid DIMPLE_OUT
+# further out than the sheet's: the cut moves the cheek in along its normal, toward the face's middle, and the groove
+# then reads front-on where the sheet draws it
+DIMPLE_CURVE = [(0.0688, 1.5570), (0.0677, 1.5556), (0.0658, 1.5536), (0.0645, 1.5519), (0.0639, 1.5502), (0.0635, 1.5489)]
+DIMPLE_OUT = 0.003
+DIMPLE_CUT = (0.0026, 0.0013, 0.0055)
+# the lips' meeting line, here, at x 0, 0.021 and 0.036 (the head sheet's, measured front-on), what counts as a ray gone
+# in between them (m deeper than the lips), and how far above and below it the pinch that closes them reaches
+LIP_LINE, LIP_HOLE, LIP_PINCH = (1.5446, 1.5460, 1.5471), 0.006, 0.0025
+LIP_LOWER_OUT, LIP_LOWER_FOOT = 0.0033, 0.0012  # the lower lip's top brought forward, its foot back (m)
+# the tip turned up (m): the head sheet's views disagree by a few millimetres below the eyes (its front view seems shot
+# from a little above), so the lift is the one that gives his profile's tip-to-lips distance (53 mm in the game's frame)
+# with the lips where the front view has them; the wings' share held back; the x scale taken off
+NOSE_LIFT, NOSE_WING_LAG, NOSE_NARROW = 0.0035, 0.75, 0.04
+NOSE_BALL, NOSE_GROOVE_FILL = 1.3, 40  # the tip ball's widening, and smoothing passes over the grooves beside it
 # how far the lips, chin and double chin sit back of the base's, by height (from the sheet's profile; >0 is back)
 FACE_BACK = [(1.478, 0.0), (1.488, 0.006), (1.4967, 0.0095), (1.5024, 0.0068), (1.5081, 0.005), (1.5138, 0.0027),
              (1.5194, 0.0006), (1.5251, 0.0), (1.528, 0.0015), (1.5336, 0.0075), (1.5393, 0.0085), (1.545, 0.0085),

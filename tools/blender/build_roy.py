@@ -65,7 +65,7 @@ def skin_material():
     L.new(tc.outputs["Object"], nz.inputs["Vector"])
     var = N.new("ShaderNodeMapRange"); var.inputs["To Min"].default_value = 0.94; var.inputs["To Max"].default_value = 1.05
     L.new(nz.outputs["Fac"], var.inputs["Value"])
-    c = _mix(N, L, srgb(SKIN), srgb("#85503F"), sep.outputs["Red"])  # upper lip
+    c = _mix(N, L, srgb(SKIN), srgb("#8C4C40"), sep.outputs["Red"])  # upper lip (the head sheet's: a touch redder than the skin round it)
     c = _mix(N, L, c, srgb("#A0645A"), sep.outputs["Green"])  # lower lip
     # stubble: the lineup cut crisp per pixel (its distance, interpolated, then a 0.8 mm step), times the fade; the
     # fade's fine dots: each 1 mm cell a little more or less dense, most where the fade is half (the skin between)
@@ -136,7 +136,7 @@ def skin_material():
     tipm = N.new("ShaderNodeMapRange"); tipm.inputs["From Min"].default_value = 0.008; tipm.inputs["From Max"].default_value = 0.018
     tipm.inputs["To Min"].default_value = 0.44; tipm.inputs["To Max"].default_value = 0.52
     L.new(tip.outputs["Value"], tipm.inputs["Value"])
-    r = _mix(N, L, tipm.outputs["Result"], 0.3, sep.outputs["Green"], "FLOAT")
+    r = _mix(N, L, tipm.outputs["Result"], 0.4, sep.outputs["Green"], "FLOAT")  # satin, as the sheet's: no hard glints
     r = _mix(N, L, r, 0.9, sep.outputs["Blue"], "FLOAT")
     r = _mix(N, L, r, 0.9, ca.outputs["Alpha"], "FLOAT")  # the brows: matte hair
     L.new(r, b.inputs["Roughness"])
@@ -578,6 +578,8 @@ def body_lookdev(path):
     lookdev_render(base + "_hside.png", (-6.0, 0.0, 1.55), (0, 0, 1.55), ortho=hw, res=hres, samples=smp)
     lookdev_render(base + "_hfront.png", (0, -6.0, 1.55), (0, 0, 1.55), ortho=hw, res=hres, samples=smp)
     lookdev_render(base + "_h34.png", (-0.8, -1.39, 1.6), (0, 0, 1.56), res=(400 * s, 400 * s), samples=smp)
+    if os.environ.get("ROY_ZOOM"):  # look-dev: the lower face close, front-on (0.25 mm a pixel), for the mouth and dimple
+        lookdev_render(base + "_hzoom.png", (0, -6.0, 1.49), (0, 0, 1.49), ortho=0.2, res=(800, 800), samples=smp)
     if os.environ.get("ROY_HAND"):  # look-dev: his right hand, close, front-on and from his right side
         hc = (RB.V_("wrist.R") + RB.V_("handTip.R")) / 2
         lookdev_render(base + "_handf.png", (hc.x, -6.0, hc.z), (hc.x, 0, hc.z), ortho=0.36, res=(360 * s, 360 * s), samples=smp)
