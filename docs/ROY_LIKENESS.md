@@ -1,10 +1,14 @@
 # Roy: likeness reference
 
-The source of truth for ROY's model is his portrait (a stylised 3D render of him). His photos back it up: the build, the
-smile, the glasses, the watch, and the navy polo and jeans that are his second colourway.
+The source of truth for ROY's model is now his own character sheets: a head sheet (left, front and right views, with
+the cut, the glasses, the nose and the dimple called out) and a full-body turnaround, both stylised 3D renders of him.
+They are his likeness, so they are not in the repository; the numbers below are measured off them. His portrait (a
+1024 px stylised render) and his photos came first and still back them up: the build, the smile, the watch, and the
+navy polo and jeans that are his second colourway.
 
-The breakdown below is Roy's own. Measurements are taken off the portrait, which is 1024 px square. Chin to the top of
-the hair is 390 px, and that is 0.25 m on the model (0.641 mm per px). The face's centre line is at x = 512.5 px. In
+The head is modelled in the portrait's frame. Chin to the top of the hair is 0.25 m there (the portrait's 390 px, 0.641
+mm per px). The game scales it by 1.41 onto the body (roy_body.HEAD_M), which is the head sheet's own scale: 0.4 mm per
+px, z = 1.75 at sheet row 268, front view centred on column 1216. So a head-frame z is game z / 1.41 + 0.4989. In
 Blender, z is up, he faces −Y, and +X is his left, which is the viewer's right.
 
 ## 1. Style, proportions, lighting
@@ -40,11 +44,12 @@ Blender, z is up, he faces −Y, and +X is his left, which is the viewer's right
 
   The face is nearly straight-sided from the temples to the cheeks. Below the mouth it rounds in to a soft jaw.
 - **Forehead:** about 30% of the face's height. It is broad, curves gently across, and is flat in profile.
-- **Cheeks and dimples:**
-  - The cheeks are full, rounded buccal pads.
-  - There are two deep dimples, shaped like vertical crescents, just outboard of the mouth corners. They sit at
-    x ≈ ±0.058 and run from about 12 mm above the lip line to 8 mm below it. The one on his left (the viewer's right)
-    is the clearer of the two.
+- **Cheeks and dimple:**
+  - The cheeks are full, rounded buccal pads, and the face turns round them: no flat front with square corners.
+  - There is one dimple, on his left cheek (the viewer's right), a short upright crescent out from the mouth corner.
+    The head sheet shows it from both sides, so it fixes the cheek in depth: x 0.0653, y −0.0833, z 1.5549. Each row of
+    the cheeks and jaw is a superellipse about its widest point through that surface (an exponent of about 1.9 there,
+    easing to the forehead's 2.6 over the brows): roy_base.round_face.
 - **Jaw and chin:**
   - The jaw is soft and round, with no angle at its corner.
   - The chin is rounded and slightly prominent. There is a gentle horizontal crease just under the lower lip, at
@@ -55,12 +60,12 @@ Blender, z is up, he faces −Y, and +X is his left, which is the viewer's right
 
 | Feature | Measured | Notes |
 | --- | --- | --- |
-| Eyes | centres at x = ±0.0395, z = 1.611 (portrait y 276); openings 0.036 wide × 0.0147 tall; inner corners 0.046 apart | Large, stylised eyes (about 1.25× real), a rounded almond. They look straight out, irises centred. The upper lid arcs; the lower lid is fuller, pushed up a little by the smile. A distinct upper-lid crease, and a clean dark lash line without separate lashes. |
-| Irises | about 0.018–0.02 across (about 55–60% of the opening's width) | Warm amber-brown (#8B4A1A), with a lit crescent below (#B56B2A), a dark limbal ring (#2B1508) and a large black pupil. Catchlights: a big round one up and to the viewer's right of the pupil, and a tiny one opposite it. |
+| Eyes | centres at x = ±0.0395, z = 1.611 (portrait y 276); openings 0.036 wide × 0.0147 tall; inner corners 0.046 apart | Large, stylised eyes (about 1.25× real), a rounded almond. They look straight out, irises centred. The upper lid is one round arc, highest a little inboard of the iris's middle and just over its top (not tented to a point, not standing clear of the iris); the lower lid is fuller, pushed up a little by the smile. A distinct upper-lid crease, and a clean dark lash line without separate lashes. |
+| Irises | about 0.018–0.02 across (about 55–60% of the opening's width) | Saturated amber-brown (#A0530F; the head sheet's lit lower iris renders as about #B16321), with golden streaks (#C0701C), a dark limbal ring (#2B1508) and a large black pupil. Catchlights: a big round one up and to the viewer's right of the pupil, and a tiny one opposite it. |
 | Brows | x 0.022 → 0.064, centred at z ≈ 1.637, about 5.8 mm thick | Medium thickness and neat, tapering softly at the outer ends, with a gentle low arch. They sit just above the glasses' top wire. Colour #1E1512. |
 | Nose | wings 0.056 across (±0.028); tip ball about 0.029 across, centred at z ≈ 1.582; base at z ≈ 1.568 | A broad, soft, rounded button nose: wider at the nostrils than the inner corners of the eyes. The bridge is low and wide, with no ridge. A gentle concave slope runs into a full, bulbous tip. The wings flare softly, and the nostrils show front-on as recessed dark ovals. |
 | Mouth | corners at x = ±0.0405 (z 1.5505, slightly up); lip line z 1.5476; top of the upper lip z 1.5554; bottom of the lower lip z 1.5317 | Full, pillowy lips in a closed, warm smile. The upper lip is about 7.8 mm tall, with a wide, soft Cupid's bow, muted plum-brown (#6A3B2E). The lower lip is about 16 mm tall, fuller and rounder, a lighter warm rose-brown (#9E6354) with a satin highlight. |
-| Ears | from z 1.614 (the eye line) down to z 1.557 (the base of the nose); out to x = ±0.0995 | Small to medium, tucked fairly close to the head. A rounded helix, soft lobes, and warm translucency at the rims. |
+| Ears | from z 1.6195 (the eye line) down to z 1.5625 (the base of the nose); out to x ≈ ±0.097 (the head sheet: lobes standing out a little more than the tops) | Small to medium, tucked fairly close to the head. A rounded helix, soft lobes, and warm translucency at the rims. |
 
 ## 4. Hair and fade
 
@@ -79,19 +84,21 @@ Blender, z is up, he faces −Y, and +X is his left, which is the viewer's right
 
 ## 5. Glasses
 
-- **Frame:** a thin-wire navigator/aviator hybrid with a double bridge. The wire is about 2 mm thick, in dark gunmetal
-  or satin charcoal (#2B2D30, metallic 0.85, roughness 0.30).
+Measured off the head sheet's front view, the rim wire found by colour (grey metal against warm skin) row by row.
+
+- **Frame:** a thin-wire navigator with a double bridge. The wire is fine (0.75 mm radius here, 2 mm across in the
+  game), in gunmetal (#5A5C61, metallic 0.85, roughness 0.32).
 - **Lenses:**
-  - Large, soft squircles, with a slight downward teardrop at the outer bottom corner.
-  - Each spans x 0.011 → 0.0745 and z 1.583 → 1.631, so it covers from just under the brows to the upper cheek and the
-    middle of the nose.
+  - A straight top at z 1.6301 with small rounded corners (radius 0.0071); upright sides at x 0.0092 and 0.0716,
+    down to z 1.6088; then the bottom is one broad U, a half superellipse (exponent 2.3) down to z 1.584 at x 0.0404.
+  - So each covers from just under the brows to the upper cheek and the middle of the nose.
   - Clear glass: transmission 1.0, IOR 1.5, roughness 0.02, a subtle fresnel reflection and no tint.
 - **Bridges:**
-  - A straight upper brow bar at z 1.6335, running across x ±0.036.
-  - A gently arched lower bridge at z ≈ 1.622, resting on the upper nose.
+  - A straight brow bar at the lenses' top (z 1.6307), running into them.
+  - A low arched bridge over the nose: z 1.6213 at the middle, 1.6189 where it meets the rims.
   - Small clear nose pads.
-- **Temples:** endpieces leave the outer rims at z 1.619 (about 12 mm below the lens tops). They go out to x = ±0.0815,
-  then a hinge, then the arms run back over the ears.
+- **Temples:** endpieces leave the top of the outer rims at z 1.6225 and go out to x ±0.083, then a hinge, then the
+  arms run back over the ears.
 
 ## 6. Skin
 

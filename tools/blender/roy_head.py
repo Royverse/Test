@@ -9,6 +9,7 @@
 #   4. the brows, the lash line along each upper lid's real margin, the eyeballs where the base's were.
 # Blender axes: Z up, he faces -Y, +X is his left (the viewer's right in the portrait).
 import math
+import os
 import bmesh
 import bpy
 import numpy as np
@@ -51,13 +52,17 @@ def build_skin(quick=False):
     ear_front = ears[np.argmin(ears[:, 1])]
     STATE["phi_sideburn"] = _phi(Vector((ear_front[0], ear_front[1] - 0.006, 1.618)))  # just in front of the ear
     # the temple edge as bearings round the head, height by height
-    STATE["temple"] = (np.array([z for z, _ in TEMPLE]), np.array([_phi(S.front(x, z)) for z, x in TEMPLE]))
+    side = lambda y, z: S.side(1, y, z)
+    STATE["temple"] = (np.array([z for z, _ in TEMPLE]), np.array([_phi(side(y, z)) for z, y in TEMPLE]))
+    # the fade's lines as bearings round the head (side-on positions onto the skin), then on round to the back
+    fp = [_phi(side(y, (zz[0] + zz[-1]) / 2)) for y, zz in FADE_SIDE]
+    STATE["fade"] = (np.array(fp + [math.pi]), np.array([zz for _, zz in FADE_SIDE] + [FADE_BACK]))
     back = S.hit((0, 1.0, 1.64), (0, -1, 0))[0]  # the back of the skull, for the hair's dome
     STATE["skull_back"] = back.y if back is not None else 0.1
     S.free()
     paint_skin(head)
     log("lineup bearings: corner", round(STATE["phi_corner"], 3), "temple", np.round(STATE["temple"][1], 3),
-        "sideburn", round(STATE["phi_sideburn"], 3))
+        "sideburn", round(STATE["phi_sideburn"], 3), "fade", np.round(STATE["fade"][0], 3))
     log("skin", len(head.data.polygons), "eyes", tuple(round(v, 4) for v in ec[0]), "r", round(r, 4),
         "nose tip y", round(NOSE_TIP_Y, 4), "skull back", round(STATE["skull_back"], 4))
     return head
@@ -70,16 +75,45 @@ def build_skin(quick=False):
 # sideburn; and a skin fade round the sides and back, long and even: the coils stop at z ~1.668, the stubble thins from
 # there (half by about 1.646) to bare skin at 1.612 just above the ears, a little lower behind. The fade is painted on the skin (stubble); the coils
 # are real geometry, rooted in the full hair.
-HAIRLINE = lambda x: 1.6918 - 2.75 * x * x  # the lineup front-on: 1.6918 at the centre, 1.681 at the corners
-CORNER_X = 0.0625
-# the temple edge front-on, (z, x), off the portrait's lit side: from the corner it drops nearly straight, so his
-# forehead is framed by hair down to the glasses' hinges, not cut away
-TEMPLE = [(1.612, 0.075), (1.62, 0.074), (1.64, 0.0715), (1.66, 0.0697), (1.669, 0.0685), (1.677, 0.0665),
-          (1.681, 0.0625)]
-# the fade's coverage against height on the side (the portrait, 4-18 px in from the outline, both sides):
-# 0 bare skin -> 1 full hair, over t = 0 (the fade's foot) .. 1 (its top)
-FADE_T = np.array([0.0, 0.125, 0.28, 0.44, 0.59, 0.75, 0.875, 1.0])
-FADE_C = np.array([0.0, 0.15, 0.28, 0.45, 0.68, 0.85, 0.95, 1.0])
+# Measured off his head sheet (front view and left view, 0.4 mm a pixel, in this frame through roy_body.HEAD_M): the
+# lineup is nearly level across the forehead (1.6907 at the middle), rounding down to crisp corners at x +-0.065
+# (z 1.6773). Side-on (the left view, where a stubbled pixel shows the stipple's fine texture and clean skin doesn't),
+# the temple edge drops from the corner almost straight down, bowing a touch forward at about 1.65, then from 1.648
+# runs back and down as the sideburn's front edge to its foot at 1.602, just in front of the ear.
+HAIRLINE = lambda x: 1.6907 - 0.0117 * (np.abs(x) / 0.0624) ** 3.3
+CORNER_X = 0.065
+# the temple edge and the sideburn's front edge, side-on: (z, y) on the side of the head
+TEMPLE = [(1.6017, -0.0252), (1.6053, -0.028), (1.6088, -0.0309), (1.6123, -0.033), (1.6159, -0.0365), (1.623, -0.0394),
+          (1.6301, -0.0408), (1.6336, -0.0436), (1.6372, -0.0457), (1.6407, -0.0493), (1.6443, -0.0535),
+          (1.6478, -0.0571), (1.6514, -0.0599), (1.6584, -0.0592), (1.6655, -0.0564), (1.6726, -0.0543),
+          (1.6773, -0.0546)]
+# the fade, side-on, column by column (y on the side of the head): the heights where the hair is full, three
+# quarters, half, a quarter and gone, off the sheet's left view (the stubble's darkness against the skin beside it).
+# It runs long: from full under the coils at ~1.68 down to the top of the ear, thinning slowly toward the end; in
+# front of the ear the sideburn's light stubble reaches 1.60; behind the ear it drops lower, to the nape at the back.
+FADE_LEVELS = np.array([1.0, 0.75, 0.5, 0.25, 0.0])
+FADE_SIDE = [(-0.0422, (1.6833, 1.6755, 1.6627, 1.6521, 1.6322)), (-0.028, (1.6797, 1.6712, 1.6627, 1.645, 1.6017)),
+             (-0.0138, (1.6797, 1.6641, 1.6549, 1.6358, 1.6088)), (0.0074, (1.6726, 1.6606, 1.6421, 1.6209, 1.5982)),
+             (0.0216, (1.6655, 1.6506, 1.628, 1.6088, 1.5875)), (0.0358, (1.662, 1.6421, 1.623, 1.6017, 1.5783))]
+FADE_BACK = (1.6584, 1.6336, 1.6138, 1.5946, 1.5662)  # straight behind: the silhouette's dark edge
+
+
+def _pchip(x, xk, yk):
+    """a monotone cubic through each row's knots (xk: n x k, rising; yk: k), flat beyond the ends: the fade's density
+    between its levels, smooth, with no kink at a level and no overshoot"""
+    n, kk = xk.shape
+    h = np.maximum(np.diff(xk, axis=1), 1e-6); d = np.diff(yk)[None, :] / h
+    m = np.zeros((n, kk))
+    w1, w2 = 2 * h[:, 1:] + h[:, :-1], h[:, 1:] + 2 * h[:, :-1]
+    ok = d[:, :-1] * d[:, 1:] > 0
+    m[:, 1:-1] = np.where(ok, (w1 + w2) / np.where(ok, w1 / np.where(ok, d[:, :-1], 1) + w2 / np.where(ok, d[:, 1:], 1), 1), 0)
+    x = np.clip(x, xk[:, 0], xk[:, -1])
+    k = np.clip((x[:, None] >= xk[:, 1:]).sum(1), 0, kk - 2)
+    r = np.arange(n)
+    t = (x - xk[r, k]) / h[r, k]
+    t2, t3 = t * t, t * t * t
+    return ((2 * t3 - 3 * t2 + 1) * yk[k] + (t3 - 2 * t2 + t) * h[r, k] * m[r, k] + (-2 * t3 + 3 * t2) * yk[k + 1]
+            + (t3 - t2) * h[r, k] * m[r, k + 1])
 
 
 def _phi(p):
@@ -92,35 +126,57 @@ def bearing(P):
     return np.abs(np.arctan2(P[:, 0], -(P[:, 1] - HEAD_C.y)))
 
 
-def lineup(P, phi):
-    """1 where the lineup lets hair grow, 0 on clean skin, with a crisp edge (0.8 mm): across the front (inside the
-    corners) the hairline; from each corner the temple edge drops almost straight down (measured: TEMPLE) to the
-    sideburn's foot; behind it, and on the sides and back, only the fade decides"""
+def lineup_sd(P, phi):
+    """how far inside the lineup each point is (m; + where hair may grow, - on clean skin): across the front (inside
+    the corners) the hairline; from each corner the temple edge (measured: TEMPLE) down to the sideburn's foot; below
+    and behind it, and on the sides and back, only the fade decides. A distance, not a mask, so the skin shader can
+    cut it crisp between the vertices (a straight edge across each triangle, not a vertex-coloured staircase)"""
     z = P[:, 2]
-    front = np.clip((z - HAIRLINE(np.minimum(np.abs(P[:, 0]), CORNER_X))) / 0.0008 + 0.5, 0, 1)
+    front = z - HAIRLINE(np.minimum(np.abs(P[:, 0]), CORNER_X))
     tz, tp = STATE["temple"]
-    above = np.clip((z - tz[-1]) / 0.0008 + 0.5, 0, 1)
-    behind = np.clip((phi - np.interp(z, tz, tp)) / 0.009 + 0.5, 0, 1)
-    side = np.where(z < tz[0], 1.0, np.maximum(above, behind))
+    r = np.hypot(P[:, 0], P[:, 1] - HEAD_C.y)
+    behind = (phi - np.interp(z, tz, tp)) * r
+    side = np.maximum.reduce([z - tz[-1], behind, tz[0] - z])
     return np.where(phi <= STATE["phi_corner"], front, side)
 
 
+def lineup(P, phi):
+    """1 where the lineup lets hair grow, 0 on clean skin, with a crisp edge (0.8 mm)"""
+    return np.clip(lineup_sd(P, phi) / 0.0008 + 0.5, 0, 1)
+
+
 def fade_span(phi):
-    """the fade's foot and top: level round the sides (full hair down to 1.676, a long even gradient, bare skin at
-    1.612 just above the ears), lower behind"""
-    k = np.clip((phi - 1.9) / (math.pi - 1.9), 0, 1)
-    k = k * k * (3 - 2 * k)
-    return 1.607 - 0.025 * k, 1.676 - 0.03 * k
+    """the fade's foot and top round the head (measured: FADE_SIDE, FADE_BACK), smoothly between"""
+    fp, lv = STATE["fade"]
+    return np.interp(phi, fp, lv[:, -1]), np.interp(phi, fp, lv[:, 0])
+
+
+def fade(P):
+    """the fade alone, 0 bare skin .. 1 full hair: its measured levels round the head, interpolated by bearing, then
+    smoothly in height; full across the front, where the lineup meets full hair"""
+    phi = bearing(P)
+    fp, lv = STATE["fade"]
+    zk = np.stack([np.interp(phi, fp, lv[:, k]) for k in range(lv.shape[1])], 1)[:, ::-1]  # rising: gone .. full
+    f = _pchip(P[:, 2], zk, FADE_LEVELS[::-1])
+    # full across the front from just under the hairline up (the lineup cuts it), and the fade's own value below, so
+    # the field runs on smoothly round the corner (no seam where the bearing crosses it)
+    near = np.clip((P[:, 2] - HAIRLINE(np.minimum(np.abs(P[:, 0]), CORNER_X)) + 0.006) / 0.003, 0, 1)
+    return np.where(phi <= STATE["phi_corner"], np.maximum(f, near), f) * (P[:, 1] < 0.2)
 
 
 def coverage(P):
     """0 bare skin .. 1 full hair, per point on the skin: the lineup's crisp edge times the fade"""
+    return lineup(P, bearing(P)) * fade(P)
+
+
+def fade_top(P, width=0.010):
+    """0 at the fade's top (where the hair stops being full: 0.9) rising to 1 a width above it; 1 across the front
+    (the lineup meets the hair at full length): how far the coils and the bulk under them have grown back"""
     phi = bearing(P)
-    z = P[:, 2]
-    lo, hi = fade_span(phi)
-    f = np.interp(np.clip((z - lo) / (hi - lo), 0, 1), FADE_T, FADE_C)
-    f = np.where(phi <= STATE["phi_corner"], 1.0, f)  # no fade across the front: the lineup meets full hair
-    return lineup(P, phi) * f * (P[:, 1] < 0.2)
+    fp, lv = STATE["fade"]
+    z1, z75 = np.interp(phi, fp, lv[:, 0]), np.interp(phi, fp, lv[:, 1])
+    t = np.clip((P[:, 2] - (z75 + 0.6 * (z1 - z75))) / width, 0, 1)
+    return np.where(phi <= STATE["phi_corner"], 1.0, t * t * (3 - 2 * t))
 
 
 def _smooth(e0, e1, x):
@@ -185,9 +241,18 @@ def paint_skin(o):
     log("mouth line z", round(float(line[1][len(line[1]) // 2]), 4), "at x 0;", round(float(line[1][-1]), 4), "at", round(float(line[0][-1]), 3))
     u, l = lip_masks(P, Nn, line)
     b = coverage(P)
+    if os.environ.get("ROY_FADE_LOG"):
+        for z in (1.64, 1.62, 1.60, 1.58, 1.56):
+            m = (np.abs(P[:, 2] - z) < 0.002) & (np.abs(P[:, 0]) < 0.01) & (P[:, 1] > 0.03)
+            if m.any():
+                i = np.where(m)[0][np.argmax(P[m, 1])]
+                log(f"back z {z}: y {P[i, 1]:.4f} phi {bearing(P[i:i+1])[0]:.3f} span {fade_span(bearing(P[i:i+1]))} cov {b[i]:.2f} lineup {lineup(P[i:i+1], bearing(P[i:i+1]))[0]:.2f}")
     br = brow_mask(P, Nn)
     attr = me.color_attributes.new("detail", "FLOAT_COLOR", "POINT")  # R upper lip, G lower lip, B fade, A brows
     attr.data.foreach_set("color", np.stack([u, l, b, br], axis=1).ravel())
+    sd = lineup_sd(P, bearing(P))
+    attr = me.color_attributes.new("cut", "FLOAT_COLOR", "POINT")  # R the lineup's distance (cm, +-1), G the fade
+    attr.data.foreach_set("color", np.stack([np.clip(sd * 100, -1, 1), fade(P), np.zeros(n), np.ones(n)], 1).ravel())
     li, cr, un = eye_masks(o, P, Nn)
     log("eye masks: liner", int((li > 0.5).sum()), "crease", int((cr > 0.5).sum()), "under", int((un > 0.5).sum()), "verts")
     attr = me.color_attributes.new("eyes", "FLOAT_COLOR", "POINT")  # R lash line, G lid crease, B under the lower lid
@@ -195,14 +260,14 @@ def paint_skin(o):
 
 
 def dome(P):
-    """the hair's outer surface (<1 inside): front-on it is the portrait's outline (the top at z 1.74, x +-0.0757 at
-    1.70, +-0.0814 at 1.69, hugging the skull lower down, where the fade is); it stands about 1 cm proud of the
-    hairline in front and of the skull behind"""
-    c = np.array([0.0, 0.008, 1.638])
+    """the hair's outer surface (<1 inside), off his head sheet: side-on its top at z 1.740 a little forward of the
+    middle (y -0.012), 0.099 forward and 0.096 back of y -0.009 at its widest (z 1.66 and below); front-on 0.0852 to
+    the side (+-0.0723 at 1.7065, +-0.081 at 1.688): a round, even top, cropped close at the sides"""
+    c = np.array([0.0, -0.009, 1.66])
     d = P - c
-    b = np.where(d[:, 1] < 0, 0.12, STATE["skull_back"] - c[1] + 0.01)
-    hor = (np.abs(d[:, 0] / 0.088) ** 2.3 + np.abs(d[:, 1] / b) ** 2.3) ** (2.4 / 2.3)
-    return hor + (np.maximum(d[:, 2], 0.0) / 0.102) ** 2.4
+    b = np.where(d[:, 1] < 0, 0.0993, 0.0963)
+    hor = (np.abs(d[:, 0] / 0.0852) ** 2.3 + np.abs(d[:, 1] / b) ** 2.3) ** (2.2 / 2.3)
+    return hor + (np.maximum(d[:, 2], 0.0) / 0.08) ** 2.2
 
 
 def reach(P, D, far=0.06):
@@ -285,6 +350,55 @@ def mesh_from(name, V, quads, tris):
     return link(bpy.data.objects.new(name, me))
 
 
+def build_cap(skin):
+    """the bulk under the coils: the scalp where the hair is full, lifted most of the way to the dome (so his top reads
+    as one dense black mass, no scalp between the coils), rounding down onto the skin at its edges: the lineup, and
+    the top of the fade"""
+    me = skin.data.copy()
+    for a in [a.name for a in me.color_attributes]:
+        me.color_attributes.remove(me.color_attributes[a])
+    me.materials.clear()
+    cap = link(bpy.data.objects.new("RoyHairCap", me))
+    V = np.empty(len(me.vertices) * 3); me.vertices.foreach_get("co", V); V = V.reshape(-1, 3)
+    bm = bmesh.new(); bm.from_mesh(me)
+    cov = coverage(V)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if cov[v.index] < 0.95], context="VERTS")  # where the stubble is already black
+    bm.verts.ensure_lookup_table(); bm.normal_update()
+    P = np.array([v.co[:] for v in bm.verts]); N = np.array([v.normal[:] for v in bm.verts])
+    E = np.array([(e.verts[0].index, e.verts[1].index) for e in bm.edges])
+    edge = np.array([v.is_boundary for v in bm.verts])
+    # its edge follows the vertices it was cut along, a staircase: run it smooth along itself, kept on the scalp
+    from mathutils.bvhtree import BVHTree
+    bvh = BVHTree.FromObject(skin, bpy.context.evaluated_depsgraph_get())
+    BE = np.array([(e.verts[0].index, e.verts[1].index) for e in bm.edges if e.is_boundary])
+    nb = np.bincount(BE.ravel(), minlength=len(P))
+    for _ in range(14):
+        acc = np.zeros_like(P)
+        np.add.at(acc, BE[:, 0], P[BE[:, 1]]); np.add.at(acc, BE[:, 1], P[BE[:, 0]])
+        m = edge & (nb > 0)
+        P[m] = 0.5 * P[m] + 0.5 * acc[m] / nb[m, None]
+        for i in np.where(m)[0]:
+            hit = bvh.find_nearest(P[i])
+            if hit[0] is not None:
+                P[i] = hit[0][:]
+    w = np.where(edge, 0.0, 1.0)
+    deg = np.bincount(E.ravel(), minlength=len(P))
+    for _ in range(5):  # how far in from the edge, in rings
+        avg = (np.bincount(E[:, 0], weights=w[E[:, 1]], minlength=len(P)) +
+               np.bincount(E[:, 1], weights=w[E[:, 0]], minlength=len(P))) / np.maximum(deg, 1)
+        w = np.where(edge, 0.0, 0.5 * w + 0.5 * avg)
+    t = np.clip(w / 0.85, 0, 1); t = t * t * (3 - 2 * t)
+    # the lineup cut straight: across the front the cap's edge sits exactly on the measured hairline
+    ph = bearing(P)
+    front = edge & (ph <= STATE["phi_corner"])
+    P[front, 2] = HAIRLINE(np.minimum(np.abs(P[front, 0]), CORNER_X))
+    P = P + N * (0.62 * reach(P, N) * t * (0.2 + 0.8 * fade_top(P, 0.012)) + 0.0003)[:, None]  # tapering into the fade
+    for v, p in zip(bm.verts, P):
+        v.co = p
+    bm.to_mesh(me); bm.free()
+    return cap
+
+
 def build_hair(skin, quick=False):
     """his top: tight twisted coils standing off the scalp, their tips reaching the measured outline (so it reads as a
     mass of small pointed spikes, not a helmet); at the top of the fade they shrink to little nubs, then the painted
@@ -294,7 +408,7 @@ def build_hair(skin, quick=False):
     P, N = coil_roots(skin, spacing, rng)
     n = len(P)
     cov = coverage(P)
-    k = np.clip((cov - 0.9) / 0.1, 0, 1)  # how full the hair is here: 0 at the fade's top .. 1 on top
+    k = np.minimum(np.clip((cov - 0.9) / 0.1 + 0.5, 0, 1), fade_top(P, 0.009))  # 0 at the fade's top .. 1 a centimetre up
     # the coils gather in clumps about 7 mm across (what the sponge does): each leans toward its clump's centre and the
     # ones at the middle stand tallest, so the top is a mass of soft rounded tufts with dark creases between them
     cl = clump_centres(P, 0.0072, rng)
@@ -305,10 +419,11 @@ def build_hair(skin, quick=False):
     rr = np.linalg.norm(off, axis=1) / 0.0045
     jit = rng.normal(0, 1, (n, 3))
     jit -= N * np.sum(jit * N, 1, keepdims=True)
-    D = _unit(N - 0.32 * off / 0.0045 + 0.1 * jit + np.array([0.0, 0.06, 0.0]))
-    L = reach(P, D) * rng.uniform(0.93, 1.04, n) * (1.0 - 0.22 * np.clip(rr, 0, 1.4) ** 2)
+    D = _unit(N - 0.12 * off / 0.0045 + 0.05 * jit + np.array([0.0, 0.03, 0.0]))
+    D = _unit(D + np.array([0.0, 0.0, 0.25]) * (1 - k)[:, None])  # at the fade's top they lean up the head: no overhang
+    L = reach(P, D) * rng.uniform(0.96, 1.02, n) * (1.0 - 0.08 * np.clip(rr, 0, 1.4) ** 2)
     L = np.maximum(L, 0.0012 + 0.0014 * k) * (0.4 + 0.6 * k)  # the sides cropped close: little more than the dome
-    r0 = rng.uniform(0.0021, 0.0027, n) * (0.45 + 0.55 * k)  # at the fade's top they shrink to a fine texture
+    r0 = rng.uniform(0.0025, 0.0031, n) * (0.45 + 0.55 * k)  # at the fade's top they shrink to a fine texture
     r0 = np.minimum(r0, 0.5 * L + 0.0005)
     keep = (L > 0.001) & (cov > 0.9)
     P, N, D, L, r0, k = P[keep], N[keep], D[keep], L[keep], r0[keep], k[keep]
@@ -325,7 +440,7 @@ def build_hair(skin, quick=False):
     root = P - D * 0.0008
     C = root[:, None, :] + D[:, None, :] * (L[:, None, None] * S[None, :, None]) + \
         bend[:, None, :] * (L[:, None, None] * S[None, :, None] ** 2)
-    R = r0[:, None] * (1 - S[None, :] ** 2.5) ** 0.5 * (1 - 0.2 * S[None, :])  # a rounded, blunt tip
+    R = r0[:, None] * (1 - S[None, :] ** 4) ** 0.5 * (1 - 0.1 * S[None, :])  # a round, blunt top: no spikes
     th = th0[None, None, :] + twist[:, None, None] * S[None, :, None] + phase[:, None, None]
     rad = R[:, :, None] * lobe[None, None, :]
     ring = C[:, :, None, :] + rad[..., None] * (np.cos(th)[..., None] * T1[:, None, None, :] + np.sin(th)[..., None] * T2[:, None, None, :])
@@ -357,6 +472,9 @@ def build_hair(skin, quick=False):
     hair.data.attributes.new("along", "FLOAT", "POINT").data.foreach_set("value", np.tile(sv, n).astype(np.float32))
     hair.data.attributes.new("rnd", "FLOAT", "POINT").data.foreach_set(
         "value", np.repeat(rng.random(n), per).astype(np.float32))
+    cap = build_cap(skin)
+    obj_select([hair, cap], hair)
+    bpy.ops.object.join()
     shade_smooth(hair)
     hair["frizz"] = 0
     frizz = build_frizz(rng, C, R, D, T1, T2, L, S, 6 if quick else 12)

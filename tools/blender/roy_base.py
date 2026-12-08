@@ -29,17 +29,22 @@ FS_EARS, FS_NOSE, FS_UPPER_LIP, FS_LOWER_LIP, FS_MOUTH = 29, 45, 47, 48, 49
 
 STOP = int(os.environ.get('ROY_BASE_STOP', '0'))  # debugging: stop after this warp step
 EYE_SCALE = 0.72  # the eye regions, about the cornea
-EAR_Z, EAR_HEIGHT, EAR_TUCK = 1.557, 0.057, 0.5  # his ears: bottom, height; how far they fold in
+EAR_Z, EAR_HEIGHT = 1.5625, 0.057  # his ears: bottom, height (the sheet's left view)
+EAR_TUCK = ((1.575, 0.55), (1.60, 0.38))  # how far they stand out, by height: the sheet's front view, lobes more than tops
 EYE_IN = 0.0055  # then moved in: the base's openings sit outboard of its eyeballs; his are centred on x = ±0.0395
 LID_UPPER, LID_LOWER = 3.5, 5.5  # degrees the lids close over the ball
+LID_PEAK, LID_PEAK_AT, LID_PEAK_W = 1.2, 0.05, 0.6  # and the upper lid's arc, further: x(1 + 1.2) over the iris
 
 # his front silhouette (skin), half-widths by height, measured off the portrait
 # front-on, his skin's outline (half-width) by height. Above z 1.67 the skull sits inside the hair's outline by the
 # hair's depth there (a few mm on the sides, more toward the top)
 SILHOUETTE = [(1.71, 0.0585), (1.70, 0.0695), (1.69, 0.0768), (1.68, 0.0815), (1.673, 0.0838), (1.65, 0.0856),
-              (1.62, 0.086), (1.585, 0.0862), (1.56, 0.0852), (1.551, 0.0838), (1.538, 0.0812), (1.525, 0.0768),
-              (1.518, 0.0762), (1.512, 0.0764), (1.506, 0.0762), (1.4996, 0.0752), (1.4932, 0.0732), (1.4868, 0.0715),
-              (1.478, 0.0695), (1.466, 0.0675)]  # the jowls stay wide to the chin; below, his thick neck, tapering a little
+              (1.62, 0.086), (1.585, 0.0858), (1.57, 0.0847), (1.5592, 0.0828), (1.5556, 0.082), (1.5521, 0.0814),
+              (1.5485, 0.0807), (1.545, 0.08), (1.5414, 0.0792), (1.5379, 0.078), (1.5343, 0.0766), (1.5308, 0.0752),
+              (1.5272, 0.0746), (1.5237, 0.0745), (1.518, 0.0742), (1.512, 0.074), (1.506, 0.0732), (1.4996, 0.0722),
+              (1.4932, 0.0713), (1.4868, 0.0706), (1.478, 0.07), (1.466, 0.069)]
+# a soft jaw: below the ears the head-sheet's front view, row by row (game z 1.44-1.495, the face tapering into his
+# neck with no corner), above them the cheeks behind the ears eased in to it
 SIL = (np.array([z for z, _ in SILHOUETTE][::-1]), np.array([w for _, w in SILHOUETTE][::-1]))
 
 
@@ -188,7 +193,11 @@ def build(eye_x=0.0395, eye_z=1.611, quick=False, log=print):
         fwd = -rel[:, 1] / np.maximum(d, 1e-9)  # 1 straight ahead of the eye's centre
         w = (1 - smoothstep(1.1 * R, 1.6 * R, d)) * smoothstep(0.25, 0.6, fwd)
         up = smoothstep(-0.35 * R, 0.35 * R, rel[:, 2])  # upper lid 1, lower lid 0, blended through the corners
-        ang = (-math.radians(LID_UPPER) * up + math.radians(LID_LOWER) * (1 - up)) * w
+        # the base's upper lid stands too open over the iris and tents to a point; his head sheet's is one round arc,
+        # highest a little inboard of the iris's middle and just over its top: closed further there (2 mm here)
+        u = rel[:, 0] * np.sign(c[0])  # out from the eye's middle
+        peak = np.exp(-((u + LID_PEAK_AT * R) / (LID_PEAK_W * R)) ** 2)
+        ang = (-math.radians(LID_UPPER) * (1 + LID_PEAK * peak) * up + math.radians(LID_LOWER) * (1 - up)) * w
         # a rotation about the eye's own x axis, in the plane of (forward = -y, up = z): the lids slide over the ball
         fy, fz = -rel[:, 1], rel[:, 2]
         ca, sa = np.cos(ang), np.sin(ang)
@@ -229,7 +238,8 @@ def build(eye_x=0.0395, eye_z=1.611, quick=False, log=print):
         new[:, 1:] = tgt_c[1:] + (V[:, 1:] - A[1:]) * k
         V = V + (new - V) * ws[:, None]
         w = np.where(m, smoothstep(x_root, x_root + 0.012, side * V[:, 0]), 0.0)
-        V[:, 0] = np.where(m, side * x_root + (V[:, 0] - side * x_root) * (1 - (1 - EAR_TUCK) * w), V[:, 0])
+        tk = np.interp(V[:, 2], *zip(*EAR_TUCK))
+        V[:, 0] = np.where(m, side * x_root + (V[:, 0] - side * x_root) * (1 - (1 - tk) * w), V[:, 0])
         log(f"ear {side:+d}: root x {x_root:.4f} z {z_lo:.4f}..{z_hi:.4f} -> k {k:.3f}, out to x {np.abs(V[m, 0]).max():.4f}")
         w_ear = np.maximum(w_ear, np.where(m, 1.0, 0.0))
     w_ear = diffuse(w_ear, edges, 2)
@@ -251,7 +261,7 @@ def build(eye_x=0.0395, eye_z=1.611, quick=False, log=print):
     #    and the silhouette checked again over the features (the cheeks' fullness mustn't widen his outline)
     V = get_co(head)
     ears2 = diffuse(face_set_verts(head, {FS_EARS}).astype(float), E2, 3)
-    V = fit_sides(V, ears2 < 0.05, passes=2)
+    V = fit_sides(V, ears2 < 0.05, passes=3)
     set_co(head, V)
     for z in (1.66, 1.62, 1.58, 1.551, 1.538, 1.525, 1.512, 1.5, 1.47):
         b = (ears2 < 0.05) & (np.abs(V[:, 2] - z) < 0.0015)
@@ -259,6 +269,19 @@ def build(eye_x=0.0395, eye_z=1.611, quick=False, log=print):
     for e in eyes:
         bpy.data.objects.remove(e)
     return head, [Vector(c) for c in ec], R
+
+
+def soft_fill(V, N, E, w, iters, lam=0.5, inward=0.35):
+    """Laplacian smoothing weighted by w, then only the outward part of each move kept in full (it fills creases;
+    convex edges round off by the `inward` share)"""
+    deg = np.zeros(len(V)); np.add.at(deg, E[:, 0], 1); np.add.at(deg, E[:, 1], 1)
+    P = V.copy()
+    for _ in range(iters):
+        acc = np.zeros_like(P); np.add.at(acc, E[:, 0], P[E[:, 1]]); np.add.at(acc, E[:, 1], P[E[:, 0]])
+        P += (acc / np.maximum(deg, 1)[:, None] - P) * (lam * w)[:, None]
+    D = P - V
+    out = np.einsum("ij,ij->i", D, N) > 0
+    return V + D * np.where(out, 1.0, inward)[:, None]
 
 
 def fit_sides(V, body, passes):
@@ -333,7 +356,10 @@ def features(head, edges):
     # the mouth: wider (his corners are at x = ±0.0405)
     widen(0.0, 1.548, 0.05, 1.12, aniso=(1.3, 1.0, 0.5))
     # the smile: the corners drawn up and back into the cheeks, the cheeks lifted and full
-    move(0.036, 1.546, 0.017, (0.0012, 0.0018, 0.0085), aniso=(1.2, 1.0, 0.9))  # his smile lifts the corners ~3 mm
+    move(0.036, 1.546, 0.017, (0.0012, 0.0008, 0.0045), aniso=(1.2, 1.0, 0.9))  # a gentle smile: corners ~3.5 mm up
+    # and the closed smile's curve: the lips bend down through the middle (his head sheet's lip line is 2 mm lower in
+    # this frame at the middle than at x 0.028, rising to the lifted corners), the lips moved as one
+    move(0.0, 1.5464, 0.012, (0.0, 0.0, -0.002), aniso=(2.4, 1.0, 1.6))
     push(0.056, 1.556, 0.052, 0.0115, aniso=(1.0, 1.0, 1.1))  # one broad fullness: two pushes leave a saddle that reads as a dent
     move(0.047, 1.566, 0.024, (0.0006, -0.0032, 0.0016))  # the apples of his cheeks, lifted by the smile
     push(0.066, 1.578, 0.026, 0.002)  # and no hollow under the cheekbone
@@ -342,18 +368,232 @@ def features(head, edges):
     move(0.0, 1.5535, 0.021, (0.0, -0.0034, 0.0), aniso=(1.8, 1.0, 0.45))
     move(0.0, 1.5515, 0.02, (0.0, -0.0022, 0.0), aniso=(1.9, 1.0, 0.28))  # the upper lip's own roll, under the bow
     move(0.0, 1.5395, 0.022, (0.0, -0.0058, 0.0), aniso=(1.6, 1.0, 0.55))
-    # a round, slightly prominent chin, broad; the soft crease under the lower lip
-    push(0.0, 1.508, 0.026, 0.003, aniso=(1.4, 1.0, 1.0))
-    move(0.0, 1.506, 0.03, (0.0, -0.0065, 0.0), aniso=(1.4, 1.0, 1.0))
-    widen(0.0, 1.505, 0.04, 1.12)
-    push(0.0, 1.5275, 0.016, -0.0009, aniso=(1.8, 1.0, 0.35))
-    # a soft round jaw with no corner, flowing into a full double chin and his thick neck
-    push(0.058, 1.508, 0.032, 0.0045)
+    # a round, soft chin, broad; the soft crease under the lower lip
+    push(0.0, 1.508, 0.026, 0.003, aniso=(1.15, 1.0, 1.1))
+    move(0.0, 1.506, 0.03, (0.0, -0.0045, 0.0), aniso=(1.2, 1.0, 1.0))
+    push(0.0, 1.5275, 0.016, -0.0004, aniso=(1.8, 1.0, 0.35))
+    # a soft round jaw with no corner, its line rising round to the sides (front-on a U, not a ledge), flowing into a
+    # full double chin and his thick neck
+    push(0.058, 1.505, 0.03, -0.0012)
     for sx in (1, -1):
         V += S.N * (0.0035 * falloff(S.V, np.array([0.045 * sx, -0.05, 1.49]), 0.03))[:, None]
     V += S.N * (0.0065 * falloff(S.V, np.array([0.0, -0.075, 1.487]), 0.034, aniso=(1.4, 1.0, 0.8)))[:, None]
-    # soft dimples: shallow crescents curving round the mouth corners, built from overlapping gentle dabs (no pit, no
-    # scratch)
-    for x, z in ((0.0505, 1.5575), (0.0545, 1.5515), (0.0562, 1.5455), (0.0552, 1.5395), (0.0522, 1.5345)):
-        push(x, z, 0.0068, -0.00055)
+    # and no ledge under the jaw: the crease where its underside meets the neck is filled (smoothed there, keeping the
+    # outward moves and a little of the inward), so the jowls and the double chin melt into his neck as in the portrait
+    for sx in (1, -1):  # fullness under the jaw, each side, and under the chin: the jowls hang into the neck
+        V += S.N * (0.006 * falloff(S.V, np.array([0.048 * sx, -0.035, 1.478]), 0.028))[:, None]
+    V += S.N * (0.005 * falloff(S.V, np.array([0.0, -0.05, 1.475]), 0.03, aniso=(1.5, 1.0, 0.8)))[:, None]
+    w = smoothstep(1.445, 1.465, S.V[:, 2]) * (1 - smoothstep(1.505, 1.522, S.V[:, 2]))
+    V = soft_fill(V, S.N, edges, w, iters=200, lam=0.6)
+    # round the mouth and the chin, one smooth face: the groove the cheeks' fullness left round the lips, the crease
+    # under the lower lip and the chin's band filled (his head sheet: the cheeks roll softly into the mouth; nothing stacks in bands), the lips and
+    # the nose kept as they are
+    keep = diffuse(face_set_verts(head, {FS_UPPER_LIP, FS_LOWER_LIP, FS_MOUTH, FS_NOSE}).astype(float), edges, 4)
+    zr, xr = S.V[:, 2], np.abs(S.V[:, 0])
+    w = (smoothstep(1.47, 1.485, zr) * (1 - smoothstep(1.565, 1.578, zr)) * (1 - smoothstep(0.085, 0.1, xr))
+         * smoothstep(-0.02, -0.04, S.V[:, 1]) * (1 - np.clip(keep * 2.5, 0, 1)))
+    V = soft_fill(V, S.N, edges, w, iters=60, lam=0.5)
+    V = round_face(V, diffuse(face_set_verts(head, {FS_EARS}).astype(float), edges, 3))
+    # his dimple: one, on his left cheek, out from the mouth corner (the sheet: a short upright crescent at x 0.067,
+    # z 1.5535 in this frame), not a fold round the mouth
+    push(0.0667, 1.5535, 0.0065, -0.0011, aniso=(0.55, 1.0, 1.25), sym=False)
+    V = profile(V, S.N, head, edges)
+    V = round_forehead(V)
+    V = throat(V)
     set_co(head, V)
+
+
+# The cheeks' and jaw's cross-section. His head sheet shows the one dimple from both sides (front-on at x 0.0653,
+# side-on at y -0.0833, z 1.5549 in this frame), so the cheek's surface there is known: 15 mm behind where the base's
+# flat-fronted, square-cornered rows put it (the boxy face he saw). Each row's front half is drawn in toward its
+# widest point's (0, yw) to a superellipse, |x/W|^p + |(y - yw)/b|^p = 1: through the row's own surface at t = |x|/W =
+# FACE_T (beside the mouth; outside the eyes in their band), with p set so the dimple's row meets the dimple. Only
+# ever in, and as a scale of each direction's radius, so the row's widest point (its front-on outline) stays, the
+# turn into the side of the head is smooth, and the surface's own detail rides along
+FACE_T = [(1.515, 0.5), (1.572, 0.5), (1.586, 0.64), (1.626, 0.64), (1.645, 0.55), (1.67, 0.5)]
+DIMPLE, DIMPLE_DEPTH = (0.0653, -0.0833, 1.5549), 0.002
+
+
+def round_face(V, ear):
+    zs = np.arange(1.500, 1.684, 0.002)
+    ts = np.linspace(0.0, 1.0, 51)
+    th = np.linspace(0.0, np.pi / 2, 61)
+    body = ear < 0.05
+    W, yw = np.zeros(len(zs)), np.zeros(len(zs))
+    for j, z in enumerate(zs):
+        b = body & (np.abs(V[:, 2] - z) < 0.0015)
+        i = np.argmax(np.where(b, np.abs(V[:, 0]), -1.0))
+        W[j], yw[j] = abs(V[i, 0]), V[i, 1]
+    W, yw = gauss(W, 1.5), gauss(yw, 2.5)
+    env = np.full((len(zs), len(ts)), np.nan)  # each row's front, by t
+    renv = np.full((len(zs), len(th)), np.nan)  # and its radius about (0, yw), by angle from straight ahead
+    for j, z in enumerate(zs):
+        b = body & (np.abs(V[:, 2] - z) < 0.0015) & (V[:, 1] < yw[j])
+        x, y = np.abs(V[b, 0]), V[b, 1]
+        t, r, a = x / W[j], np.hypot(x, yw[j] - y), np.arctan2(x, yw[j] - y)
+        for k, tk in enumerate(ts):
+            m = np.abs(t - tk) < 0.015
+            if m.any():
+                env[j, k] = y[m].min()
+        for k, ak in enumerate(th):
+            m = np.abs(a - ak) < 0.02
+            if m.any():
+                renv[j, k] = r[m].max()
+    for G, xs in ((env, ts), (renv, th)):  # gaps from their neighbours
+        for j in range(len(zs)):
+            ok = ~np.isnan(G[j])
+            G[j] = np.interp(xs, xs[ok], G[j, ok])
+    ta = np.interp(zs, *zip(*FACE_T))
+    ya = gauss(np.array([np.interp(q, ts, e) for q, e in zip(ta, env)]), 1.5)
+    f = lambda t, p: np.clip(1 - np.clip(t, 0, 1) ** p, 0, 1) ** (1 / p)
+    # the exponent that takes the dimple's row through the sheet's dimple (its surround: the dimple itself is a
+    # couple of millimetres deeper), then eased toward the forehead's
+    jd = np.argmin(np.abs(zs - DIMPLE[2]))
+    td = DIMPLE[0] / W[jd]
+    want = DIMPLE[1] - DIMPLE_DEPTH
+    lo, hi = 1.4, 4.0
+    for _ in range(40):
+        pm = (lo + hi) / 2
+        y = yw[jd] - (yw[jd] - ya[jd]) / f(ta[jd], pm) * f(td, pm)
+        lo, hi = (pm, hi) if y > want else (lo, pm)  # too far back: squarer
+    pd = (lo + hi) / 2
+    # (up over the brow it hands over to round_forehead's rows, so it meets them: no square band between)
+    p = np.interp(zs, [1.515, 1.575, 1.60, 1.6372, 1.6549, 1.67], [pd, pd, pd + 0.2, 2.35, 2.15, 2.0])
+    bb = (yw - ya) / f(ta, p)
+    s_, c_ = np.sin(th)[None, :], np.cos(th)[None, :]
+    rt = 1.0 / ((s_ / W[:, None]) ** p[:, None] + (c_ / bb[:, None]) ** p[:, None]) ** (1 / p[:, None])
+    tha = np.arctan2(ta * W, yw - ya)  # the anchor's direction: nothing in front of it moves
+    k = np.minimum(rt / renv, 1.0) - 1.0
+    k *= smoothstep(tha[:, None], tha[:, None] + 0.22, th[None, :])
+    k *= (smoothstep(1.505, 1.522, zs) * (1 - smoothstep(1.66, 1.678, zs)))[:, None]
+    k = np.apply_along_axis(lambda c: gauss(c, 2.0), 0, np.apply_along_axis(lambda r: gauss(r, 1.5), 1, k))
+    kd = np.interp(np.arctan2(DIMPLE[0], yw[jd] - want), th, k[jd])
+    print(f"face rows: p {pd:.2f}; at the dimple's direction the row's radius x{1 + kd:.3f} "
+          f"(t {td:.2f}, skin y {np.interp(td, ts, env[jd]):.4f}, sheet {DIMPLE[1]:.4f}; W {W[jd]:.4f} yw {yw[jd]:.4f})")
+    # each vertex: its row's scale in its direction (bilinear on the grid), front half only
+    z = np.clip(V[:, 2], zs[0], zs[-1] - 1e-6)
+    jf = (z - zs[0]) / (zs[1] - zs[0]); j0 = np.clip(np.floor(jf).astype(int), 0, len(zs) - 2); a = jf - j0
+    ywz = (1 - a) * yw[j0] + a * yw[j0 + 1]
+    dy = V[:, 1] - ywz
+    ang = np.arctan2(np.abs(V[:, 0]), -dy)
+    kf = np.clip(ang / th[-1], 0, 1) * (len(th) - 1); k0 = np.clip(np.floor(kf).astype(int), 0, len(th) - 2)
+    bt = kf - k0
+    kv = ((1 - a) * ((1 - bt) * k[j0, k0] + bt * k[j0, k0 + 1]) + a * ((1 - bt) * k[j0 + 1, k0] + bt * k[j0 + 1, k0 + 1]))
+    kv *= (dy < 0) * ((V[:, 2] > zs[0]) & (V[:, 2] < zs[-1])) * (1 - np.clip(ear * 4, 0, 1))
+    V = V.copy()
+    V[:, 0] *= 1 + kv
+    V[:, 1] = ywz + dy * (1 + kv)
+    return V
+
+
+# His head sheet's side view, in this (portrait-scale) frame: the game places the head by roy_body.HEAD_M (x1.41).
+# A small round button nose; the nose's top and its tip measured off the sheet's profile
+NOSE_TOP = (-0.118, 1.6017)  # (y, z) where the nose leaves the bridge
+NOSE_DEPTH = 0.47  # its projection, in front of the top (its length, front-on, is already his)
+# how far the lips, chin and double chin sit back of the base's, by height (from the sheet's profile; >0 is back)
+FACE_BACK = [(1.478, 0.0), (1.488, 0.006), (1.4967, 0.0095), (1.5024, 0.0068), (1.5081, 0.005), (1.5138, 0.0027),
+             (1.5194, 0.0006), (1.5251, 0.0), (1.528, 0.0015), (1.5336, 0.0075), (1.5393, 0.0085), (1.545, 0.0085),
+             (1.5506, 0.0088), (1.5563, 0.0068), (1.562, 0.0035), (1.5677, 0.0008), (1.572, 0.0)]
+# and his forehead: it slopes back above the brows more than the base's (the sheet's profile; >0 is back)
+FOREHEAD_BACK = [(1.615, 0.0), (1.625, 0.003), (1.634, 0.008), (1.645, 0.0092), (1.655, 0.0117), (1.665, 0.012),
+                 (1.675, 0.011), (1.685, 0.008), (1.692, 0.004), (1.70, 0.001), (1.71, 0.0)]
+# the back of his neck, straight and full, sloping back into his shoulders: the sheet's outline, by height
+NAPE = [(1.44, 0.087), (1.4918, 0.0812), (1.4989, 0.0784), (1.506, 0.0755), (1.5131, 0.0727), (1.5202, 0.0706),
+        (1.5272, 0.0691), (1.5343, 0.0677), (1.5485, 0.067), (1.5556, 0.067), (1.5627, 0.0677), (1.5698, 0.0691),
+        (1.5769, 0.0713), (1.584, 0.0734), (1.5911, 0.0762)]
+
+
+# The forehead's cross-section, round all the way across: front-on, his head sheet shows the bare skin ending at the
+# temple edge (side-on at y -0.054..-0.060 in this frame) only 0.065..0.073 out from the middle at z 1.669..1.683,
+# while the head's full width (0.085) is reached far back. Rows of the forehead as a superellipse about the widest
+# point, |x/W|^p + |(y - yw)/(yw - yf)|^p = 1, keeping each row's front (the profile) and full width; p as the sheet
+# needs it (2 is an ellipse; above 2 squarer: the boxy corners he saw as sharp)
+FOREHEAD_P = [(1.6372, 2.6), (1.6478, 2.35), (1.6549, 2.15), (1.662, 2.0), (1.6691, 1.88), (1.6762, 1.8), (1.6833, 1.75),
+              (1.6975, 1.8), (1.7187, 2.0)]
+
+
+def round_forehead(V):
+    zs = np.arange(1.628, 1.740, 0.002)
+    W, yw, yf = [], [], []
+    for z in zs:
+        b = np.abs(V[:, 2] - z) < 0.0015
+        i = np.argmax(np.abs(np.where(b, V[:, 0], 0.0)))
+        W.append(abs(V[i, 0])); yw.append(V[i, 1])
+        f = b & (np.abs(V[:, 0]) < 0.003)
+        yf.append(V[f, 1].min() if f.any() else V[i, 1] - 0.09)
+    W, yw, yf = gauss(np.array(W), 1.5), gauss(np.array(yw), 2.0), gauss(np.array(yf), 1.0)
+    z = V[:, 2]
+    Wz, ywz, bz = np.interp(z, zs, W), np.interp(z, zs, yw), np.interp(z, zs, yw - yf)
+    pz = np.interp(z, [a for a, _ in FOREHEAD_P], [p for _, p in FOREHEAD_P])
+    wz = smoothstep(1.6336, 1.6655, z) * (1 - smoothstep(1.712, 1.735, z))  # eased in from the brow, so no shelf
+    dx, dy = V[:, 0], V[:, 1] - ywz
+    r = np.hypot(dx, dy)
+    u, v = np.abs(dx) / np.maximum(r, 1e-6), np.abs(dy) / np.maximum(r, 1e-6)
+    rt = 1.0 / ((u / Wz) ** pz + (v / bz) ** pz) ** (1.0 / pz)
+    k = 1 + wz * (dy < 0) * smoothstep(0.0, 0.01, -dy) * (rt / np.maximum(r, 1e-6) - 1)
+    V = V.copy()
+    V[:, 0] = dx * k
+    V[:, 1] = ywz + dy * k
+    return V
+
+
+# The front of his neck, side-on (his head sheet's left view, in this frame): the under-chin sweeps back into a thick
+# throat that stays well forward (its deepest at z 1.456, y -0.048), so the jaw flows into the neck and the shirt's
+# open collar is filled. (z, front y)
+THROAT = [(1.4351, -0.0555), (1.4422, -0.0518), (1.4492, -0.049), (1.4563, -0.0479), (1.4634, -0.0487),
+          (1.4705, -0.0501), (1.4776, -0.0524), (1.4847, -0.0575), (1.4918, -0.0805)]
+
+
+def throat(V):
+    zs = np.arange(1.425, 1.50, 0.0015)
+    cur = []
+    for z in zs:
+        b = (np.abs(V[:, 2] - z) < 0.001) & (np.abs(V[:, 0]) < 0.008)
+        cur.append(V[b, 1].min() if b.any() else np.nan)
+    cur = np.array(cur); ok = ~np.isnan(cur); cur = np.interp(zs, zs[ok], cur[ok])
+    tgt = np.interp(zs, [z for z, _ in THROAT], [y for _, y in THROAT])
+    band = smoothstep(THROAT[0][0] - 0.006, THROAT[0][0] + 0.004, zs) * (1 - smoothstep(1.486, 1.494, zs))
+    need = gauss(np.maximum(cur - tgt, 0.0) * band, 2.0)  # only ever forward: it fills
+    nz = np.interp(V[:, 2], zs, need, left=0.0, right=0.0)
+    cz = np.interp(V[:, 2], zs, cur)
+    # most at the middle of the front, easing round the sides (half by x 0.033) and to nothing at the neck's middle
+    g = np.exp(-(V[:, 0] / 0.04) ** 2) * smoothstep(0.012, cz * 0.5, V[:, 1])
+    V = V.copy()
+    V[:, 1] -= nz * g
+    return V
+
+
+def profile(V, N, head, edges):
+    """the head sheet's side view: the nose made a small round button, the lips and chin set back, the forehead sloped
+    back, the nape filled"""
+    V = V.copy()
+    # the nose: its projection scaled about the plane its top stands on (the bridge, the cheeks and the lip below the
+    # nose all behind that plane or outside the weight, so they stay)
+    ty, tz = NOSE_TOP
+    w = smoothstep(1.565, 1.5745, V[:, 2]) * (1 - smoothstep(0.022, 0.034, np.abs(V[:, 0])))
+    dy = V[:, 1] - ty
+    V[:, 1] += (ty + np.minimum(dy, 0) * NOSE_DEPTH + np.maximum(dy, 0) - V[:, 1]) * w
+    # a round button: the wings set back a little either side of the tip, so the ball of the tip reads front-on
+    for sx in (1, -1):
+        V[:, 1] += 0.0018 * falloff(V, np.array([0.0175 * sx, ty - 0.004, 1.5765]), 0.0095)
+    # the lips, chin and double chin: set back, the middle of the face most
+    zs, bs = np.array([z for z, _ in FACE_BACK]), np.array([b for _, b in FACE_BACK])
+    wx = 1 - smoothstep(0.02, 0.058, np.abs(V[:, 0]))
+    wf = smoothstep(-0.06, -0.09, V[:, 1])
+    V[:, 1] += np.interp(V[:, 2], zs, bs, left=0.0, right=0.0) * wx * wf
+    zs, bs = np.array([z for z, _ in FOREHEAD_BACK]), np.array([b for _, b in FOREHEAD_BACK])
+    wx = 1 - smoothstep(0.035, 0.085, np.abs(V[:, 0]))
+    wf = smoothstep(-0.04, -0.07, V[:, 1])
+    V[:, 1] += np.interp(V[:, 2], zs, bs, left=0.0, right=0.0) * wx * wf
+    # the nape: each row's back brought out to the sheet's (never in), the move fading round the sides
+    zs, ys = np.array([z for z, _ in NAPE]), np.array([y for _, y in NAPE])
+    rows = np.arange(zs[0], zs[-1] + 0.02, 0.003)
+    cur = np.array([V[m, 1].max() if m.any() else 0.0
+                    for m in ((np.abs(V[:, 0]) < 0.02) & (np.abs(V[:, 2] - z) < 0.002) for z in rows)])
+    need = gauss(np.maximum(np.interp(rows, zs, ys) - gauss(cur, 1.5), 0.0), 2.0)
+    need *= 1 - smoothstep(zs[-1] - 0.01, zs[-1] + 0.012, rows)
+    d = np.interp(V[:, 2], rows, need)
+    c = np.interp(V[:, 2], rows, cur)
+    g = np.clip(V[:, 1] / np.maximum(c, 1e-3), 0, 1) ** 1.6
+    V[:, 1] += d * g
+    return V

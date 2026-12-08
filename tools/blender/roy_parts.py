@@ -7,7 +7,7 @@ from sculpt import ellipsoid, chain, join, shade_smooth, link, Sculpt, box
 import roy_head as RH
 from common import apply_mods, log
 
-WIRE = 0.00105  # the frame's wire radius (about 2 mm thick)
+WIRE = 0.00075  # the frame's wire radius: fine, as on his head sheet (2 mm across in the game's frame)
 GLASSES_CLEAR = 0.0035  # the rims stand this far off the skin at the nearest point
 
 
@@ -32,21 +32,25 @@ def _curve(name, pts, radius, closed=False, res=4):
     return bpy.context.active_object
 
 
+# his lens, off the head sheet's front view (its rim wire found by colour, row by row and column by column), in this
+# frame: the top straight at z 1.6301 (game 1.595), the sides upright at x 0.0092 and 0.0716, and the bottom one broad
+# U, a half superellipse down to z 1.584 at x 0.0404 (navigator); small rounded top corners
+LENS_X0, LENS_X1, LENS_TOP, LENS_MID, LENS_BOT, LENS_R, LENS_P = 0.0092, 0.0716, 1.6301, 1.6088, 1.5840, 0.0071, 2.3
+
+
 def lens_outline(s, n=18):
-    """his lens (s = +1 his left, the viewer's right) in (x, z): a soft squircle, the outer bottom corner drawn down
-    like a teardrop, the inner bottom corner rounded off by the nose"""
-    x0, x1, z0, z1 = 0.011, 0.0745, 1.583, 1.631
-    corners = [  # centre x, centre z, radius, start angle, end angle (counter-clockwise, his-left lens, from the top)
-        (x1 - 0.0085, z1 - 0.0085, 0.0085, 0.0, 90.0),  # top outer
-        (x0 + 0.007, z1 - 0.007, 0.007, 90.0, 180.0),  # top inner
-        (x0 + 0.015, z0 + 0.015, 0.015, 180.0, 270.0),  # bottom inner, rounded off by the nose
-        (x1 - 0.017, z0 + 0.0165, 0.0168, 270.0, 360.0),  # bottom outer: the teardrop
-    ]
-    pts = []
-    for cx, cz, r, a0, a1 in corners:
-        for i in range(n + 1):
-            a = math.radians(a0 + (a1 - a0) * i / n)
-            pts.append((cx + r * math.cos(a), cz + r * math.sin(a)))
+    """his lens (s = +1 his left, the viewer's right) in (x, z), counter-clockwise from the outer side's middle"""
+    x0, x1, zt, zm, zb, r, p = LENS_X0, LENS_X1, LENS_TOP, LENS_MID, LENS_BOT, LENS_R, LENS_P
+    pts = [(x1, zm)]
+    for cx, cz, a0 in ((x1 - r, zt - r, 0.0), (x0 + r, zt - r, 90.0)):  # the top corners, the top edge between them
+        pts += [(cx + r * math.cos(math.radians(a0 + 90.0 * i / n)), cz + r * math.sin(math.radians(a0 + 90.0 * i / n)))
+                for i in range(n + 1)]
+    pts.append((x0, zm))
+    xc, a, b = (x0 + x1) / 2, (x1 - x0) / 2, zm - zb
+    for i in range(1, 3 * n):  # the bottom: from the inner side round to the outer
+        t = math.pi + math.pi * i / (3 * n)
+        c, sn = math.cos(t), math.sin(t)
+        pts.append((xc + a * math.copysign(abs(c) ** (2 / p), c), zm - b * abs(sn) ** (2 / p)))
     return [(s * x, z) for x, z in pts]
 
 
@@ -86,16 +90,16 @@ def build_glasses(skin):
         sol = lo.modifiers.new("t", "SOLIDIFY"); sol.thickness = 0.0011; sol.offset = 0
         apply_mods(lo)
         lenses.append(lo)
-        # the endpiece: out from the rim's outer edge, 12 mm below its top, to the hinge
-        ez = 1.619
-        parts.append(_curve(f"end{s}", [(0.0735 * s, face(0.0735, ez), ez), (0.079 * s, face(0.079, ez) + 0.002, ez),
-                                        (0.0818 * s, face(0.0818, ez) + 0.0052, ez)], WIRE * 1.05))
-        hinge = box(f"hinge{s}", (0.0822 * s, face(0.0822, ez) + 0.0068, ez), (0.0016, 0.0032, 0.0021), bevel=0.0006)
+        # the endpiece: out from the top of the rim's outer side to the hinge
+        ez = 1.6225
+        parts.append(_curve(f"end{s}", [(0.0712 * s, face(0.0712, ez), ez), (0.0775 * s, face(0.0775, ez) + 0.002, ez),
+                                        (0.0828 * s, face(0.0828, ez) + 0.0052, ez)], WIRE * 1.05))
+        hinge = box(f"hinge{s}", (0.0832 * s, face(0.0832, ez) + 0.0068, ez), (0.0016, 0.0032, 0.0021), bevel=0.0006)
         parts.append(hinge)
         # the temple arm: back along the side of the head, over the ear, down behind it
         S = Sculpt(skin)
-        arm = [(0.0825 * s, face(0.0825, ez) + 0.0095, ez)]
-        for y, z in ((-0.035, 1.6185), (-0.012, 1.6175), (0.008, 1.6175), (0.024, 1.614)):
+        arm = [(0.0835 * s, face(0.0835, ez) + 0.0095, ez)]
+        for y, z in ((-0.035, 1.6195), (-0.012, 1.6205), (0.008, 1.6205), (0.024, 1.6165)):  # resting on the ear's top
             p = S.side(s, y, z, lift=0.0022)
             if p is not None:
                 arm.append((p.x, p.y, p.z))
@@ -107,14 +111,15 @@ def build_glasses(skin):
         # the nose pad: a small clear pad on a wire arm off the inner rim
         pad = ellipsoid(f"pad{s}", (0.0128 * s, face(0.012, 1.606) + 0.0085, 1.605), (0.0016, 0.0034, 0.0052), rot=(0.15, 0, 0.5 * s))
         lenses.append(pad)
-        parts.append(_curve(f"padarm{s}", [(0.0112 * s, face(0.0112, 1.612), 1.612), (0.0118 * s, face(0.0118, 1.611) + 0.004, 1.6105),
+        parts.append(_curve(f"padarm{s}", [(LENS_X0 * s, face(LENS_X0, 1.612), 1.612), (0.0118 * s, face(0.0118, 1.611) + 0.004, 1.6105),
                                            (0.0126 * s, face(0.0126, 1.607) + 0.0072, 1.606)], WIRE * 0.6))
-    # the double bridge: a straight brow bar across the top, a gently arched bridge over the nose
-    bar = [(-0.044, face(0.044, 1.631), 1.631), (-0.039, face(0.039, 1.6335) - 0.0004, 1.6335)]
-    bar += [(x, face(x, 1.6335) - 0.0004, 1.6335) for x in (-0.02, 0.0, 0.02)]
-    bar += [(0.039, face(0.039, 1.6335) - 0.0004, 1.6335), (0.044, face(0.044, 1.631), 1.631)]
+    # the double bridge (the sheet's): a straight brow bar running into the lenses' tops at their height, and a low
+    # arched bridge over the nose, z 1.6213 at the middle, 1.6189 where it meets the rims
+    zb = LENS_TOP + 0.0006
+    bar = [(x, face(abs(x), zb) - 0.0004, zb) for x in (-0.036, -0.026, -0.016, -0.008, 0.0, 0.008, 0.016, 0.026, 0.036)]
     parts.append(_curve("browbar", bar, WIRE * 0.95))
-    br = [(x, face(x, 1.62) + 0.0012, 1.6215 + 0.0026 * (1 - (x / 0.0112) ** 2)) for x in (-0.0112, -0.0075, -0.0035, 0.0, 0.0035, 0.0075, 0.0112)]
+    xs = [LENS_X0 * k / 3 for k in range(-3, 4)]
+    br = [(x, face(abs(x), 1.62) + 0.0012, 1.6189 + 0.0024 * (1 - (x / LENS_X0) ** 2)) for x in xs]
     parts.append(_curve("bridge", br, WIRE * 0.9))
     frame = join(parts, "RoyGlassesFrame")
     shade_smooth(frame)

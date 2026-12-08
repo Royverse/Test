@@ -51,8 +51,11 @@ def _mix(N, L, a, b, fac, kind="RGBA"):
     return m.outputs[out]
 
 
+SKIN = "#8A5940"  # his skin, medium-deep warm brown (sampled off his head sheet: less orange than it was)
+
+
 def skin_material():
-    """warm, rich medium-deep brown; plum-brown upper lip, rose-brown lower lip; the fade's stubble; satin, softly
+    """warm, rich medium-deep brown; a soft rose-brown upper lip, a rosier lower lip; the fade's stubble; satin, softly
     translucent, glossier on the nose tip and lower lip"""
     m, N, L, out, b = node_mat("RoySkin")
     ca = N.new("ShaderNodeVertexColor"); ca.layer_name = "detail"
@@ -62,17 +65,31 @@ def skin_material():
     L.new(tc.outputs["Object"], nz.inputs["Vector"])
     var = N.new("ShaderNodeMapRange"); var.inputs["To Min"].default_value = 0.94; var.inputs["To Max"].default_value = 1.05
     L.new(nz.outputs["Fac"], var.inputs["Value"])
-    c = _mix(N, L, srgb("#8A4F35"), srgb("#74402F"), sep.outputs["Red"])  # upper lip
-    c = _mix(N, L, c, srgb("#A8604F"), sep.outputs["Green"])  # lower lip
-    # stubble: fine dark dots, as dense as the fade allows
-    dots = N.new("ShaderNodeTexVoronoi"); dots.inputs["Scale"].default_value = 1500
+    c = _mix(N, L, srgb(SKIN), srgb("#85503F"), sep.outputs["Red"])  # upper lip
+    c = _mix(N, L, c, srgb("#A0645A"), sep.outputs["Green"])  # lower lip
+    # stubble: the lineup cut crisp per pixel (its distance, interpolated, then a 0.8 mm step), times the fade; the
+    # fade's fine dots: each 1 mm cell a little more or less dense, most where the fade is half (the skin between)
+    cu = N.new("ShaderNodeVertexColor"); cu.layer_name = "cut"
+    cs = N.new("ShaderNodeSeparateColor"); L.new(cu.outputs["Color"], cs.inputs["Color"])
+    edge = N.new("ShaderNodeMapRange"); edge.inputs["From Min"].default_value = -0.04; edge.inputs["From Max"].default_value = 0.04
+    L.new(cs.outputs["Red"], edge.inputs["Value"])
+    cov = N.new("ShaderNodeMath"); cov.operation = "MULTIPLY"; L.new(edge.outputs["Result"], cov.inputs[0])
+    L.new(cs.outputs["Green"], cov.inputs[1])
+    dots = N.new("ShaderNodeTexVoronoi"); dots.inputs["Scale"].default_value = 1050
     L.new(tc.outputs["Object"], dots.inputs["Vector"])
-    dm = N.new("ShaderNodeMapRange"); dm.inputs["From Min"].default_value = 0.0; dm.inputs["From Max"].default_value = 0.45
-    dm.inputs["To Min"].default_value = 1.0; dm.inputs["To Max"].default_value = 0.8
-    L.new(dots.outputs["Distance"], dm.inputs["Value"])
-    st = N.new("ShaderNodeMath"); st.operation = "MULTIPLY"; L.new(sep.outputs["Blue"], st.inputs[0]); L.new(dm.outputs["Result"], st.inputs[1])
-    st.use_clamp = True
-    c = _mix(N, L, c, srgb("#17120F"), st.outputs[0])  # the coverage is measured, so it goes on as it is
+    dsep = N.new("ShaderNodeSeparateColor"); L.new(dots.outputs["Color"], dsep.inputs["Color"])
+    om1 = N.new("ShaderNodeMath"); om1.operation = "SUBTRACT"; om1.inputs[0].default_value = 1.0; L.new(cov.outputs[0], om1.inputs[1])
+    cc = N.new("ShaderNodeMath"); cc.operation = "MULTIPLY"; L.new(cov.outputs[0], cc.inputs[0]); L.new(om1.outputs[0], cc.inputs[1])
+    nn = N.new("ShaderNodeMath"); nn.operation = "MULTIPLY_ADD"; L.new(dsep.outputs["Red"], nn.inputs[0])
+    nn.inputs[1].default_value = 1.8; nn.inputs[2].default_value = -0.9  # -0.9 .. 0.9
+    dv = N.new("ShaderNodeMath"); dv.operation = "MULTIPLY_ADD"; L.new(cc.outputs[0], dv.inputs[0]); L.new(nn.outputs[0], dv.inputs[1])
+    L.new(cov.outputs[0], dv.inputs[2])
+    st = N.new("ShaderNodeMath"); st.operation = "MINIMUM"; st.use_clamp = True; L.new(dv.outputs[0], st.inputs[0]); st.inputs[1].default_value = 1.0
+    # the coverage was measured on the sheet's display values, so it mixes as they do: 1 - (1 - c)^2.2 in linear
+    inv = N.new("ShaderNodeMath"); inv.operation = "SUBTRACT"; inv.inputs[0].default_value = 1.0; L.new(st.outputs[0], inv.inputs[1])
+    pw = N.new("ShaderNodeMath"); pw.operation = "POWER"; L.new(inv.outputs[0], pw.inputs[0]); pw.inputs[1].default_value = 2.2
+    st = N.new("ShaderNodeMath"); st.operation = "SUBTRACT"; st.inputs[0].default_value = 1.0; L.new(pw.outputs[0], st.inputs[1])
+    c = _mix(N, L, c, srgb("#0D0B0B"), st.outputs[0])
     # the brows (alpha): dark brown, in fine strokes running along the brow
     ma = N.new("ShaderNodeMapping"); ma.inputs["Scale"].default_value = (1.0, 4.0, 4.0)
     L.new(tc.outputs["Object"], ma.inputs["Vector"])
@@ -94,13 +111,21 @@ def skin_material():
     # strongest mid-fade, where the short hair stands thinly over the skin: the portrait's cool blue-grey there
     om = N.new("ShaderNodeMath"); om.operation = "SUBTRACT"; om.inputs[0].default_value = 1.0; L.new(sep.outputs["Blue"], om.inputs[1])
     bb = N.new("ShaderNodeMath"); bb.operation = "MULTIPLY"; L.new(sep.outputs["Blue"], bb.inputs[0]); L.new(om.outputs[0], bb.inputs[1])
-    sh = N.new("ShaderNodeMath"); sh.operation = "MULTIPLY_ADD"; L.new(bb.outputs[0], sh.inputs[0]); sh.inputs[1].default_value = 1.6
+    sh = N.new("ShaderNodeMath"); sh.operation = "MULTIPLY_ADD"; L.new(bb.outputs[0], sh.inputs[0]); sh.inputs[1].default_value = 0.25
     sh.inputs[2].default_value = 0.02
     L.new(sh.outputs[0], b.inputs["Sheen Weight"])
     b.inputs["Sheen Tint"].default_value = (0.72, 0.8, 1.0, 1)
     mul = N.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"; mul.inputs["Factor"].default_value = 1
     L.new(c, mul.inputs[6]); L.new(var.outputs["Result"], mul.inputs[7])
     L.new(mul.outputs[2], b.inputs["Base Color"])
+    if os.environ.get("ROY_DEBUG") == "albedo":  # the base colour itself, unlit
+        L.new(mul.outputs[2], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = 1.0
+    if os.environ.get("ROY_DEBUG") in ("black", "albedo"):  # what the shine alone puts on the skin
+        b.inputs["Base Color"].default_value = (0, 0, 0, 1)
+        for lk in list(b.inputs["Base Color"].links):
+            L.remove(lk)
+    if os.environ.get("ROY_DEBUG") == "stubble":  # the stubble's mix factor
+        L.new(st.outputs[0], b.inputs["Base Color"])
     if os.environ.get("ROY_DEBUG") == "attr":  # show the painted attribute itself
         L.new(ca.outputs["Color"], b.inputs["Base Color"])
     if os.environ.get("ROY_DEBUG") == "eyes":
@@ -112,13 +137,14 @@ def skin_material():
     tipm.inputs["To Min"].default_value = 0.44; tipm.inputs["To Max"].default_value = 0.52
     L.new(tip.outputs["Value"], tipm.inputs["Value"])
     r = _mix(N, L, tipm.outputs["Result"], 0.3, sep.outputs["Green"], "FLOAT")
-    r = _mix(N, L, r, 0.8, sep.outputs["Blue"], "FLOAT")
+    r = _mix(N, L, r, 0.9, sep.outputs["Blue"], "FLOAT")
     r = _mix(N, L, r, 0.9, ca.outputs["Alpha"], "FLOAT")  # the brows: matte hair
     L.new(r, b.inputs["Roughness"])
     b.inputs["Subsurface Weight"].default_value = 0.25
     b.inputs["Subsurface Radius"].default_value = (1.0, 0.36, 0.2)
     b.inputs["Subsurface Scale"].default_value = 0.004
-    b.inputs["Specular IOR Level"].default_value = 0.34
+    # the fade's short hair is matte: no skin shine over it (the shine is what turned it grey-brown under the rims)
+    L.new(_mix(N, L, 0.34, 0.04, st.outputs[0], "FLOAT"), b.inputs["Specular IOR Level"])
     b.inputs["Sheen Roughness"].default_value = 0.35
     pore = N.new("ShaderNodeTexVoronoi"); pore.inputs["Scale"].default_value = 2400
     L.new(tc.outputs["Object"], pore.inputs["Vector"])
@@ -128,16 +154,21 @@ def skin_material():
     L.new(pm.outputs[0], bh.inputs[2])  # the brows stand a little proud
     bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.08; bump.inputs["Distance"].default_value = 0.0004
     L.new(bh.outputs[0], bump.inputs["Height"]); L.new(bump.outputs["Normal"], b.inputs["Normal"])
+    if os.environ.get("ROY_DEBUG") == "albedo":  # unlit: no shine at all, so the emission is the base colour
+        for name in ("Specular IOR Level", "Sheen Weight", "Subsurface Weight"):
+            for lk in list(b.inputs[name].links):
+                L.remove(lk)
+            b.inputs[name].default_value = 0.0
     return m
 
 
 def coil_material(name="RoyHair"):
-    """his coils: soft black with a warm brown cast where the light catches the tips, darker toward the roots (the
+    """his coils: soft jet black, a soft cool sheen where the light catches the tips, darker toward the roots (the
     light doesn't get in), a little different coil to coil; matte, a fuzzy sheen, fine fibre in the bump"""
     m, N, L, out, b = node_mat(name)
     al = N.new("ShaderNodeAttribute"); al.attribute_name = "along"
     rn = N.new("ShaderNodeAttribute"); rn.attribute_name = "rnd"
-    c = _mix(N, L, srgb("#070605"), srgb("#16110F"), al.outputs["Fac"])
+    c = _mix(N, L, srgb("#050505"), srgb("#121113"), al.outputs["Fac"])
     v = N.new("ShaderNodeMapRange"); v.inputs["To Min"].default_value = 0.8; v.inputs["To Max"].default_value = 1.2
     L.new(rn.outputs["Fac"], v.inputs["Value"])
     mul = N.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"; mul.inputs["Factor"].default_value = 1
@@ -147,7 +178,7 @@ def coil_material(name="RoyHair"):
     b.inputs["Specular IOR Level"].default_value = 0.12
     b.inputs["Sheen Weight"].default_value = 0.3
     b.inputs["Sheen Roughness"].default_value = 0.5
-    b.inputs["Sheen Tint"].default_value = (0.45, 0.38, 0.34, 1)
+    b.inputs["Sheen Tint"].default_value = (0.5, 0.52, 0.56, 1)
     tc = N.new("ShaderNodeTexCoord")
     nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 2600; nz.inputs["Detail"].default_value = 3
     L.new(tc.outputs["Object"], nz.inputs["Vector"])
@@ -193,143 +224,68 @@ def hair_material(name="RoyHair", base="#121010", rough=0.9, scale=900):
 
 
 def eye_material(name):
-    """drawn from object space (the eye looks down local +Z, local +Y is up): a warm amber-brown iris with a lit crescent
-    below, a dark limbal ring, a large black pupil, a warm white; a glassy coat for the catchlights"""
+    """drawn from object space (the eye looks down local +Z, local +Y is up): his own eyes, as his head sheet has them.
+    A warm white; a big amber-brown iris (measured off the sheet: darkest by the pupil, brightest a little past the
+    middle, a deeper brown at the rim, then a thin dark limbal ring), fine radial fibres with golden flecks through
+    it; a round black pupil about half the iris across; wet, so the key light sits on it as a bright window. The game
+    draws the same design (src/render/roy_eye.ts)."""
     m, N, L, out, b = node_mat(name)
-    b.inputs["Roughness"].default_value = 0.5
-    b.inputs["Coat Weight"].default_value = 0.0
-    b.inputs["Specular IOR Level"].default_value = 0.08  # the catchlight is painted; the lights mustn't add windows
+    b.inputs["Roughness"].default_value = 0.35
+    b.inputs["Specular IOR Level"].default_value = 0.5
+    b.inputs["Coat Weight"].default_value = 1.0  # the tear film: a sharp highlight over the soft iris
+    b.inputs["Coat Roughness"].default_value = 0.03
     tc = N.new("ShaderNodeTexCoord")
     nrm = N.new("ShaderNodeVectorMath"); nrm.operation = "NORMALIZE"; L.new(tc.outputs["Object"], nrm.inputs[0])
     sep = N.new("ShaderNodeSeparateXYZ"); L.new(nrm.outputs["Vector"], sep.inputs[0])
     ang = N.new("ShaderNodeMath"); ang.operation = "ARCCOSINE"; L.new(sep.outputs["Z"], ang.inputs[0])
+
     def band(lo, hi, a=1.0, b_=0.0, src=None):
         r = N.new("ShaderNodeMapRange"); r.inputs["From Min"].default_value = lo; r.inputs["From Max"].default_value = hi
         r.inputs["To Min"].default_value = a; r.inputs["To Max"].default_value = b_
         L.new(src if src is not None else ang.outputs[0], r.inputs["Value"])
         return r.outputs["Result"]
-    lit = band(0.1, -0.55, 0.0, 1.0, src=sep.outputs["Y"])  # the lower half of the iris catches the light
-    streak = N.new("ShaderNodeTexNoise"); streak.inputs["Scale"].default_value = 90; streak.inputs["Detail"].default_value = 3
-    L.new(nrm.outputs["Vector"], streak.inputs["Vector"])
-    sv = N.new("ShaderNodeMapRange"); sv.inputs["To Min"].default_value = 0.8; sv.inputs["To Max"].default_value = 1.15
-    L.new(streak.outputs["Fac"], sv.inputs["Value"])
-    iris = _mix(N, L, srgb("#3E1D0A"), srgb("#93501F"), lit)
-    im = N.new("ShaderNodeMix"); im.data_type = "RGBA"; im.blend_type = "MULTIPLY"; im.inputs["Factor"].default_value = 1
-    L.new(iris, im.inputs[6]); L.new(sv.outputs["Result"], im.inputs[7])
-    iris = _mix(N, L, im.outputs[2], srgb("#1E0E05"), band(0.36, 0.42, 0.0, 1.0))  # the limbal ring
-    white = _mix(N, L, srgb("#D2C4B8"), srgb("#A08D80"), band(0.6, 1.1, 0.0, 1.0))  # the white, shaded toward the corners
-    eye = _mix(N, L, iris, white, band(0.42, 0.45, 0.0, 1.0))
-    eye = _mix(N, L, eye, (0.002, 0.002, 0.002, 1), band(0.17, 0.19))  # the pupil
-    # the upper lid's shadow across the top of the eye
-    shade = band(-0.05, 0.28, 1.0, 0.55, src=sep.outputs["Y"])
-    sm = N.new("ShaderNodeMix"); sm.data_type = "RGBA"; sm.blend_type = "MULTIPLY"; sm.inputs["Factor"].default_value = 1
-    L.new(eye, sm.inputs[6]); L.new(shade, sm.inputs[7])
-    L.new(sm.outputs[2], b.inputs["Base Color"])
-    # his catchlight: one small crisp highlight up and to the viewer's right of the pupil, painted (a big soft key
-    # would put a blurred window across the iris)
-    cl = N.new("ShaderNodeVectorMath"); cl.operation = "DISTANCE"; L.new(nrm.outputs["Vector"], cl.inputs[0])
-    v = Vector((0.17, 0.2, 1.0)).normalized(); cl.inputs[1].default_value = v
-    cm = band(0.045, 0.06, 1.0, 0.0, src=cl.outputs["Value"])
-    em = N.new("ShaderNodeMath"); em.operation = "MULTIPLY"; L.new(cm, em.inputs[0]); em.inputs[1].default_value = 3.0
-    b.inputs["Emission Color"].default_value = (1, 1, 1, 1)
-    # STORM IRIS: his brown kept, with electricity running through it. Lightning radiates out of the pupil through the
-    # stroma (Voronoi cell edges in a polar domain, cells long and thin radially, jittered by noise so they fork and
-    # zigzag), finer branches between, a white-hot ring round the pupil and a cool glow at the limbus. The game
-    # animates the same pattern (it crawls and flickers, flaring with his meter); this is one frame of it.
+
+    # the iris, out from the middle (radians from the eye's axis; the iris ends at 0.411: the head sheet's iris is
+    # 0.86 of the opening's height, the pupil 0.47 of the iris)
+    ramp = N.new("ShaderNodeValToRGB"); L.new(ang.outputs[0], ramp.inputs["Fac"])
+    stops = ((0.0, "#070505"), (0.182, "#0A0606"), (0.196, "#4A220A"), (0.238, "#7A3A0C"), (0.294, "#A0530F"),
+             (0.333, "#9A4E10"), (0.376, "#70340C"), (0.398, "#3A1A08"), (0.411, "#24120A"), (0.424, "#BFAEA4"),
+             (0.62, "#D6C8BE"), (1.1, "#A8968A"))
+    els = ramp.color_ramp.elements
+    while len(els) < len(stops):
+        els.new(0.5)
+    for e_, (pos, hx) in zip(els, stops):
+        e_.position = pos; e_.color = srgb(hx)
+    # fibres: a noise drawn in a polar frame, stretched along the radius, brightening and goldening the iris in streaks
     az = N.new("ShaderNodeMath"); az.operation = "ARCTAN2"; L.new(sep.outputs["Y"], az.inputs[0]); L.new(sep.outputs["X"], az.inputs[1])
     cs = N.new("ShaderNodeMath"); cs.operation = "COSINE"; L.new(az.outputs[0], cs.inputs[0])
     sn = N.new("ShaderNodeMath"); sn.operation = "SINE"; L.new(az.outputs[0], sn.inputs[0])
-
-    def polar(around, out_):
-        """(cos az, sin az) * around, angle-from-pole * out_: no seam round the iris"""
-        a1 = N.new("ShaderNodeMath"); a1.operation = "MULTIPLY"; L.new(cs.outputs[0], a1.inputs[0]); a1.inputs[1].default_value = around
-        a2 = N.new("ShaderNodeMath"); a2.operation = "MULTIPLY"; L.new(sn.outputs[0], a2.inputs[0]); a2.inputs[1].default_value = around
-        a3 = N.new("ShaderNodeMath"); a3.operation = "MULTIPLY"; L.new(ang.outputs[0], a3.inputs[0]); a3.inputs[1].default_value = out_
-        cv = N.new("ShaderNodeCombineXYZ")
-        L.new(a1.outputs[0], cv.inputs[0]); L.new(a2.outputs[0], cv.inputs[1]); L.new(a3.outputs[0], cv.inputs[2])
-        return cv.outputs[0]
-
-    def bolts(around, out_, jag, width, seed):
-        v = polar(around, out_)
-        nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 3.0; nz.inputs["Detail"].default_value = 6
-        nz.inputs["Roughness"].default_value = 0.7; nz.noise_dimensions = "4D"; nz.inputs["W"].default_value = seed
-        L.new(v, nz.inputs["Vector"])
-        off = N.new("ShaderNodeVectorMath"); off.operation = "MULTIPLY_ADD"; L.new(nz.outputs["Color"], off.inputs[0])
-        off.inputs[1].default_value = (jag, jag, jag); L.new(v, off.inputs[2])
-        vo = N.new("ShaderNodeTexVoronoi"); vo.feature = "DISTANCE_TO_EDGE"; vo.voronoi_dimensions = "4D"
-        vo.inputs["W"].default_value = seed; vo.inputs["Scale"].default_value = 1.0
-        L.new(off.outputs[0], vo.inputs["Vector"])
-        return band(0.0, width, 1.0, 0.0, src=vo.outputs["Distance"])
-
-    main = bolts(3.4, 2.0, 0.5, 0.016, 1.3)  # the main bolts, out from the pupil: a dozen or so, hair-thin
-    fine = bolts(8.0, 7.0, 0.35, 0.008, 7.7)  # the branches, finer still
-    fm = N.new("ShaderNodeMath"); fm.operation = "MULTIPLY"; L.new(fine, fm.inputs[0]); fm.inputs[1].default_value = 0.3
-    bolt = N.new("ShaderNodeMath"); bolt.operation = "MAXIMUM"; L.new(main, bolt.inputs[0]); L.new(fm.outputs[0], bolt.inputs[1])
-    # live arcs, not a wheel of spokes: a slow noise round the iris picks which bolts are firing (the rest a faint trace)
-    act = N.new("ShaderNodeTexNoise"); act.inputs["Scale"].default_value = 1.6; act.inputs["Detail"].default_value = 1
-    act.noise_dimensions = "4D"; act.inputs["W"].default_value = 3.1
-    L.new(polar(1.0, 0.6), act.inputs["Vector"])
-    live = band(0.5, 0.62, 0.0, 1.0, src=act.outputs["Fac"])
-    bl = N.new("ShaderNodeMath"); bl.operation = "MULTIPLY"; L.new(bolt.outputs[0], bl.inputs[0]); L.new(live, bl.inputs[1])
-    bolt = bl
-    # only in the iris: born at the pupil, fading before the limbus
-    env_in = band(0.185, 0.215, 0.0, 1.0); env_out = band(0.3, 0.37, 1.0, 0.0)
-    env = N.new("ShaderNodeMath"); env.operation = "MULTIPLY"; L.new(env_in, env.inputs[0]); L.new(env_out, env.inputs[1])
-    arcs = N.new("ShaderNodeMath"); arcs.operation = "MULTIPLY"; L.new(bolt.outputs[0], arcs.inputs[0]); L.new(env.outputs[0], arcs.inputs[1])
-    ring = band(0.188, 0.196, 0.0, 1.0); ring2 = band(0.196, 0.212, 1.0, 0.0)  # a thin white-hot ring round the pupil
-    rg = N.new("ShaderNodeMath"); rg.operation = "MULTIPLY"; L.new(ring, rg.inputs[0]); L.new(ring2, rg.inputs[1])
-    limb = band(0.37, 0.405, 0.0, 1.0); limb2 = band(0.405, 0.43, 1.0, 0.0)  # a cool glow at the limbus
-    lg = N.new("ShaderNodeMath"); lg.operation = "MULTIPLY"; L.new(limb, lg.inputs[0]); L.new(limb2, lg.inputs[1])
-    lgs = N.new("ShaderNodeMath"); lgs.operation = "MULTIPLY"; L.new(lg.outputs[0], lgs.inputs[0]); lgs.inputs[1].default_value = 0.05
-    glow = N.new("ShaderNodeMath"); glow.operation = "MAXIMUM"; L.new(arcs.outputs[0], glow.inputs[0]); L.new(rg.outputs[0], glow.inputs[1])
-    glow2 = N.new("ShaderNodeMath"); glow2.operation = "MAXIMUM"; L.new(glow.outputs[0], glow2.inputs[0]); L.new(lgs.outputs[0], glow2.inputs[1])
-    hot = N.new("ShaderNodeMath"); hot.operation = "POWER"; L.new(glow2.outputs[0], hot.inputs[0]); hot.inputs[1].default_value = 3.0
-    ecol = _mix(N, L, srgb("#2FA8FF"), srgb("#EFFBFF"), hot.outputs[0])  # electric blue, white-hot at the cores
-    ecol = _mix(N, L, ecol, (1, 1, 1, 1), cm)  # the catchlight stays white
-    L.new(ecol, b.inputs["Emission Color"])
-    es = N.new("ShaderNodeMath"); es.operation = "MULTIPLY_ADD"; L.new(glow2.outputs[0], es.inputs[0]); es.inputs[1].default_value = 3.2
-    L.new(em.outputs[0], es.inputs[2])
-    L.new(es.outputs[0], b.inputs["Emission Strength"])
+    cv = N.new("ShaderNodeCombineXYZ")
+    for k_, src in enumerate((cs, sn)):
+        mm = N.new("ShaderNodeMath"); mm.operation = "MULTIPLY"; L.new(src.outputs[0], mm.inputs[0]); mm.inputs[1].default_value = 9.0
+        L.new(mm.outputs[0], cv.inputs[k_])
+    mz = N.new("ShaderNodeMath"); mz.operation = "MULTIPLY"; L.new(ang.outputs[0], mz.inputs[0]); mz.inputs[1].default_value = 6.0
+    L.new(mz.outputs[0], cv.inputs[2])
+    fib = N.new("ShaderNodeTexNoise"); fib.inputs["Scale"].default_value = 3.0; fib.inputs["Detail"].default_value = 6.0
+    fib.inputs["Roughness"].default_value = 0.65; L.new(cv.outputs[0], fib.inputs["Vector"])
+    fl = band(0.42, 0.68, 0.0, 1.0, src=fib.outputs["Fac"])
+    inside = N.new("ShaderNodeMath"); inside.operation = "MULTIPLY"
+    L.new(band(0.19, 0.216, 0.0, 1.0), inside.inputs[0]); L.new(band(0.372, 0.398, 1.0, 0.0), inside.inputs[1])
+    w = N.new("ShaderNodeMath"); w.operation = "MULTIPLY"; L.new(fl, w.inputs[0]); L.new(inside.outputs[0], w.inputs[1])
+    gold = N.new("ShaderNodeMix"); gold.data_type = "RGBA"; gold.blend_type = "SCREEN"
+    L.new(w.outputs[0], gold.inputs["Factor"]); L.new(ramp.outputs["Color"], gold.inputs[6]); gold.inputs[7].default_value = srgb("#C0701C")
+    dk = band(0.3, 0.55, 0.78, 1.0, src=fib.outputs["Fac"])  # and darker between the streaks
+    dm = N.new("ShaderNodeMath"); dm.operation = "MULTIPLY_ADD"; L.new(inside.outputs[0], dm.inputs[0])
+    sub = N.new("ShaderNodeMath"); sub.operation = "SUBTRACT"; L.new(dk, sub.inputs[0]); sub.inputs[1].default_value = 1.0
+    L.new(sub.outputs[0], dm.inputs[1]); dm.inputs[2].default_value = 1.0
+    dmul = N.new("ShaderNodeMix"); dmul.data_type = "RGBA"; dmul.blend_type = "MULTIPLY"; dmul.inputs["Factor"].default_value = 1
+    L.new(gold.outputs[2], dmul.inputs[6]); L.new(dm.outputs[0], dmul.inputs[7])
+    # the upper lid's shadow across the top of the eye
+    shade = band(-0.05, 0.28, 1.0, 0.55, src=sep.outputs["Y"])
+    sm = N.new("ShaderNodeMix"); sm.data_type = "RGBA"; sm.blend_type = "MULTIPLY"; sm.inputs["Factor"].default_value = 1
+    L.new(dmul.outputs[2], sm.inputs[6]); L.new(shade, sm.inputs[7])
+    L.new(sm.outputs[2], b.inputs["Base Color"])
     return m
-
-
-def build_sparks(eyes):
-    """look-dev stand-in for the game's eye sparks: a couple of thin, jagged, forking arcs crackling off each eye's
-    outer corner toward the temple (the game draws and animates them as additive lines, flickering frame to frame)"""
-    import random
-    rnd = random.Random(11)
-    objs = []
-
-    def arc(p, d, n, step, jit):
-        pts = [p.copy()]
-        for _ in range(n):
-            p = p + d * step * rnd.uniform(0.6, 1.4) + Vector((0, rnd.uniform(-jit, jit) * 0.5, rnd.uniform(-jit, jit)))
-            pts.append(p.copy())
-        return pts
-
-    for e in eyes:
-        s = 1 if e.location.x > 0 else -1
-        root = Vector((RH.OPEN_X * s + s * 0.0185, e.location.y - 0.02, e.location.z + 0.0005))
-        for k, (dz, n) in enumerate(((0.45, 9), (-0.15, 7))):
-            d = Vector((s * 1.0, 0.35, dz)).normalized()
-            main = arc(root, d, n, 0.0016, 0.0011)
-            fork = arc(main[n // 2], (d + Vector((0, 0, 0.6 if k == 0 else -0.6))).normalized(), 4, 0.0013, 0.0009)
-            for pts, r in ((main, 0.00014), (fork, 0.0001)):
-                cu = bpy.data.curves.new("spark", "CURVE"); cu.dimensions = "3D"
-                cu.bevel_depth = r; cu.bevel_resolution = 1
-                sp = cu.splines.new("POLY"); sp.points.add(len(pts) - 1)
-                for q, v in zip(sp.points, pts):
-                    q.co = (v.x, v.y, v.z, 1)
-                o = bpy.data.objects.new("spark", cu); scene.collection.objects.link(o)
-                objs.append(o)
-    m = bpy.data.materials.new("RoySpark"); m.use_nodes = True
-    b = m.node_tree.nodes["Principled BSDF"]
-    b.inputs["Base Color"].default_value = (0, 0, 0, 1)
-    b.inputs["Emission Color"].default_value = srgb("#46BEFF")
-    b.inputs["Emission Strength"].default_value = 6.0
-    for o in objs:
-        o.data.materials.append(m)
-    return objs
 
 
 def lens_material():
@@ -355,6 +311,136 @@ def solid(name, hexcol, rough, metal=0.0, coat=0.0):
 PORTRAIT_BOX = (300, 40, 725, 540)  # the portrait's pixels the front render covers
 
 
+def shirt_material(name="RoyShirt", vneck=True):
+    """white cotton, a cool white in the shade; soft folds and a fine weave. Where the collar stands open (the painted
+    "vmask"), his skin"""
+    m, N, L, out, b = node_mat(name)
+    tc = N.new("ShaderNodeTexCoord")
+    # the V of skin where the collar stands open (roy_body.paint_vmask's shape, drawn per pixel so its edge is crisp):
+    # its half-width grows by 0.8 m per metre above V_NECK; on the front only
+    xyz = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["Object"], xyz.inputs[0])
+
+    def m_(op, a, b_=None, clamp=False):
+        n = N.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
+        for i, v in enumerate((a, b_)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L.new(v, n.inputs[i])
+        return n.outputs[0]
+    import roy_body as RB_
+    half = m_("ADD", m_("MULTIPLY", m_("MAXIMUM", m_("SUBTRACT", xyz.outputs["Z"], RB_.V_NECK), 0.0), 1.1), 0.004)
+    inside = m_("ADD", m_("DIVIDE", m_("SUBTRACT", half, m_("ABSOLUTE", xyz.outputs["X"])), 0.0025), 0.5, clamp=True)
+    front = m_("LESS_THAN", xyz.outputs["Y"], -0.01)
+    above = m_("GREATER_THAN", xyz.outputs["Z"], RB_.V_NECK - 0.003)
+    vfac = m_("MULTIPLY", m_("MULTIPLY", m_("MULTIPLY", inside, front), above), 1.0 if vneck else 0.0)
+    c = _mix(N, L, srgb("#ECEDEF"), srgb(SKIN), vfac)
+    L.new(c, b.inputs["Base Color"])
+    r = _mix(N, L, 0.78, 0.5, vfac, "FLOAT")
+    L.new(r, b.inputs["Roughness"])
+    b.inputs["Sheen Weight"].default_value = 0.35
+    b.inputs["Sheen Tint"].default_value = (1, 1, 1, 1)
+    b.inputs["Subsurface Weight"].default_value = 0.08
+    b.inputs["Subsurface Scale"].default_value = 0.002
+    b.inputs["Specular IOR Level"].default_value = 0.3
+    # folds: a few broad, soft ones (the cloth is crisp, as his portrait's is), and the weave
+    w = N.new("ShaderNodeTexNoise"); w.inputs["Scale"].default_value = 2.2; w.inputs["Detail"].default_value = 1.0
+    w.inputs["Roughness"].default_value = 0.4
+    L.new(tc.outputs["Object"], w.inputs["Vector"])
+    wv = N.new("ShaderNodeTexNoise"); wv.inputs["Scale"].default_value = 1600; wv.inputs["Detail"].default_value = 2
+    L.new(tc.outputs["Object"], wv.inputs["Vector"])
+    h = N.new("ShaderNodeMath"); h.operation = "MULTIPLY_ADD"; L.new(wv.outputs["Fac"], h.inputs[0]); h.inputs[1].default_value = 0.08
+    L.new(w.outputs["Fac"], h.inputs[2])
+    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.25; bump.inputs["Distance"].default_value = 0.004
+    L.new(h.outputs[0], bump.inputs["Height"]); L.new(bump.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
+def denim_material():
+    """blue jeans: a twill's diagonal, mottled, a little faded where they wear"""
+    m, N, L, out, b = node_mat("RoyJeans")
+    tc = N.new("ShaderNodeTexCoord")
+    nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 14; nz.inputs["Detail"].default_value = 6
+    L.new(tc.outputs["Object"], nz.inputs["Vector"])
+    c = _mix(N, L, srgb("#233A63"), srgb("#3D5A8C"), nz.outputs["Fac"])
+    L.new(c, b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.88
+    b.inputs["Sheen Weight"].default_value = 0.25
+    tw = N.new("ShaderNodeTexWave"); tw.wave_type = "BANDS"; tw.bands_direction = "DIAGONAL"
+    tw.inputs["Scale"].default_value = 420; tw.inputs["Distortion"].default_value = 0.5
+    L.new(tc.outputs["Object"], tw.inputs["Vector"])
+    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.15; bump.inputs["Distance"].default_value = 0.0006
+    L.new(tw.outputs["Fac"], bump.inputs["Height"]); L.new(bump.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
+def leather_material():
+    """his belt: brown leather, a little worn, satin"""
+    m, N, L, out, b = node_mat("RoyBelt")
+    tc = N.new("ShaderNodeTexCoord")
+    nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 60; nz.inputs["Detail"].default_value = 6
+    L.new(tc.outputs["Object"], nz.inputs["Vector"])
+    c = _mix(N, L, srgb("#4A2A1C"), srgb("#6B3F29"), nz.outputs["Fac"])
+    L.new(c, b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.5
+    gr = N.new("ShaderNodeTexNoise"); gr.inputs["Scale"].default_value = 700; gr.inputs["Detail"].default_value = 2
+    L.new(tc.outputs["Object"], gr.inputs["Vector"])
+    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.15; bump.inputs["Distance"].default_value = 0.0004
+    L.new(gr.outputs["Fac"], bump.inputs["Height"]); L.new(bump.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
+def sneaker_material():
+    """his sneakers (the sheet's): white leather, navy at the heel and round the toe and in a stripe along each side,
+    grey suede between; regions by where they sit on the shoe (object space; the shoes sit at the origin)"""
+    m, N, L, out, b = node_mat("RoyShoe")
+    tc = N.new("ShaderNodeTexCoord")
+    xyz = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["Object"], xyz.inputs[0])
+
+    def m_(op, a, b_=None, clamp=False):
+        n = N.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
+        for i, v in enumerate((a, b_)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L.new(v, n.inputs[i])
+        return n.outputs[0]
+    X, Y, Z = xyz.outputs["X"], xyz.outputs["Y"], xyz.outputs["Z"]
+    step = lambda v, e, w=0.004: m_("ADD", m_("DIVIDE", m_("SUBTRACT", v, e), w), 0.5, clamp=True)
+    heel = m_("MULTIPLY", step(Y, 0.03), m_("SUBTRACT", 1.0, step(Z, 0.1)))
+    toe = m_("MULTIPLY", m_("SUBTRACT", 1.0, step(Y, -0.155)), m_("SUBTRACT", 1.0, step(Z, 0.058)))
+    d = m_("ADD", Y, m_("MULTIPLY", Z, 0.9))  # a stripe running up and back along each side
+    side = m_("MULTIPLY", m_("MULTIPLY", step(d, -0.04), m_("SUBTRACT", 1.0, step(d, 0.0))),
+              step(m_("ABSOLUTE", m_("SUBTRACT", m_("ABSOLUTE", X), 0.178)), 0.035))
+    grey = m_("MULTIPLY", m_("MULTIPLY", step(d, -0.1), m_("SUBTRACT", 1.0, step(d, -0.04))), step(Z, 0.035))
+    navy = m_("MAXIMUM", m_("MAXIMUM", heel, toe), side)
+    c = _mix(N, L, srgb("#E8E7E3"), srgb("#8E9297"), grey)
+    c = _mix(N, L, c, srgb("#26375A"), navy)
+    L.new(c, b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.62
+    nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 900; nz.inputs["Detail"].default_value = 2
+    L.new(tc.outputs["Object"], nz.inputs["Vector"])
+    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.1; bump.inputs["Distance"].default_value = 0.0004
+    L.new(nz.outputs["Fac"], bump.inputs["Height"]); L.new(bump.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
+def canvas_material(name, hexcol):
+    m, N, L, out, b = node_mat(name)
+    tc = N.new("ShaderNodeTexCoord")
+    b.inputs["Base Color"].default_value = srgb(hexcol)
+    b.inputs["Roughness"].default_value = 0.9
+    nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 900; nz.inputs["Detail"].default_value = 2
+    L.new(tc.outputs["Object"], nz.inputs["Vector"])
+    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.12; bump.inputs["Distance"].default_value = 0.0005
+    L.new(nz.outputs["Fac"], bump.inputs["Height"]); L.new(bump.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
 def lookdev_lights():
     w = bpy.data.worlds.new("Backdrop"); scene.world = w
     w.node_tree.nodes["Background"].inputs[0].default_value = (0.86, 0.86, 0.9, 1)
@@ -365,10 +451,25 @@ def lookdev_lights():
         ((0.55, 1.35, 2.2), 16, 0.6, (1.0, 1.0, 1.0)),
         ((-0.9, 0.9, 1.9), 12, 0.7, (0.9, 0.95, 1.0)),
     )
-    for loc, en, sz, col in rig:
-        ld = bpy.data.lights.new("lookdev", "AREA"); ld.energy = en; ld.size = sz; ld.color = col
-        lo = bpy.data.objects.new("lookdev", ld); scene.collection.objects.link(lo); lo.location = loc
-        lo.rotation_euler = (Vector((0, 0, 1.62)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+    eyes = [o for o in scene.objects if o.name.startswith("RoyEye")]
+    # light linking: the eyes take the key from a small light in its place, so their catchlight is the head sheet's
+    # small bright point, not the big key's panel (the big key leaves them out; the small one lights only them)
+    links = {}
+    if eyes:
+        for part, state in (("all", "EXCLUDE"), ("eyes", "INCLUDE")):
+            c = links[part] = bpy.data.collections.new(f"LookdevKey_{part}")
+            for e in eyes:
+                c.objects.link(e)
+            for co in c.collection_objects:
+                co.light_linking.link_state = state
+    for i, (loc, en, sz, col) in enumerate(rig):
+        for part in (("all", "eyes") if i == 0 and links else ("all",)):
+            ld = bpy.data.lights.new("lookdev", "AREA"); ld.energy = en; ld.size = sz if part == "all" else 0.12
+            ld.color = col
+            lo = bpy.data.objects.new("lookdev", ld); scene.collection.objects.link(lo); lo.location = loc
+            lo.rotation_euler = (Vector((0, 0, 1.62)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+            if links and (i == 0 or i >= 2):  # (the rims behind leave the eyes out too: they only streak the whites)
+                lo.light_linking.receiver_collection = links[part]
 
 
 def lookdev_render(path, loc, target, ortho=None, res=(425, 500), samples=24):
@@ -424,18 +525,76 @@ hair, frizz = RH.build_hair(skin, QUICK)
 lashes = RH.build_lashes(skin)
 eyes = RH.build_eyes()
 frame, lenses = RP.build_glasses(skin)
-set_mat(skin, skin_material())
+skin_mat = skin_material()
+set_mat(skin, skin_mat)
 set_mat(hair, coil_material())
 set_mat(frizz, frizz_material())
 set_mat(lashes, solid("RoyLash", "#140E0C", 0.6))
 for e in eyes:
     set_mat(e, eye_material("RoyEye"))
-if os.environ.get("ROY_SPARKS"):
-    build_sparks(eyes)
-set_mat(frame, mat("RoyFrame", srgb("#2B2D30")[:3], rough=0.3, metal=0.85))
+set_mat(frame, mat("RoyFrame", srgb("#5A5C61")[:3], rough=0.32, metal=0.85))  # gunmetal
 set_mat(lenses, lens_material())
 
 if A.stage == "head":
     head_lookdev(A.preview or os.path.join(A.out, "roy_head.png"))
     log("done (head stage)")
+    raise SystemExit(0)
+
+# ---------------------------------------------------------------- BODY
+import roy_body as RB
+body = RB.build(QUICK)
+RB.place_head([skin, hair, frizz, lashes, *eyes, frame, lenses])  # the head, built at the portrait's scale, onto the body
+set_mat(body["shirt"], shirt_material())
+set_mat(body["collar"], shirt_material("RoyCollar", vneck=False))
+set_mat(body["buttons"], solid("RoyButton", "#F1EFE9", 0.3))
+set_mat(body["skin"], skin_mat)
+set_mat(body["jeans"], denim_material())
+set_mat(body["belt"], leather_material())
+set_mat(body["buckle"], mat("RoyBuckle", srgb("#B9BDC3")[:3], rough=0.32, metal=1.0))
+set_mat(body["shoes"], sneaker_material())
+set_mat(body["midsoles"], solid("RoyMidsole", "#EEEDEA", 0.6))
+set_mat(body["outsoles"], solid("RoyOutsole", "#2B2F37", 0.8))
+set_mat(body["watch"], mat("RoyWatch", srgb("#C9CCD1")[:3], rough=0.22, metal=1.0))
+set_mat(body["watch_face"], solid("RoyWatchFace", "#2C312B", 0.15))
+log("body:", {k: len(o.data.polygons) for k, o in body.items()})
+
+
+def body_lookdev(path):
+    """the whole figure as his character sheet draws it (orthographic, on the sheet's own scale, so the renders lay over
+    it: tools/likeness.py --sheet): front, his right side (the sheet's "left view") and his left; a three-quarter view;
+    and a mid shot framed as his portrait is"""
+    lookdev_lights()
+    base = path[:-4]
+    s = 1 if QUICK else 2
+    smp = 16 if QUICK else 48
+    w, zc = 960 * RB.SHEET_PX, (1400 - 800) * RB.SHEET_PX  # sheet columns +-480 about his midline, rows 150-1450
+    res = (480 * s, 650 * s)
+    lookdev_render(base + "_bfront.png", (0, -6.0, zc), (0, 0, zc), ortho=w, res=res, samples=smp)
+    lookdev_render(base + "_bside.png", (-6.0, 0.0, zc), (0, 0, zc), ortho=w, res=res, samples=smp)
+    lookdev_render(base + "_bright.png", (6.0, 0.0, zc), (0, 0, zc), ortho=w, res=res, samples=smp)
+    lookdev_render(base + "_b34.png", (-2.6, -4.4, 1.2), (0, 0, 0.9), res=(360 * s, 420 * s), samples=smp)
+    # the head close, orthographic, as his head sheet draws it (side: tools/likeness.py --head)
+    hw, hres = 0.45, (450 * s, 450 * s)
+    lookdev_render(base + "_hside.png", (-6.0, 0.0, 1.55), (0, 0, 1.55), ortho=hw, res=hres, samples=smp)
+    lookdev_render(base + "_hfront.png", (0, -6.0, 1.55), (0, 0, 1.55), ortho=hw, res=hres, samples=smp)
+    lookdev_render(base + "_h34.png", (-0.8, -1.39, 1.6), (0, 0, 1.56), res=(400 * s, 400 * s), samples=smp)
+    if os.environ.get("ROY_HAND"):  # look-dev: his right hand, close, front-on and from his right side
+        hc = (RB.V_("wrist.R") + RB.V_("handTip.R")) / 2
+        lookdev_render(base + "_handf.png", (hc.x, -6.0, hc.z), (hc.x, 0, hc.z), ortho=0.36, res=(360 * s, 360 * s), samples=smp)
+        lookdev_render(base + "_hands.png", (-6.0, hc.y, hc.z), (0, hc.y, hc.z), ortho=0.36, res=(360 * s, 360 * s), samples=smp)
+    if os.environ.get("ROY_DUMP"):  # look-dev measurement: the head's skin, world space, for profile checks
+        import numpy as np
+        o = bpy.data.objects["RoySkinHigh"]; V = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get("co", V)
+        M = np.array(o.matrix_world); V = V.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
+        C = np.empty(len(o.data.vertices) * 4); o.data.color_attributes["detail"].data.foreach_get("color", C)
+        np.save(os.environ["ROY_DUMP"], np.concatenate([V, C.reshape(-1, 4)[:, 2:3]], 1))  # x y z, the fade's coverage
+    if os.environ.get("ROY_HEAD_ONLY"):
+        return
+    zm = (RH.PZ(512) - RB.HEAD_FLOOR) * RB.HEAD_K
+    lookdev_render(base + "_bmid.png", (0, -6.0, zm), (0, 0, zm), ortho=1024 * RB.PXF, res=(512 * s, 512 * s), samples=smp)
+
+
+if A.stage == "body":
+    body_lookdev(A.preview or os.path.join(A.out, "roy_body.png"))
+    log("done (body stage)")
     raise SystemExit(0)
