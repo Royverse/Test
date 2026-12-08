@@ -24,6 +24,8 @@ function preloads(hash: Record<string, string>): { tag: string; attrs: Record<st
   link('arena.glb', 'fetch', { crossorigin: 'anonymous' });
   link('vela.glb', 'fetch', { crossorigin: 'anonymous' });
   link('vela_rig.json', 'fetch', { crossorigin: 'anonymous' });
+  link('roy.glb', 'fetch', { crossorigin: 'anonymous' });
+  link('roy_rig.json', 'fetch', { crossorigin: 'anonymous' });
   link('env.hdr', 'fetch', { crossorigin: 'anonymous' });
   link('backdrop.webp', 'image', { crossorigin: 'anonymous' }); // TextureLoader asks for it with CORS
   return out;

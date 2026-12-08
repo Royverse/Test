@@ -99,3 +99,25 @@ Both have buttons on the touch HUD, keys and pad triggers. Fast moves leave rim-
 **Loading (D32).** The portrait, story and bar are in the page itself, so they show at once; every big download is preloaded alongside the script; the bar never stalls; the title follows as soon as it is ready.
 
 **The model (D31).** One Higgsfield concept turnaround (1.5 credits) led to a taller crest, a cut-crystal lantern, folded shoulder plates, a sash with tails, a faceted obsidian normal bake and matte cloth wraps. Bone-heat weighting broke on the first build, because the thin crest fin was a single voxel thick in the low mesh. The fin is thicker now, and the build fails loudly if weighting ever misses more than 1% of the body.
+
+## 2026-12-08: Roy, the Technomancer
+
+**In the game (D33).** Roy is the second fighter. Pick him on the title screen; the bot takes Vela, and a mirror match gives P2 the red colourway.
+
+His model is built headless from `tools/blender/build_roy.py` like everything else, and `npm run assets` now builds and optimises it (14,609 triangles, 1.8 MB). The shirt's normal bake had dark specks along the placket, the pocket and the buttons: steps in the sculpt caught in one texel each. These parts are now left out of the normal bake:
+- the buttons, the buckle and the watch, which give the atlas colour, not shape;
+- the cloth's stitching bump.
+
+Any texel leaning more than 50° is laid back, and a cloth texel that leans more than 16° from the median around it takes that median. The folds are broad, so the median keeps them.
+
+**His kit.**
+- **The Circuit**, by tapping on: Static Jab, Arc Cross, Coil Hook, Thunderclap (an overhead knockdown).
+- **Arc Bolt** (1 cell): lightning flat down the line, faster than a Spark.
+- **Grid Lock** (2 cells): a disc of circuit grid under them, then current up out of the floor. It is a low.
+- **STORMBOW** (3 cells): time stops while he draws a bow of lightning, left hand on the bow and the string at his jaw. The arrow goes through a Spark, can't be jumped on reaction, and a guard still stops it.
+
+His Light runs as circuit traces down his forearms.
+
+**One animator, two bodies.** Her poses are retargeted onto his proportions every frame. Striking limbs are pinned to the hitbox on the active frames, so what lands on screen is what the sim says landed.
+
+**Balance.** His first moves reached too short, and bots playing him won as little as 5% against her. With his punches reaching as far as his arms allow, he wins 46–52%. The balance run now gates every matchup at 35–65%.

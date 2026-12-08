@@ -4,9 +4,13 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { LV, ST, type Fighter, type Match } from '../sim/types';
 import { ROSTER, moveOf } from '../fighters';
+import type { FighterArt } from '../fighters/types';
 import { TUNE } from '../sim/match';
-import { Rig, type RigData } from './rig';
+import { Rig, newPose, type Pose, type RigData } from './rig';
 import { Animator } from './anim';
+import { Retarget } from './retarget';
+import { bakedMaterial } from './baked';
+import { royEyeMaterial } from './roy_eye';
 
 export const LEVEL_COLOR: Record<number, THREE.Color> = {
   [LV.HIGH]: new THREE.Color(0.2, 0.85, 1.0),
@@ -194,14 +198,29 @@ export function sprite(frag: string, col: THREE.Color): THREE.Mesh {
   return m;
 }
 
-export interface FighterAssets { scene: THREE.Object3D; rig: RigData }
+export interface FighterAssets {
+  scene: THREE.Object3D; rig: RigData;
+  /** how this fighter is drawn (default: Vela's night glass) */
+  art?: FighterArt;
+  /** the body the animator poses (Vela's rig): set when this body is built differently, and the pose is retargeted */
+  srcRig?: RigData;
+}
+const GLASS: FighterArt = { model: 'vela', skin: 'glass', ribbon: true, shot: 'orb', call: 'runes', super: 'streak' };
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const smooth01 = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t); };
 
 export class FighterView {
   root = new THREE.Group();
   body: THREE.Object3D;
   skinned: THREE.SkinnedMesh;
   rig: Rig;
-  anim = new Animator();
+  anim: Animator;
+  art: FighterArt;
+  /** a body built differently from the one the animator poses: its pose, retargeted */
+  private retarget: Retarget | null = null;
+  private rpose: Pose = newPose();
+  /** STORMBOW: the bow of lightning in his left hand, its string, the arrow on it */
+  private bow: { limbs: Strip; string: Strip; arrow: Strip; t: number; amt: number; release: number; pts: THREE.Vector3[] } | null = null;
   u: Record<string, THREE.IUniform>;
   ribbon: Strip | null = null;
   private ribbonPts: THREE.Vector3[] = [];
@@ -236,15 +255,33 @@ export class FighterView {
 
   constructor(assets: FighterAssets, public id: number, hue: THREE.Color, normal: THREE.Texture | null, masks: THREE.Texture | null, ribbon: boolean) {
     this.hue = hue.clone();
+    this.art = assets.art ?? GLASS;
     this.body = cloneSkinned(assets.scene);
     let sk: THREE.SkinnedMesh | null = null;
     this.body.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) sk = o as THREE.SkinnedMesh; });
     if (!sk) throw new Error('fighter: no skinned mesh');
     this.skinned = sk;
-    const { mat, u } = bodyMaterial(normal, masks, hue);
-    this.u = u;
-    (this.skinned as THREE.SkinnedMesh).material = mat;
+    if (this.art.skin === 'baked') {
+      // the atlas, with the tell, the flash, the unmaking and the circuit traces of his Light on top; his own eyes
+      const J = assets.rig.joints, j = (k: string) => new THREE.Vector3(...J[k]);
+      const { mat, u } = bakedMaterial((this.skinned as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial, hue,
+        { elbowL: j('elbow.L'), tipL: j('handTip.L'), elbowR: j('elbow.R'), tipR: j('handTip.R') });
+      this.u = u;
+      (this.skinned as THREE.SkinnedMesh).material = mat;
+      const eye = royEyeMaterial();
+      this.body.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.geometry.getAttribute('_eye')) m.material = eye;
+        if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) m.frustumCulled = false;
+      });
+    } else {
+      const { mat, u } = bodyMaterial(normal, masks, hue);
+      this.u = u;
+      (this.skinned as THREE.SkinnedMesh).material = mat;
+    }
     this.skinned.frustumCulled = false;
+    this.anim = new Animator(this.art.stance);
+    if (assets.srcRig) this.retarget = new Retarget(assets.srcRig, assets.rig);
     this.root.add(this.body);
     this.rig = new Rig(this.body, assets.rig);
     if (ribbon) {
@@ -265,12 +302,128 @@ export class FighterView {
     (this.glint.material as THREE.ShaderMaterial).depthTest = false;
     this.streak = new Strip(24, hue.clone().lerp(new THREE.Color(1, 1, 1), 0.4).multiplyScalar(3), 2.2);
     for (let i = 0; i < 24; i++) this.streakPts.push(new THREE.Vector3());
+    if (this.art.super === 'bow') {
+      const hot = hue.clone().lerp(new THREE.Color(1, 1, 1), 0.45);
+      this.bow = {
+        // the limbs in his own colour round a thinner white core, so the bow reads as lightning and not a white line
+        limbs: new Strip(BOW_N, hue.clone().lerp(new THREE.Color(1, 1, 1), 0.15).multiplyScalar(3), 1.0), string: new Strip(3, hot.clone().multiplyScalar(2), 1.4),
+        arrow: new Strip(4, hot.clone().multiplyScalar(3), 2.4), t: 0, amt: 0, release: -1, pts: [],
+      };
+      for (let i = 0; i < BOW_N; i++) this.bow.pts.push(new THREE.Vector3());
+      for (const st of [this.bow.limbs, this.bow.string, this.bow.arrow]) st.mesh.visible = false;
+    }
+  }
+
+  /** a new colourway (P2 in a mirror match wears the fighter's alternate) */
+  setHue(c: THREE.Color): void {
+    this.hue.copy(c);
+    (this.u.uHue.value as THREE.Color).copy(c);
+    const hot = c.clone().lerp(new THREE.Color(1, 1, 1), 0.45);
+    if (this.ribbon) (this.ribbon.mat.uniforms.uColor.value as THREE.Color).copy(c).multiplyScalar(1.6);
+    (this.streak.mat.uniforms.uColor.value as THREE.Color).copy(c).lerp(new THREE.Color(1, 1, 1), 0.4).multiplyScalar(3);
+    for (const e of this.eyes) ((e.material as THREE.ShaderMaterial).uniforms.uColor.value as THREE.Color).copy(c);
+    ((this.glint.material as THREE.ShaderMaterial).uniforms.uColor.value as THREE.Color).copy(c).lerp(new THREE.Color(1, 1, 1), 0.5);
+    if (this.bow) {
+      (this.bow.limbs.mat.uniforms.uColor.value as THREE.Color).copy(c).lerp(new THREE.Color(1, 1, 1), 0.15).multiplyScalar(3);
+      (this.bow.string.mat.uniforms.uColor.value as THREE.Color).copy(hot).multiplyScalar(2);
+      (this.bow.arrow.mat.uniforms.uColor.value as THREE.Color).copy(hot).multiplyScalar(3);
+    }
+  }
+
+  /** STORMBOW's pose, over whatever the animator gave: the body turns side-on, the left arm goes out straight with the
+   *  bow, the right hand draws the string back to the jaw and holds it there until the arrow goes (the sim's release
+   *  frame), then follows through. In this body's own model space, after the retarget. */
+  private bowPose(p: Pose, dt: number, on: boolean, mv: ReturnType<typeof moveOf> | null, f: Fighter): void {
+    const b = this.bow!;
+    const released = on && !!mv && f.moveF >= mv.startup;
+    if (on && !released) { b.t += dt; b.release = -1; }
+    else if (on && released) { if (b.release < 0) b.release = 0; b.release += dt; }
+    else { b.t = 0; if (b.release >= 0) b.release += dt; }
+    // in over a quarter second; held through the release; out over the move's recovery
+    const wIn = smooth01(b.t / 0.28);
+    const wOut = b.release < 0 ? 1 : 1 - smooth01((b.release - 0.3) / 0.35);
+    const w = on || b.release >= 0 ? Math.min(on ? wIn : 1, wOut) : 0;
+    b.amt = w;
+    if (w <= 0.001) { if (!on) b.release = -1; return; }
+    // the body: side-on, the left shoulder at them; the head turned back to look down the arrow
+    const yaw = -1.12, lean = 0.04;
+    p.hips[1] += (yaw - p.hips[1]) * w; p.hips[0] += (0.02 - p.hips[0]) * w; p.hips[2] *= 1 - w;
+    p.spine[1] += (-0.05 - p.spine[1]) * w; p.spine[0] += (lean - p.spine[0]) * w; p.spine[2] *= 1 - w;
+    p.chest[1] += (-0.12 - p.chest[1]) * w; p.chest[0] += (0.0 - p.chest[0]) * w; p.chest[2] += (-0.06 - p.chest[2]) * w;
+    const turn = p.hips[1] + p.spine[1] + p.chest[1];
+    p.neck[1] += (-turn * 0.45 - p.neck[1]) * w; p.head[1] += (-turn * 0.55 - p.head[1]) * w;
+    p.neck[0] += (0.06 - p.neck[0]) * w; p.head[0] += (-0.02 - p.head[0]) * w; p.neck[2] *= 1 - w; p.head[2] *= 1 - w;
+    for (const c of [p.clavL, p.clavR]) { c[0] *= 1 - w; c[1] *= 1 - w; c[2] *= 1 - w; }
+    const rt = this.retarget!;
+    rt.dst.fk(p);
+    // the bow arm: straight out at them, a touch above the shoulder, the elbow turned out of the string's way
+    const sL = rt.shoulderL;
+    _b1.copy(sL).add(_b2.set(0.02, 0.07, 0.56));
+    p.wristL.lerp(_b1, w); p.elbowL.lerp(_b2.set(0.7, -0.6, 0.1).normalize(), w).normalize();
+    p.handL += (0.1 - p.handL) * w;
+    // the draw hand: from the string at the bow back to the anchor at the jaw, the elbow high behind
+    const head = rt.head;
+    const anchor = _b3.copy(head).add(_b2.set(-0.055, -0.035, 0.1));
+    const draw = released ? 1 : smooth01((b.t - 0.22) / 0.4);
+    const atString = _b4.copy(_b1).add(_b2.set(-0.06, -0.02, -0.12));
+    _b5.copy(atString).lerp(anchor, draw);
+    if (released) _b5.add(_b2.set(-0.06, 0.03, -0.14).multiplyScalar(smooth01(b.release / 0.12))); // the follow-through: the hand flies back off the string
+    p.wristR.lerp(_b5, w); p.elbowR.lerp(_b2.set(-0.55, 0.5, -0.65).normalize(), w).normalize();
+    p.handR += (0.25 - p.handR) * w;
+    p.stretch.armL = 1; p.stretch.armR = 1;
+    b.release = released || b.release >= 0 ? b.release : -1;
+    void f;
+  }
+
+  /** the bow itself, the string and the arrow: strips of light from the posed hands (world space) */
+  private bowDraw(dt: number, time: number, cam: THREE.Camera): void {
+    const b = this.bow!;
+    const vis = b.amt > 0.01;
+    b.limbs.mesh.visible = b.string.mesh.visible = vis;
+    b.arrow.mesh.visible = vis && b.release < 0 && b.t > 0.3;
+    if (!vis) return;
+    const P = this.rig.P, mw = this.body.matrixWorld, camPos = (cam as THREE.PerspectiveCamera).position;
+    // the grip in the left fist; the bow upright in the plane of the shot (model +Z), its limbs swept back toward him
+    // and their tips curled forward again: a recurve. It grows out from the grip as it forms.
+    const grip = _b1.copy(P['wrist.L']).lerp(P['handTip.L'], 0.55);
+    const grow = smooth01(b.t / 0.3) || (b.release >= 0 ? 1 : 0);
+    const draw = b.release >= 0 ? 0 : smooth01((b.t - 0.22) / 0.4);
+    const half = 0.7 * Math.max(grow, b.release >= 0 ? 1 : 0);
+    const bend = 0.12 + 0.08 * draw;
+    for (let i = 0; i < BOW_N; i++) {
+      const sN = (i / (BOW_N - 1)) * 2 - 1, a = Math.abs(sN);
+      const back = -bend * sN * sN + 0.09 * smooth01((a - 0.72) / 0.28) ** 2;
+      b.pts[i].copy(grip).add(_b2.set(0, sN * half, back - 0.01)).applyMatrix4(mw);
+    }
+    const flick = b.release >= 0 ? Math.exp(-b.release * 9) * Math.sin(b.release * 90) * 0.04 : 0;
+    const fade = b.amt * (0.85 + 0.15 * Math.sin(time * 53));
+    b.limbs.build(b.pts, (i) => { const a = Math.abs((i / (BOW_N - 1)) * 2 - 1); return 0.05 * (1 - a * 0.55); }, camPos);
+    b.limbs.mat.uniforms.uAlpha.value = fade;
+    // the string, from tip to tip by way of the nock: at the draw hand while drawn, snapping back (and humming) after
+    const top = b.pts[BOW_N - 1], bot = b.pts[0];
+    const nock = _b3.copy(P['handTip.R']).lerp(P['wrist.R'], 0.3).applyMatrix4(mw);
+    const rest = _b4.copy(top).lerp(bot, 0.5);
+    const k = b.release >= 0 ? 0 : draw;
+    const mid = _b5.copy(rest).lerp(nock, k);
+    if (flick) mid.add(_b2.set(0, 0, 0).copy(rest).sub(nock).normalize().multiplyScalar(flick));
+    b.string.build([top, mid, bot], () => 0.012, camPos);
+    b.string.mat.uniforms.uAlpha.value = fade;
+    // the arrow: on the string from the nock, along the line through the grip and on past it
+    if (b.arrow.mesh.visible) {
+      const g = _b6.copy(grip).applyMatrix4(mw);
+      const dir = _b2.subVectors(g, mid).normalize();
+      const pts = [mid.clone(), mid.clone().lerp(g, 0.5), g.clone(), g.clone().addScaledVector(dir, 0.16)];
+      b.arrow.build(pts, (i) => (i === 3 ? 0.006 : 0.024), camPos);
+      b.arrow.mat.uniforms.uAlpha.value = fade * smooth01((b.t - 0.3) / 0.2);
+    }
+    void dt;
   }
 
   /** the things to add to the scene */
   objects(): THREE.Object3D[] {
     const o: THREE.Object3D[] = [this.root, this.trail.mesh, this.glyph, ...this.eyes, this.glint, this.streak.mesh];
     if (this.ribbon) o.push(this.ribbon.mesh);
+    if (this.bow) o.push(this.bow.limbs.mesh, this.bow.string.mesh, this.bow.arrow.mesh);
     return o;
   }
 
@@ -320,8 +473,26 @@ export class FighterView {
     const out = this.anim.update(dt, time, m, f, o, alpha, frozen, this.toModel, this.toWorld);
     this.body.position.copy(out.rootOffset);
     this.body.rotation.y = out.rootYaw;
-    this.rig.apply(out.pose);
+    const curMv = f.st === ST.ATTACK && f.move >= 0 ? moveOf(f.char, f.move) : null;
+    let pose = out.pose;
+    if (this.retarget) {
+      // the animator posed Vela's body: onto this one, the striking limb locked to its hitbox as its strike lands
+      const sk0 = out.strike;
+      const lk = sk0.phase === 'active' ? 1 : sk0.phase === 'startup' ? smooth01((sk0.glow - 0.35) / 0.65) : sk0.phase === 'recovery' ? sk0.glow : 0;
+      const st = this.art.stance;
+      const g = st ? st.guardUp : 0, gf = st ? st.guardFwd : 0, go = st ? st.guardOut : 0;
+      pose = this.retarget.apply(out.pose, {
+        py: f.py,
+        lock: { handL: sk0.limb === 'handL' ? lk : 0, handR: sk0.limb === 'handR' ? lk : 0, footL: sk0.limb === 'footL' ? lk : 0, footR: sk0.limb === 'footR' ? lk : 0 },
+        guardL: _g1.set(go, g, gf), guardR: _g2.set(-go, g, gf),
+      }, this.rpose);
+    }
+    // STORMBOW: side-on, the bow out in his left hand, the string drawn to his jaw
+    const bowing = !!this.bow && !!curMv && curMv.kind === 'super';
+    if (this.bow) this.bowPose(pose, dt, bowing, curMv, f);
+    this.rig.apply(pose);
     this.body.updateMatrixWorld(true);
+    if (this.bow) this.bowDraw(dt, time, cam);
 
     const P = this.rig.P;
     const mw = this.body.matrixWorld;
@@ -355,7 +526,7 @@ export class FighterView {
     u.uVein.value = veins + (f.st === ST.ATTACK ? 0.2 : 0) + (f.chargeF > 0 ? Math.min(2, f.chargeF / 14) : 0);
     // Flashstep / Fade: unmade over three frames, gone, made again over four where she lands
     const mv = f.st === ST.ATTACK && f.move >= 0 ? moveOf(f.char, f.move) : null;
-    const isSuper = !!mv && mv.kind === 'super';
+    const isSuper = !!mv && mv.kind === 'super' && this.art.super === 'streak';
     const tf = f.stF + (frozen ? 0 : alpha);
     let ghost = 0;
     if (f.st === ST.FLASH) ghost = tf < TUNE.flashVanish ? Math.min(1, tf / 3) : Math.max(0, 1 - (tf - TUNE.flashVanish) / 4);
@@ -367,7 +538,7 @@ export class FighterView {
     this.ghost = ghost;
     u.uGhost.value = ghost;
     u.uEye.value = (1 + k * 0.8 + (isSuper ? 2.5 : 0)) * (1 - ghost);
-    if (isSuper && f.moveF < mv.startup) { u.uVein.value = 5 + 1.5 * Math.sin(time * 47); u.uRim.value = 2.2; u.uCore.value = 3; } else { u.uRim.value = 0.5 + k * 0.4; u.uCore.value = 0.6 + k * 0.8; }
+    if (mv && mv.kind === 'super' && f.moveF < mv.startup) { u.uVein.value = 5 + 1.5 * Math.sin(time * 47); u.uRim.value = 2.2; u.uCore.value = 3; } else { u.uRim.value = 0.5 + k * 0.4; u.uCore.value = 0.6 + k * 0.8; }
 
     // ---------------------------------------------------------------- the strike's trail
     const camPos = (cam as THREE.PerspectiveCamera).position;
@@ -405,7 +576,7 @@ export class FighterView {
       const up = _tmp.subVectors(P.headTop, P.head).normalize();
       const fw = _tmp2.set(0, 0, 1).addScaledVector(up, -up.z).normalize();
       const rt = _tmp3.crossVectors(up, fw).normalize();
-      const amt = u.uEye.value as number;
+      const amt = this.art.skin === 'glass' ? u.uEye.value as number : 0;
       for (let i = 0; i < 2; i++) {
         const e = this.eyes[i];
         e.position.copy(P.head).addScaledVector(up, 0.118).addScaledVector(fw, 0.104).addScaledVector(rt, i ? 0.031 : -0.031).applyMatrix4(mw);
@@ -487,6 +658,9 @@ export class FighterView {
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
+const BOW_N = 15;
+const _g1 = new THREE.Vector3(), _g2 = new THREE.Vector3();
+const _b1 = new THREE.Vector3(), _b2 = new THREE.Vector3(), _b3 = new THREE.Vector3(), _b4 = new THREE.Vector3(), _b5 = new THREE.Vector3(), _b6 = new THREE.Vector3();
 const _tmp = new THREE.Vector3();
 const _tmp2 = new THREE.Vector3();
 const _tmp3 = new THREE.Vector3();

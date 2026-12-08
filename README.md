@@ -2,7 +2,7 @@
 
 *Your thumb draws the strike.* A phone-first 3D fighting game for the browser: two thumbs, landscape. The left thumb steers the body like a trackpad; the right thumb's stroke starts a strike the moment its direction is clear, and the rest of the stroke shapes it.
 
-M1, the feel slice: Vela vs Vela on the Upper Ward rooftop, against a bot that reacts on a human delay.
+M1, the feel slice: two fighters, Vela the Lantern Dancer and Roy the Technomancer, on the Upper Ward rooftop, against a bot that reacts on a human delay. Pick yours on the title screen.
 
 ## Play
 

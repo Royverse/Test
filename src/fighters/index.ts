@@ -1,7 +1,8 @@
 import type { FighterDef, MoveDef } from './types';
 import { VELA } from './vela';
+import { ROY } from './roy';
 
-export const ROSTER: FighterDef[] = [VELA];
+export const ROSTER: FighterDef[] = [VELA, ROY];
 
 /** Per-fighter lookup: move id -> index, built once. */
 const indexCache = new Map<FighterDef, Map<string, number>>();

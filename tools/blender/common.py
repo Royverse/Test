@@ -84,8 +84,9 @@ def emission_mat(name, color, strength):
     return m
 
 
-def bake(obj, img, kind, samples=16, selected_to_active=False, sources=(), extrusion=0.02, margin=6, pass_filter=None):
-    """Bake one pass of `obj` into `img` (an image texture node in each of its materials is made active)."""
+def bake(obj, img, kind, samples=16, selected_to_active=False, sources=(), extrusion=0.02, margin=6, pass_filter=None, clear=True):
+    """Bake one pass of `obj` into `img` (an image texture node in each of its materials is made active). clear=False
+    keeps what is already in the image (several objects baked into one atlas, each from its own sources)."""
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     s.cycles.samples = samples
@@ -100,7 +101,7 @@ def bake(obj, img, kind, samples=16, selected_to_active=False, sources=(), extru
         node.image = img
         nt.nodes.active = node
     obj_select(list(sources) + [obj], obj)
-    kw = dict(type=kind, margin=margin, use_selected_to_active=selected_to_active)
+    kw = dict(type=kind, margin=margin, use_selected_to_active=selected_to_active, use_clear=clear)
     if selected_to_active:
         kw["cage_extrusion"] = extrusion
     if pass_filter is not None:
@@ -143,7 +144,7 @@ def hdr_to_png(src, dst, rng, drop_src=True, alpha=False):
     return float(px[..., :3].max()), float((px[..., :3] > rng).mean() * 100)
 
 
-def export_glb(path, objs, animations=False, skins=False):
+def export_glb(path, objs, animations=False, skins=False, attributes=False, tangents=False):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     obj_select(objs)
     bpy.ops.export_scene.gltf(
@@ -155,11 +156,12 @@ def export_glb(path, objs, animations=False, skins=False):
         export_skins=skins,
         export_yup=True,
         export_normals=True,
-        export_tangents=False,
+        export_tangents=tangents,
         export_texcoords=True,
         export_materials="EXPORT",
         export_image_format="AUTO",
         export_extras=True,
+        export_attributes=attributes,  # custom vertex attributes (names starting with _), e.g. Roy's eye frames
     )
     log("exported", path, f"{os.path.getsize(path) / 1024:.0f} KB")
 

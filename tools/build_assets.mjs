@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npm run assets [-- --quick] [-- --only vela,rooftop,keyart] [-- --skip-blender]
+// npm run assets [-- --quick] [-- --only vela,roy,rooftop,keyart] [-- --skip-blender]
 //
 // Rebuilds every 3D asset from the Blender scripts in tools/blender, then optimises them for phones:
 //   meshes  -> meshopt-compressed, quantised GLB
@@ -62,8 +62,11 @@ function runBlender(blender, script, preview) {
   console.log(`  ${script} done in ${((Date.now() - t) / 1000).toFixed(0)}s`);
 }
 
-async function ktx2(png, { normal = false, srgb = false } = {}) {
-  const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+async function ktx2(png, { normal = false, srgb = false, max = 0 } = {}) {
+  // `max`: shipped no larger than this (the bake stays sharp for the look-dev renders; a phone gets what it can use)
+  let img = sharp(png);
+  if (max) img = img.resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true, kernel: 'lanczos3' });
+  const { data, info } = await img.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   return encodeToKTX2(new Uint8Array(png), {
     isUASTC: true, needSupercompression: true, generateMipmap: true, isNormalMap: normal, isPerceptual: srgb,
     enableRDO: !normal, rdoQualityLevel: 1.0, enableDebug: false,
@@ -118,6 +121,7 @@ async function main() {
     }
     console.log('using', blender);
     if (want('vela')) runBlender(blender, 'build_vela.py', 'vela.png');
+    if (want('roy')) runBlender(blender, 'build_roy.py', 'roy.png');
     if (want('rooftop')) runBlender(blender, 'build_rooftop.py', 'rooftop.png');
     if (want('keyart')) runBlender(blender, 'render_keyart.py', 'keyart.png'); // poses build/assets/vela.glb, so after vela
   }
@@ -132,6 +136,15 @@ async function main() {
     report.files['vela.glb'] = r;
     fs.copyFileSync(path.join(BUILD, 'vela_rig.json'), path.join(OUT, 'vela_rig.json'));
     if (r.tris > BUDGET.fighterTris) throw new Error(`vela: ${r.tris} triangles is over the ${BUDGET.fighterTris} budget`);
+  }
+  if (want('roy') && fs.existsSync(path.join(BUILD, 'roy.glb'))) {
+    console.log('roy.glb');
+    // his colour at the bake's full size (his face fills the screen in STORMBOW's close-up); the normals at Vela's 1024
+    const r = await optimiseGLB(path.join(BUILD, 'roy.glb'), path.join(OUT, 'roy.glb'),
+      (n) => ({ normal: /normal/i.test(n), max: /normal/i.test(n) ? 1024 : 0 }));
+    report.files['roy.glb'] = r;
+    fs.copyFileSync(path.join(BUILD, 'roy_rig.json'), path.join(OUT, 'roy_rig.json'));
+    if (r.tris > BUDGET.fighterTris) throw new Error(`roy: ${r.tris} triangles is over the ${BUDGET.fighterTris} budget`);
   }
   if (want('rooftop') && fs.existsSync(path.join(BUILD, 'arena.glb'))) {
     console.log('arena.glb');

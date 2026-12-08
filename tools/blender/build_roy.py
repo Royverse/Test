@@ -600,3 +600,34 @@ if A.stage == "body":
     body_lookdev(A.preview or os.path.join(A.out, "roy_body.png"))
     log("done (body stage)")
     raise SystemExit(0)
+
+# ---------------------------------------------------------------- GAME: the low model, baked, rigged and exported (roy_game.py)
+import roy_game as RG
+low, rig, attached = RG.build(skin, hair, frizz, lashes, eyes, frame, lenses, body, A.out, QUICK)
+
+
+def game_lookdev(path):
+    """the exported model alone (the atlas on the low mesh), front and three-quarter, and the head close: does the bake
+    hold up?"""
+    keep = {low, rig, *attached}
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o not in keep:
+            o.hide_render = True
+    eye_m = eye_material("RoyEyePreview")
+    for o in attached:
+        if o.name.startswith("RoyEye"):
+            o.data.materials.clear(); o.data.materials.append(eye_m)
+    lookdev_lights()
+    base = path[:-4]
+    s = 1 if QUICK else 2
+    smp = 16 if QUICK else 32
+    w, zc = 960 * RB.SHEET_PX, (1400 - 800) * RB.SHEET_PX
+    lookdev_render(base + "_gfront.png", (0, -6.0, zc), (0, 0, zc), ortho=w, res=(480 * s, 650 * s), samples=smp)
+    lookdev_render(base + "_g34.png", (-2.6, -4.4, 1.2), (0, 0, 0.9), res=(360 * s, 420 * s), samples=smp)
+    lookdev_render(base + "_ghead.png", (0, -6.0, 1.55), (0, 0, 1.55), ortho=0.45, res=(450 * s, 450 * s), samples=smp)
+    lookdev_render(base + "_ghead34.png", (-0.8, -1.39, 1.6), (0, 0, 1.56), res=(400 * s, 400 * s), samples=smp)
+
+
+if A.preview:
+    game_lookdev(A.preview)
+log("done (game)")

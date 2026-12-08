@@ -1,13 +1,16 @@
 // The Light, drawn: what a fighter's powers look like while they are out in the world, apart from her body.
 //  - a Lantern Spark: an orb of her light with a comet's tail, lighting the wet roof as it flies
+//  - an Arc Bolt (Roy): a jagged bolt of lightning flying flat down the line, a hot point at its head
+//  - STORMBOW's arrow (Roy): a long shaft of light at head height, its streak burnt into the air behind it
 //  - a Stormcall: a ring of runes on the roof where the lightning will come down, tightening as it counts down
+//  - Grid Lock (Roy): a disc of circuit grid lit on the roof under them, its lines filling in toward the strike
 //  - afterimages: when she moves faster than a body should (a dash, a slip, a Flashstep, the spinning backfist,
 //    STRIKELIGHT), copies of her pose stay behind for a moment, in her colour
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ST, type Fighter, type Match } from '../sim/types';
-import { TUNE } from '../sim/match';
-import { moveOf } from '../fighters';
+import { TUNE, shotOf, ringOf } from '../sim/match';
+import { ROSTER, moveOf } from '../fighters';
 import { SPRITE_VERT, Strip, type FighterView } from './fighter';
 import type { FX } from './fx';
 import type { Stage } from './stage';
@@ -27,10 +30,27 @@ const ORB_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uAmt; uniform fl
 
 // ---------------------------------------------------------------- the Stormcall's ring, flat on the roof
 const RUNE_VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const RUNE_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uK; uniform float uTime; uniform float uAmt; varying vec2 vUv;
+const RUNE_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uK; uniform float uTime; uniform float uAmt; uniform float uGrid; varying vec2 vUv;
   float hash(float x){ return fract(sin(x * 91.7) * 43758.5453); }
+  float hash2(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){
     vec2 p = vUv * 2.0 - 1.0; float d = length(p); float a = atan(p.y, p.x);
+    if (uGrid > 0.5) {
+      // Grid Lock: a board of traces inside the ring; each cell's trace lights in turn, from the rim in, as it counts down
+      vec2 g = p * 5.0; vec2 c = floor(g), f = fract(g);
+      float h = hash2(c);
+      float lit = step(1.0 - uK * 1.15, (1.0 - length(c + 0.5) / 5.5) * 0.6 + h * 0.4);
+      float lw = 0.06;
+      float lines = smoothstep(lw, 0.0, abs(f.x - 0.5)) * step(0.5, h) + smoothstep(lw, 0.0, abs(f.y - 0.5)) * step(h, 0.5);
+      float node = smoothstep(0.16, 0.08, length(f - 0.5)) * step(0.7, fract(h * 7.3));
+      float edge = smoothstep(lw * 0.7, 0.0, min(f.x, min(f.y, min(1.0 - f.x, 1.0 - f.y)))) * 0.35;
+      float ring = smoothstep(0.035, 0.0, abs(d - 0.95)) * 1.3;
+      float pulse = 0.8 + 0.2 * sin(uTime * 30.0 - d * 9.0);
+      float v = ((lines + node * 1.5) * (0.25 + lit * 1.4) + edge * (0.2 + uK)) * step(d, 0.93) + ring;
+      v += smoothstep(0.95, 0.0, d) * uK * uK * 0.3;
+      gl_FragColor = vec4(uColor * v * pulse * uAmt * (1.0 + uK * 1.5), 1.0);
+      return;
+    }
     // the outer ring, and a second one closing in on it as the count runs down
     float outer = smoothstep(0.035, 0.0, abs(d - 0.92));
     float inner = smoothstep(0.03, 0.0, abs(d - mix(0.2, 0.9, uK)));
@@ -117,6 +137,8 @@ class Afterimages {
 
   warm(on: boolean): void { for (const g of this.ghosts) g.root.visible = on; }
 
+  setHue(c: THREE.Color): void { for (const g of this.ghosts) (g.mat.uniforms.uColor.value as THREE.Color).copy(c).lerp(WHITE, 0.25).multiplyScalar(1.4); }
+
   /** leave a copy of her pose where she is now */
   snap(peak: number, life: number): void {
     if (!this.ghosts.length) return;
@@ -159,6 +181,11 @@ export class PowerView {
   private tailPts: { p: THREE.Vector3; t: number }[] = [];
   private orbAmt = 0;
   private orbPos = new THREE.Vector3();
+  /** Roy's shots: the Arc Bolt's jagged body, the arrow's shaft (the orb's tail is the streak behind both) */
+  private bolt: Strip;
+  private boltPts: THREE.Vector3[] = [];
+  private shaft: Strip;
+  private shotKind: 'orb' | 'bolt' | 'arrow' = 'orb';
   rune: THREE.Mesh;
   pillar: THREE.Mesh;
   private stormAmt = 0;
@@ -183,7 +210,7 @@ export class PowerView {
     this.orbTail.mesh.visible = false;
     this.rune = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
       vertexShader: RUNE_VERT, fragmentShader: RUNE_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uColor: { value: this.hot.clone().multiplyScalar(1.5) }, uK: { value: 0 }, uTime: { value: 0 }, uAmt: { value: 0 } },
+      uniforms: { uColor: { value: this.hot.clone().multiplyScalar(1.5) }, uK: { value: 0 }, uTime: { value: 0 }, uAmt: { value: 0 }, uGrid: { value: view.art.call === 'grid' ? 1 : 0 } },
     }));
     this.rune.rotation.x = -Math.PI / 2;
     this.rune.frustumCulled = false; this.rune.renderOrder = 3; this.rune.visible = false;
@@ -193,15 +220,35 @@ export class PowerView {
     }));
     this.pillar.frustumCulled = false; this.pillar.renderOrder = 4; this.pillar.visible = false;
     this.after = new Afterimages(view, scene, ghosts);
+    this.bolt = new Strip(10, this.hot.clone().multiplyScalar(3), 2.0);
+    for (let i = 0; i < 10; i++) this.boltPts.push(new THREE.Vector3());
+    this.shaft = new Strip(3, this.hot.clone().multiplyScalar(3.2), 2.6);
+    this.bolt.mesh.visible = this.shaft.mesh.visible = false;
   }
+
+  /** a new colourway (a mirror match) */
+  setHue(c: THREE.Color): void {
+    this.hue.copy(c);
+    this.hot.copy(c).lerp(WHITE, 0.45);
+    ((this.orb.material as THREE.ShaderMaterial).uniforms.uColor.value as THREE.Color).copy(this.hot).multiplyScalar(1.6);
+    (this.orbTail.mat.uniforms.uColor.value as THREE.Color).copy(this.hot).multiplyScalar(2.4);
+    ((this.rune.material as THREE.ShaderMaterial).uniforms.uColor.value as THREE.Color).copy(this.hot).multiplyScalar(1.5);
+    ((this.pillar.material as THREE.ShaderMaterial).uniforms.uColor.value as THREE.Color).copy(this.hot);
+    (this.bolt.mat.uniforms.uColor.value as THREE.Color).copy(this.hot).multiplyScalar(3);
+    (this.shaft.mat.uniforms.uColor.value as THREE.Color).copy(this.hot).multiplyScalar(3.2);
+    this.after.setHue(c);
+  }
+
+  /** hide everything (this fighter is not in the match) */
+  hideAll(): void { for (const o of this.objects()) o.visible = false; this.orbAmt = 0; this.stormAmt = 0; this.tailPts.length = 0; this.after.group.visible = true; this.after.warm(false); }
 
   /** show everything once so the renderer compiles its shaders before the fight, not at the first Spark */
   warm(on: boolean): void {
-    for (const o of [this.orb, this.orbTail.mesh, this.rune, this.pillar]) o.visible = on;
+    for (const o of [this.orb, this.orbTail.mesh, this.rune, this.pillar, this.bolt.mesh, this.shaft.mesh]) o.visible = on;
     this.after.warm(on);
   }
 
-  objects(): THREE.Object3D[] { return [this.orb, this.orbTail.mesh, this.rune, this.pillar, this.after.group]; }
+  objects(): THREE.Object3D[] { return [this.orb, this.orbTail.mesh, this.bolt.mesh, this.shaft.mesh, this.rune, this.pillar, this.after.group]; }
 
   update(dt: number, time: number, m: Match, f: Fighter, alpha: number, cam: THREE.Camera, fx: FX, stage: Stage): void {
     const camPos = (cam as THREE.PerspectiveCamera).position;
@@ -209,9 +256,13 @@ export class PowerView {
     const a = frozen ? 0 : alpha;
     // ---------------------------------------------------------------- the Spark
     if (f.sparkF > 0) {
-      const x = f.sparkX + f.sparkDX * TUNE.sparkV * a, z = f.sparkZ + f.sparkDZ * TUNE.sparkV * a;
-      const bob = Math.sin(time * 14) * 0.03;
-      this.orbPos.set(x, 1.22 + bob, z);
+      const smv = moveOf(f.char, f.sparkMove);
+      const shot = shotOf(smv);
+      const art = ROSTER[f.char].art;
+      this.shotKind = smv?.kind === 'super' && art.super === 'bow' ? 'arrow' : art.shot === 'bolt' ? 'bolt' : 'orb';
+      const x = f.sparkX + f.sparkDX * shot.v * a, z = f.sparkZ + f.sparkDZ * shot.v * a;
+      const bob = this.shotKind === 'orb' ? Math.sin(time * 14) * 0.03 : 0;
+      this.orbPos.set(x, this.shotKind === 'arrow' ? 1.45 : 1.22 + bob, z);
       this.orbAmt = Math.min(1, this.orbAmt + dt * 18);
       this.tailPts.unshift({ p: this.orbPos.clone(), t: time });
       if (dt > 0 && Math.random() < 0.85) {
@@ -226,38 +277,66 @@ export class PowerView {
     om.uniforms.uAmt.value = this.orbAmt;
     om.uniforms.uTime.value = time;
     this.orb.visible = this.orbAmt > 0.01;
+    const kind = this.shotKind;
     if (this.orb.visible) {
       this.orb.position.copy(this.orbPos);
-      const s = 0.55 + Math.sin(time * 31) * 0.04;
+      // the orb is the whole Spark; on a bolt or an arrow it is only the hot point at the head
+      const s = (kind === 'orb' ? 0.55 : kind === 'bolt' ? 0.34 : 0.3) + Math.sin(time * 31) * 0.04;
       this.orb.scale.set(s, s, 1);
     }
     if (this.tailPts.length >= 2 && this.orbAmt > 0.01) {
-      this.orbTail.build(this.tailPts.map((q) => q.p), (i) => 0.24 * (1 - i / 18), camPos);
-      this.orbTail.mat.uniforms.uAlpha.value = this.orbAmt;
+      const w = kind === 'orb' ? 0.24 : kind === 'bolt' ? 0.1 : 0.07;
+      this.orbTail.build(this.tailPts.map((q) => q.p), (i) => w * (1 - i / 18), camPos);
+      this.orbTail.mat.uniforms.uAlpha.value = this.orbAmt * (kind === 'orb' ? 1 : 0.8);
       this.orbTail.mesh.visible = true;
     } else this.orbTail.mesh.visible = false;
+    // the Arc Bolt: a jagged line of lightning behind its head, re-struck every couple of frames
+    if (kind === 'bolt' && this.orbAmt > 0.01) {
+      const n = this.boltPts.length, dx = f.sparkDX, dz = f.sparkDZ, len = 0.85;
+      const seed = Math.floor(time * 40);
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const h = Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453, j = (h - Math.floor(h) - 0.5) * 0.16 * Math.sin(t * Math.PI);
+        const h2 = Math.sin((i + 1) * 4.1414 + seed * 19.19) * 24634.6345, k = (h2 - Math.floor(h2) - 0.5) * 0.1 * Math.sin(t * Math.PI);
+        this.boltPts[i].set(this.orbPos.x - dx * len * t - dz * k, this.orbPos.y + j, this.orbPos.z - dz * len * t + dx * k);
+      }
+      this.bolt.build(this.boltPts, (i) => 0.05 * (1 - (i / n) * 0.6), camPos);
+      this.bolt.mat.uniforms.uAlpha.value = this.orbAmt;
+      this.bolt.mesh.visible = true;
+    } else this.bolt.mesh.visible = false;
+    // the arrow: a shaft of light, a metre long, its head at the orb
+    if (kind === 'arrow' && this.orbAmt > 0.01) {
+      const p0 = this.orbPos, dx = f.sparkDX, dz = f.sparkDZ;
+      this.shaft.build([p0.clone(), new THREE.Vector3(p0.x - dx * 0.5, p0.y, p0.z - dz * 0.5), new THREE.Vector3(p0.x - dx * 1.0, p0.y, p0.z - dz * 1.0)],
+        (i) => (i === 0 ? 0.035 : 0.022), camPos);
+      this.shaft.mat.uniforms.uAlpha.value = this.orbAmt;
+      this.shaft.mesh.visible = true;
+    } else this.shaft.mesh.visible = false;
 
     // ---------------------------------------------------------------- the Stormcall
     const rm = this.rune.material as THREE.ShaderMaterial, pm = this.pillar.material as THREE.ShaderMaterial;
+    const ring = ringOf(moveOf(f.char, f.stormMove));
+    const grid = ROSTER[f.char].art.call === 'grid';
     if (f.stormF > 0) {
-      const k = 1 - (f.stormF - a) / TUNE.stormDelay;
+      const k = 1 - (f.stormF - a) / ring.delay;
       this.stormAmt = Math.min(1, this.stormAmt + dt * 10);
       rm.uniforms.uK.value = Math.max(0, Math.min(1, k));
       this.rune.position.set(f.stormX, 0.015, f.stormZ);
-      const s = TUNE.stormR * 2;
+      const s = ring.r * 2;
       this.rune.scale.set(s, s, 1);
       this.pillar.position.set(f.stormX, 0, f.stormZ);
       this.pillar.scale.set(0.7 + k * 0.7, 18, 1);
-      pm.uniforms.uAmt.value = 0.35 + k * k * 1.3;
+      // the storm's pillar comes down from the clouds; the grid has none (what it calls comes up from the roof)
+      pm.uniforms.uAmt.value = grid ? 0 : 0.35 + k * k * 1.3;
       stage.lamp(this.rune, f.stormX, 0.4, f.stormZ, this.hot, 1.5 + k * 4, 2.2);
       // motes rise inside the ring, faster as the count runs out
       if (dt > 0 && Math.random() < 0.4 + k) {
-        const r = Math.sqrt(Math.random()) * TUNE.stormR, an = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random()) * ring.r, an = Math.random() * Math.PI * 2;
         fx.ember(new THREE.Vector3(f.stormX + Math.cos(an) * r, 0.05, f.stormZ + Math.sin(an) * r), new THREE.Vector3(0, 1.5 + k * 3, 0),
           new THREE.Color().copy(this.hot).multiplyScalar(2.2), 0.009, 0.4, 0.5, 0);
       }
       // the last few frames: the leader, a thin crackle feeling down from the clouds
-      if (f.stormF <= 6 && dt > 0 && Math.random() < 0.5) {
+      if (!grid && f.stormF <= 6 && dt > 0 && Math.random() < 0.5) {
         fx.bolt(new THREE.Vector3(f.stormX + (Math.random() - 0.5) * 0.6, 14, f.stormZ + (Math.random() - 0.5) * 0.6),
           new THREE.Vector3(f.stormX, 3 + Math.random() * 4, f.stormZ), this.hot, 0.08, 0.03);
       }
@@ -271,7 +350,7 @@ export class PowerView {
     // ---------------------------------------------------------------- afterimages and the spray behind a dash
     const mv = f.st === ST.ATTACK && f.move >= 0 ? moveOf(f.char, f.move) : null;
     const dashing = f.st === ST.DASH || f.st === ST.BACKDASH;
-    const fastMove = !!mv && (mv.kind === 'super' || (mv.spin ?? 0) > 0 || (mv.weight === 'heavy' && mv.advance > 0.5)) &&
+    const fastMove = !!mv && ((mv.kind === 'super' && !!mv.passThrough) || (mv.spin ?? 0) > 0 || (mv.weight === 'heavy' && mv.advance > 0.5)) &&
       f.moveF >= Math.max(0, mv.startup - 6) && f.moveF < mv.startup + mv.active + 2;
     const fast = dashing || f.st === ST.SLIP || fastMove || (f.st === ST.FLASH && f.stF < TUNE.flashVanish);
     if (dt > 0) this.after.trail(dt, fast, dashing ? 0.035 : 0.05, mv?.kind === 'super' ? 0.9 : 0.5, dashing || f.st === ST.SLIP ? 0.2 : 0.28);

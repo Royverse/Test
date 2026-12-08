@@ -57,8 +57,10 @@ export interface Fighter {
   jdir: number; // jump direction on the screen (-1, 0, +1)
   flashDir: number; // the current Flashstep: +1 behind the opponent, -1 a Fade away
   flashX: number; flashZ: number; // where it reappears (the glint shows there from the moment it vanishes)
-  sparkF: number; sparkX: number; sparkZ: number; sparkDX: number; sparkDZ: number; // a Lantern Spark in flight: frames left, where, which way
-  stormF: number; stormX: number; stormZ: number; // a Stormcall: frames until the lightning comes down, and where
+  sparkF: number; sparkX: number; sparkZ: number; sparkDX: number; sparkDZ: number; // a shot in flight (a Lantern Spark, an Arc Bolt, an arrow): frames left, where, which way
+  sparkMove: number; // the move that threw it (its shot: speed, reach, height; its damage)
+  stormF: number; stormX: number; stormZ: number; // a called strike (the Stormcall, Grid Lock): frames until it comes down, and where
+  stormMove: number; // the move that called it (its ring)
 }
 
 export interface Match {
@@ -97,9 +99,9 @@ export type SimEvent =
   | { t: 'appear'; p: number; x: number; z: number }
   | { t: 'super'; p: number }
   | { t: 'power'; p: number; move: number }
-  | { t: 'spark'; p: number; x: number; z: number; dx: number; dz: number }
+  | { t: 'spark'; p: number; x: number; z: number; dx: number; dz: number; move: number }
   | { t: 'sparkEnd'; p: number; x: number; z: number; how: 'hit' | 'block' | 'fizzle' | 'clash' }
-  | { t: 'storm'; p: number; x: number; z: number }
+  | { t: 'storm'; p: number; x: number; z: number; move: number }
   | { t: 'stormStrike'; p: number; x: number; z: number; hit: boolean }
   | { t: 'block'; a: number; d: number; move: number; level: number; x: number; y: number; z: number; power: number }
   | { t: 'guardbreak'; p: number; x: number; y: number; z: number }

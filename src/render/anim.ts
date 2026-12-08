@@ -116,12 +116,15 @@ export class Animator {
   private clipStart = newClipEnds();
   private clipEnd = newClipEnds();
   private clipOut = newClipPose();
-  constructor() {
+  /** where this body's feet stand (u, w): Vela's, or a fighter's own (a shorter leg can't reach as wide a stance) */
+  private stance: { footL: number[]; footR: number[] };
+  constructor(stance?: { footL: [number, number]; footR: [number, number] }) {
+    this.stance = { footL: stance?.footL ?? STANCE.footL, footR: stance?.footR ?? STANCE.footR };
     const mk = (u: number, w: number, yaw: number): Foot => {
       const p = lv(u, ANKLE_Y, w);
       return { pos: p.clone(), yaw, from: p.clone(), fromYaw: yaw, to: p.clone(), toYaw: yaw, t: 1, dur: 1, plant: 1 };
     };
-    this.feet = [mk(STANCE.footL[0], STANCE.footL[1], STANCE.footYawL), mk(STANCE.footR[0], STANCE.footR[1], STANCE.footYawR)];
+    this.feet = [mk(this.stance.footL[0], this.stance.footL[1], STANCE.footYawL), mk(this.stance.footR[0], this.stance.footR[1], STANCE.footYawR)];
     this.out = { pose: this.pose, strike: this.blankStrike(), rootYaw: 0, rootOffset: new THREE.Vector3() };
   }
 
@@ -420,7 +423,7 @@ export class Animator {
     const hook = mv.kind === 'hook';
     const g = lead ? STANCE.guardL : STANCE.guardR;
     // where the limb rests (u, y, w): a fist at its guard, a foot at its stance
-    const rest: [number, number, number] = isKick ? [lead ? STANCE.footL[0] : STANCE.footR[0], ANKLE_Y, lead ? STANCE.footL[1] : STANCE.footR[1]] : [g[0], g[1], g[2]];
+    const rest: [number, number, number] = isKick ? [lead ? this.stance.footL[0] : this.stance.footR[0], ANKLE_Y, lead ? this.stance.footL[1] : this.stance.footR[1]] : [g[0], g[1], g[2]];
     const W = mv.windup, F = mv.from, T = mv.to;
     const reach = heavy ? 0.55 : 0.45;
     const tS = S - 1; // the first active frame starts here
@@ -534,7 +537,7 @@ export class Animator {
     e.wristL.copy(gL); e.wristR.copy(gR);
     e.elbowL.set(0.55, -1, -0.35).normalize(); e.elbowR.set(-0.55, -1, -0.35).normalize();
     e.kneeL.copy(kL); e.kneeR.copy(kR);
-    e.ankleL.copy(lv(STANCE.footL[0], ANKLE_Y, STANCE.footL[1])); e.ankleR.copy(lv(STANCE.footR[0], ANKLE_Y, STANCE.footR[1]));
+    e.ankleL.copy(lv(this.stance.footL[0], ANKLE_Y, this.stance.footL[1])); e.ankleR.copy(lv(this.stance.footR[0], ANKLE_Y, this.stance.footR[1]));
     e.footL = [STANCE.footYawL, FOOT_FLAT]; e.footR = [STANCE.footYawR, FOOT_FLAT];
     const o = clipStrike(mv, t, s, e, this.clipOut);
     sk.clip = o; sk.tip = o.tip; sk.limb = mv.limb; sk.level = mv.level; sk.phase = o.phase;
@@ -551,7 +554,7 @@ export class Animator {
       const grounded = f.py < 0.01 && this.feet[i].plant > 0;
       if (grounded) this.kickRest.copy(toModel(this.feet[i].pos.clone())).setY(ANKLE_Y);
       else this.kickRest.copy(this.freeAnkle[i].value);
-      const st = STANCE[i === 0 ? 'footL' : 'footR'];
+      const st = this.stance[i === 0 ? 'footL' : 'footR'];
       if (grounded && this.kickRest.distanceTo(lv(st[0] * scale, ANKLE_Y, st[1] * scale)) > 0.35) this.kickRest.copy(lv(st[0] * scale, ANKLE_Y, st[1] * scale));
       this.kickSupport.copy(toModel(this.feet[1 - i].pos.clone())).setY(ANKLE_Y);
       this.kickMove = f.move;
@@ -591,7 +594,7 @@ export class Animator {
   // ---------------------------------------------------------------- feet
   private feetStep(dt: number, f: Fighter, scale: number, speed: number, lift: number, lie: number, sk: Strike, p: Pose,
     toModel: (v: THREE.Vector3) => THREE.Vector3, toWorld: (v: THREE.Vector3) => THREE.Vector3, wv: number, crouch: boolean): void {
-    const ideal = [lv(STANCE.footL[0] * scale, ANKLE_Y, STANCE.footL[1] * scale), lv(STANCE.footR[0] * scale, ANKLE_Y, STANCE.footR[1] * scale)];
+    const ideal = [lv(this.stance.footL[0] * scale, ANKLE_Y, this.stance.footL[1] * scale), lv(this.stance.footR[0] * scale, ANKLE_Y, this.stance.footR[1] * scale)];
     const idealYaw = [STANCE.footYawL + (crouch ? 0.25 : 0), STANCE.footYawR - (crouch ? 0.15 : 0)];
     const kickFoot = sk.limb === 'footL' ? 0 : sk.limb === 'footR' ? 1 : -1;
     const planted = lift < 0.5 && lie < 0.5;

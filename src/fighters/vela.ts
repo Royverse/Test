@@ -233,5 +233,6 @@ export const VELA: FighterDef = {
   walkFwd: 0.032,
   walkBack: 0.026,
   height: 1.74,
+  art: { model: 'vela', skin: 'glass', ribbon: true, shot: 'orb', call: 'runes', super: 'streak' },
   moves,
 };

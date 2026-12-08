@@ -140,6 +140,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .btn.small { padding: 1.2vh 1em; font-weight: 600; letter-spacing: .14em; font-size: clamp(11px, 3.2vh, 15px); flex: 1; align-items: center; }
 .row { display: flex; gap: 1.2vh; }
 .col { display: flex; flex-direction: column; gap: 1.4vh; width: min(60vw, 360px); }
+.pick { display: flex; gap: 8px; }
+.pick button { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 1vh .9em; border: 1px solid rgba(255,255,255,.18); background: rgba(10,12,22,.45); color: var(--mute, #aab); text-align: left; transition: border-color .15s, background .15s, color .15s; }
+.pick button b { font-size: clamp(12px, 3.4vh, 17px); letter-spacing: .16em; color: #fff; opacity: .7; }
+.pick button small { font-size: clamp(9px, 2.4vh, 11px); letter-spacing: .06em; opacity: .75; }
+.pick button.on { border-color: var(--fc); background: linear-gradient(90deg, color-mix(in srgb, var(--fc) 26%, transparent), rgba(10,12,22,.4)); box-shadow: 0 0 22px -8px var(--fc); color: #fff; }
+.pick button.on b { opacity: 1; }
 .level { display: flex; align-items: center; gap: 12px; padding: .4vh .2em; }
 .level-label { font-weight: 700; letter-spacing: .2em; color: var(--mute); font-size: clamp(10px, 2.8vh, 13px); }
 .level-pips { display: flex; gap: 6px; }

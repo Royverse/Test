@@ -3,7 +3,7 @@
 // (about 300 ms on the easiest level, 150 ms on the hardest), so it can't block what a person couldn't.
 // It draws its randomness from its own seeded PRNG, so bot-vs-bot matches replay exactly.
 import { ROSTER, moveOf } from '../fighters';
-import { TUNE } from '../sim/match';
+import { TUNE, shotOf, ringOf } from '../sim/match';
 import { frameData } from '../sim/framedata';
 import { rand } from '../sim/rng';
 import { ACT, BAND, LV, PH, POWER, REFINE, SK, SPEED, ST, type FrameInput, type Match } from '../sim/types';
@@ -120,16 +120,17 @@ export class Bot {
       return this.input.take();
     }
 
-    // a Lantern Spark coming at it: jump it, guard it, or Flashstep through it (once per Spark, as it gets close)
+    // a shot coming at it (a Spark, a bolt, an arrow): jump it, guard it, or Flashstep through it (once per shot, as it gets close)
     if (op.sparkF > 0 && this.sawSpark !== op.sparkF + now) {
+      const shot = shotOf(moveOf(op.char, op.sparkMove));
       const sx = me.px - op.sparkX, sz = me.pz - op.sparkZ;
       const along = sx * op.sparkDX + sz * op.sparkDZ;
-      const frames = along / TUNE.sparkV;
+      const frames = along / shot.v;
       if (along > 0 && frames < 16 + this.lv.reaction && frames > this.lv.reaction * 0.5) {
         this.sawSpark = op.sparkF + now;
         if ((actionable || inBlockstun) && this.r() < this.lv.block) {
           const r = this.r();
-          if (actionable && r < 0.3 && frames > 6) {
+          if (actionable && r < 0.3 && frames > 6 && shot.clear < 0.7) {
             this.input.push({ k: 'act', act: fwd > 0 ? ACT.JUMP_R : ACT.JUMP_L });
             this.usage.jumpSpark = (this.usage.jumpSpark ?? 0) + 1;
             return this.input.take();
@@ -148,8 +149,9 @@ export class Bot {
     } else if (op.sparkF <= 0) this.sawSpark = -1;
     // a Stormcall's ring around it: get out (forward, at the caller, or back), or guard it
     if (op.stormF > 0 && this.sawStorm !== op.stormX * 1000 + op.stormZ) {
+      const ring = ringOf(moveOf(op.char, op.stormMove));
       const dx = me.px - op.stormX, dz = me.pz - op.stormZ;
-      if (dx * dx + dz * dz < (TUNE.stormR + 0.2) ** 2 && op.stormF < TUNE.stormDelay - this.lv.reaction) {
+      if (dx * dx + dz * dz < (ring.r + 0.2) ** 2 && op.stormF < ring.delay - this.lv.reaction) {
         this.sawStorm = op.stormX * 1000 + op.stormZ;
         if (actionable && this.r() < this.lv.read + 0.2) {
           const toward = this.r() < 0.6;

@@ -155,3 +155,22 @@ Bone-heat weighting failed on most of the body when the crest fin was thinner th
 
 ### D32. The loading screen is in the HTML
 The loading screen used to wait for the 1 MB game script before anything showed. Now the portrait, name, story and bar are plain HTML in `index.html`, so they are up within a few hundred milliseconds. A Vite plugin adds `preload` links for the portrait, both models, the rig, the sky and the light, at exactly the `?v=` URLs the script will ask for, so the downloads run alongside the script instead of after it. The bar eases toward the real progress and creeps while a step takes its time. The GPU steps yield a frame between them, and shaders compile asynchronously where the browser can. The title comes up as soon as it is ready.
+
+### D33. Roy joins the roster: one animator, two bodies
+Roy asked to be in the game with his own special abilities. He is built differently from Vela (legs two thirds as long, a longer torso, broader shoulders), and every strike's motion is solved in Vela's body (anim.ts, clip.ts, kick.ts). Rather than a second animator, a **retarget** (`src/render/retarget.ts`) puts her pose on his body each frame:
+- the torso's bends, the joints' poles and the hands' and feet's angles carry over as they are;
+- the hips drop by her knee-bend scaled to his legs, and the jump (the sim's) carries over whole;
+- a hand that isn't striking sits where hers would be from her shoulder, scaled to his arm, from his shoulder, plus his own guard offset;
+- a striking hand or foot blends onto the hitbox's exact point over its startup, so on the active frames his fist is where the sim says it is.
+
+His stance (feet and guard) is his own, given in his fighter data (`art.stance`), and the animator plants his feet there.
+
+His body is not night glass, so he wears a second material (`src/render/baked.ts`): the baked atlas, lit like everything else, with the same uniforms as hers so the view drives both alike (the tell's halo, the flash of a clean hit, the Flashstep's unmaking, the KO's dimming, a rim of his colour). His Light shows as circuit traces on the forearms instead of veins.
+
+His powers are **data, not code**: a power move can carry its own shot (`shot`: speed, life, radius, how high a jump must be to clear it, whether it pierces) and its own ring (`ring`: delay and radius). The sim, the bot and the renderer read them through `shotOf` and `ringOf`, which fall back to the Spark's and the Stormcall's, so Vela's behaviour and every replay of her are unchanged. What a power *looks like* is the fighter's art (`art.shot`: orb or bolt; `art.call`: runes or grid; `art.super`: streak or bow).
+
+STORMBOW is a projectile super: time stops while he draws the bow (the bow, the string and the arrow are three ribbons drawn from his hands each frame; the bow in the left hand, the right hand anchored at the jaw), then a fast, piercing arrow at head height. It is fast enough that it can't tunnel past a body in one step (tested), and too low to jump on reaction.
+
+**Balance.** His first moves reached 15–45% shorter than hers, and bots playing him won 5–26% against her. His arms are as long as hers and his shoulders broader, so his punches now reach within a few centimetres of hers; his leg strikes stay shorter and step in further. With 1040 health to her 1000, he wins 46–52% at bot levels 2, 3 and 5. `npm run balance` now gates every fighter against the first: no more than 65% either way.
+
+The title screen has a fighter pick; the bot takes the other fighter, and a mirror match gives P2 the alternate colour.

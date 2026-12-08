@@ -91,6 +91,20 @@ Every strike lights its limb during startup and shows its height above it, in co
 
 She was a roof-runner in the Upper Ward, the night the storm broke. She caught a falling strike in her chest and would not let it go, and it burns there still: her lantern. She fights the way light moves, there and then not there, and her Flashstep is the first thing every Kindled learns from her. Her portrait on the loading screen is rendered from her own game mesh (`tools/blender/render_keyart.py`).
 
+**Roy, the Technomancer.** A heavy hitter who wins at range, and the roster's first fighter built from a real person's likeness (see [ROY_LIKENESS.md](ROY_LIKENESS.md)). He is shorter and broader than Vela: a white shirt with the sleeves rolled, dark jeans, a belt, white sneakers, glasses, a watch, and a coily sponge-curl top with a crisp lineup and a smooth fade. His eyes are his own warm brown; the Light shows in him as circuit traces running down both forearms to the backs of his hands, dark at an empty meter, filling as it fills, crackling white when it is full. Colourways: electric blue (P1) and red (mirror match).
+
+He fights in a squarer, lower stance than Vela, guard tight to the face. His arms are as long as hers and his shoulders broader, so his punches reach about as far; his legs are two thirds of hers, so his sweeps and kicks are shorter and step in further. He hits a little harder and has a little more health (1040 to her 1000). His string by tapping on is the **Circuit**: Static Jab, Arc Cross, Coil Hook, Thunderclap (an overhead that floors them).
+
+His Light does what hers does with a different shape, on the same buttons:
+
+| Power | Cost | Does |
+|---|---|---|
+| **ARC BOLT** (his Spark) | 1 cell | A jagged bolt of lightning thrown flat down the line from his rear hand, about 60% faster than a Lantern Spark (65 damage). Less time to see it coming; still clears under a jump, and still cancels a Spark. |
+| **GRID LOCK** (his Stormcall) | 2 cells | A disc of circuit grid lights on the roof under them; 22 frames later the current comes up out of the floor (100, a **low**: a crouching guard stops it, a standing one does not). Walk or dash out of the disc. |
+| **STORMBOW** (his STRIKELIGHT) | all 3 | Time stops while he turns side-on and draws a recurve bow of lightning: the bow in his left hand, the string drawn to his jaw. Then the arrow: a shaft of light at head height that crosses the roof in a few frames (260 damage and a knockdown). It goes straight through a Spark coming the other way, and it is too fast and too low to jump on reaction, but a guard still stops it, for chip. He stays where he stood. |
+
+His Flashstep and Fade are Vela's, unchanged. Pick him on the title screen (the fighter buttons above FIGHT); the bot takes the other fighter.
+
 ## Arenas
 
 **Upper Ward rooftop.** A wet concrete roof at night above a city of towers. A neon sign (a broken ring struck through by a bolt) floods the far end magenta, cyan strips run along the parapets, amber light comes up through two skylights, and rain falls through all of it. Above it is a storm: a pale moon in drifting cloud and mist, and lightning that strikes at random, and on cue for every STRIKELIGHT. The city is rendered with a transparent sky and the storm is drawn live behind it, so the city stands black against the flashes. The duel circle is a broken ring with a start line for each fighter. Lighting is baked in Blender (Cycles); the fighters are lit live by lights placed where the neon is, so they sit in the same light.

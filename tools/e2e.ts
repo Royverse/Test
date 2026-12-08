@@ -36,7 +36,7 @@ try {
   const lastStart = async (since: number) => {
     const evs = await sl<Ev[]>(page, 'sl.events');
     const e = evs.filter((x) => x.t === 'start' && x.p === 0 && x.f > since).pop();
-    return e ? ROSTER[0].moves[e.move!] : null;
+    return e ? ROSTER[await sl<number>(page, 'sl.match.f[0].char')].moves[e.move!] : null;
   };
   const frameNow = () => sl<number>(page, 'sl.match.frame');
   // a gesture as one burst of touch pointer events, the way a phone delivers a fast stroke within a frame

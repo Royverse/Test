@@ -5,8 +5,7 @@ import * as THREE from 'three';
 import { ROSTER } from '../src/fighters';
 import { CLIPS, clipStrike, clipFrame, hitboxLimb, newClipEnds, newClipPose, type ClipEnds } from '../src/render/clip';
 
-const vela = ROSTER[0];
-const clipped = vela.moves.filter((m) => m.clip);
+const clipped = ROSTER.flatMap((d) => d.moves.filter((m) => m.clip));
 
 function stance(): ClipEnds {
   const e = newClipEnds();

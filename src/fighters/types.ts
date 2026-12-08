@@ -64,13 +64,34 @@ export interface MoveDef {
   /** a motion-capture clip (src/render/clips.gen.json) the animator fits to this move, and how far it dips the body: visual only */
   clip?: string;
   clipDip?: number;
-  /** a Light power: the strike's own limb never hits; it throws a Lantern Spark, or calls the storm down on them */
+  /** a Light power: the strike's own limb never hits; it throws something down the line, or calls the storm down on them */
   projectile?: boolean;
   call?: boolean;
+  /** what a projectile does once it is thrown (default: the Lantern Spark's, TUNE.spark*): metres a frame, frames in
+   *  flight, its reach along its path, how high a body must be to clear it, and whether it goes on through a Spark */
+  shot?: { v: number; life: number; r: number; clear: number; pierce?: boolean };
+  /** a called strike's ring (default: the Stormcall's, TUNE.storm*): frames from the ring to the strike, its radius */
+  ring?: { delay: number; r: number };
   /** body spin for animation (turns of the torso over the move), purely visual */
   spin?: number;
   /** the description shown in training and MOVES.md */
   note?: string;
+}
+
+/** How the renderer draws a fighter and its Light (never read by the sim). */
+export interface FighterArt {
+  /** the model and rig files: public/assets/<model>.glb and <model>_rig.json */
+  model: string;
+  /** night-glass veined with light (one material for the whole body), or a baked atlas (skin and clothes) */
+  skin: 'glass' | 'baked';
+  /** a ribbon of light from the back of the head */
+  ribbon: boolean;
+  /** what the projectile looks like, what the called strike looks like, and what the super is */
+  shot: 'orb' | 'bolt';
+  call: 'runes' | 'grid';
+  super: 'streak' | 'bow';
+  /** the animator's stance for this body: feet (u, w) and how far the guard sits up and out from where Vela's does */
+  stance?: { footL: [number, number]; footR: [number, number]; guardUp: number; guardOut: number; guardFwd: number };
 }
 
 export interface FighterDef {
@@ -85,5 +106,7 @@ export interface FighterDef {
   walkFwd: number; // metres per frame
   walkBack: number;
   height: number;
+  /** how the renderer draws them (the sim never reads it) */
+  art: FighterArt;
   moves: MoveDef[];
 }

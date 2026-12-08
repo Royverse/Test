@@ -1,5 +1,6 @@
 // Title, how-to, settings, pause and results: plain DOM panels over the live 3D scene.
 import { BOLT_SVG } from './hud';
+import { ROSTER } from '../fighters';
 
 /** one line each, shown in turn under the bar while the rooftop loads (touch wording on phones, keys elsewhere) */
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -13,12 +14,15 @@ const TIPS = [
   TOUCH ? 'Swipe to strike. The way you swipe is the strike you throw.' : 'Hold a strike key for the heavy one. Keep holding to charge it.',
 ];
 export type Quality = 'auto' | 'lite' | 'medium' | 'high';
-export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number }
+export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number; fighter: number }
 
 const KEY = 'strikelight.settings.v1';
 export function loadSettings(): Settings {
-  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2 };
-  try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return d; }
+  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2, fighter: 0 };
+  let s = d;
+  try { s = { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode */ }
+  if (!(s.fighter >= 0 && s.fighter < ROSTER.length)) s.fighter = 0;
+  return s;
 }
 export function saveSettings(s: Settings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ }
@@ -31,6 +35,12 @@ const el = (html: string): HTMLElement => {
 };
 
 const LEVEL_NAMES = ['', 'Rookie', 'Contender', 'Fighter', 'Veteran', 'Champion'];
+
+/** who you fight as, and who you fight: the bot (and the training dummy) takes the next fighter on the roster */
+export function matchup(fighter: number): [number, number] {
+  const a = fighter >= 0 && fighter < ROSTER.length ? fighter : 0;
+  return [a, ROSTER.length > 1 ? (a + 1) % ROSTER.length : a];
+}
 
 export interface MenuHooks {
   fight(): void;
@@ -81,7 +91,10 @@ export class Menus {
           <p class="tag">Your thumb draws the strike.</p>
         </div>
         <nav class="title-menu">
-          <button class="btn primary" data-a="fight"><b>FIGHT</b><small>Vela vs Vela · Upper Ward rooftop</small></button>
+          <div class="pick" role="radiogroup" aria-label="Fighter">
+            ${ROSTER.map((d, i) => `<button data-f="${i}" role="radio" style="--fc:rgb(${d.hue.map((c) => Math.round(Math.min(1, c * 1.1 + 0.15) * 255)).join(',')})"><b>${d.name}</b><small>${d.title}</small></button>`).join('')}
+          </div>
+          <button class="btn primary" data-a="fight"><b>FIGHT</b><small class="vs"></small></button>
           <div class="level" role="group" aria-label="Bot level">
             <span class="level-label">BOT</span>
             <div class="level-pips">${[1, 2, 3, 4, 5].map((i) => `<button data-l="${i}" aria-label="Level ${i}"></button>`).join('')}</div>
@@ -124,6 +137,16 @@ export class Menus {
               <li><b>FLASHSTEP</b> <small>1 cell</small> Flick forward twice. She vanishes, nothing can touch her, and she steps out behind them. Strikes to the back land harder.</li>
               <li><b>FADE</b> <small>1 cell</small> Flick back twice. Gone, and well out of reach.</li>
               <li><b>STRIKELIGHT</b> <small>full</small> Draw a bolt, a quick zigzag, or tap the ${BOLT_SVG} button. She becomes the lightning and goes straight through them, untouchable until it lands. It cuts off any strike you have started, and drawn while you're stunned or down, it goes the moment you're free.</li>
+            </ul>
+          </section>
+          <section class="key">
+            <h3>Roy, the Technomancer</h3>
+            <p>His Light runs as circuits down his forearms. The same buttons, his own powers:</p>
+            <ul>
+              <li><b>Keep tapping</b> for the Circuit: jab, cross, hook, then a Thunderclap from overhead that floors them.</li>
+              <li><b>ARC BOLT</b> <small>1 cell</small> The spark button. Lightning straight down the line, faster than a Spark.</li>
+              <li><b>GRID LOCK</b> <small>2 cells</small> The storm button. The roof under them lights up as a grid, then the current comes up through it: crouch-guard it, or get out.</li>
+              <li><b>STORMBOW</b> <small>full</small> Draw a bolt or tap the ${BOLT_SVG} button. Time stops while he draws a bow of lightning; the arrow goes through anything in its way. Only a guard stops it.</li>
             </ul>
           </section>
           <section class="key">
@@ -187,6 +210,7 @@ export class Menus {
       const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       if (!b || !this.parent.contains(b)) return;
       const a = b.dataset.a;
+      if (b.dataset.f) { this.s.fighter = Number(b.dataset.f); this.hooks.settings(this.s, 'fighter'); this.sync(); this.hooks.sound('move'); return; }
       if (b.dataset.l) { this.s.level = Number(b.dataset.l); this.hooks.settings(this.s, 'level'); this.sync(); this.hooks.sound('move'); return; }
       const seg = b.closest('.seg') as HTMLElement | null;
       if (seg && b.dataset.v) {
@@ -218,6 +242,9 @@ export class Menus {
     const s = this.s;
     this.title.querySelectorAll<HTMLButtonElement>('.level-pips button').forEach((b) => b.classList.toggle('on', Number(b.dataset.l) <= s.level));
     (this.title.querySelector('.level-name') as HTMLElement).textContent = LEVEL_NAMES[s.level];
+    this.title.querySelectorAll<HTMLButtonElement>('.pick button').forEach((b) => { const on = Number(b.dataset.f) === s.fighter; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+    const [a, o] = matchup(s.fighter);
+    (this.title.querySelector('.vs') as HTMLElement).textContent = `${ROSTER[a].name} vs ${ROSTER[o].name} · Upper Ward rooftop`;
     this.opts.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
       const k = seg.dataset.k as keyof Settings;
       seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', String(s[k]) === b.dataset.v));

@@ -46,6 +46,14 @@ export const TUNE = {
 
 const RISE_FRAMES = TUNE.getupFrames;
 
+/** A projectile's flight: its own (an Arc Bolt, an arrow), or the Lantern Spark's. */
+export interface Shot { v: number; life: number; r: number; clear: number; pierce?: boolean }
+const SPARK_SHOT: Shot = { v: TUNE.sparkV, life: TUNE.sparkLife, r: TUNE.sparkR, clear: 0.55 };
+export const shotOf = (mv: MoveDef | undefined): Shot => mv?.shot ?? SPARK_SHOT;
+/** A called strike's ring: its own (Grid Lock), or the Stormcall's. */
+const STORM_RING = { delay: TUNE.stormDelay, r: TUNE.stormR };
+export const ringOf = (mv: MoveDef | undefined): { delay: number; r: number } => mv?.ring ?? STORM_RING;
+
 // ------------------------------------------------------------------ construction
 export function defaultConfig(seed = 1, chars: [number, number] = [0, 0]): MatchConfig {
   return { chars, roundFrames: 60 * 60, roundsToWin: 2, introFrames: 96, seed };
@@ -60,7 +68,7 @@ function newFighter(id: number, char: number): Fighter {
     atkX: 1, atkZ: 0, crouch: 0, guarding: 0, juggle: 0, comboHits: 0, comboDmg: 0,
     buf: 0, bufF: 0, supF: 0, bufRefine: 0, grabF: 0, sinceBlock: 999, invul: 0, slipDir: 0, walk: 0, wall: -1, flashDir: 0, flashX: 0, flashZ: 0,
     airAttacked: 0, knockdowns: 0, lastHitBy: -1, hitDir: 0, jdir: 0,
-    sparkF: 0, sparkX: 0, sparkZ: 0, sparkDX: 0, sparkDZ: 0, stormF: 0, stormX: 0, stormZ: 0,
+    sparkF: 0, sparkX: 0, sparkZ: 0, sparkDX: 0, sparkDZ: 0, stormF: 0, stormX: 0, stormZ: 0, sparkMove: -1, stormMove: -1,
   };
 }
 
@@ -387,7 +395,7 @@ export function resolveStrike(f: Fighter, code: number): MoveDef | null {
   const airborne = f.st === ST.JUMP;
   if (c.kind === SK.SUPER && c.speed !== POWER.STRIKELIGHT) {
     // a cell's worth of Light: the Spark (one in flight at a time) or the Stormcall (one storm at a time)
-    const pw = def.moves.find((x) => (c.speed === POWER.SPARK ? x.projectile : x.call));
+    const pw = def.moves.find((x) => x.kind === 'power' && (c.speed === POWER.SPARK ? x.projectile : x.call));
     const busy = c.speed === POWER.SPARK ? f.sparkF > 0 : f.stormF > 0;
     return pw && !airborne && !busy && f.meter >= (pw.meterCost ?? 0) ? pw : null;
   }
@@ -486,8 +494,8 @@ function advanceAttack(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void 
     if (d > 0.05) { f.atkX = dx / d; f.atkZ = dz / d; }
   }
   // STRIKELIGHT cancels any strike on the ground, at any point: full Light and a bolt always answer
-  if (mv.projectile && f.moveF === mv.startup) throwSpark(m, f);
-  if (mv.call && f.moveF === mv.startup) callStorm(m, f, o);
+  if (mv.projectile && f.moveF === mv.startup) throwSpark(m, f, f.move);
+  if (mv.call && f.moveF === mv.startup) callStorm(m, f, o, f.move);
   if (f.bufF > 0 && !mv.air && mv.kind !== 'super' && decodeStrike(f.buf).kind === SK.SUPER && decodeStrike(f.buf).speed === POWER.STRIKELIGHT && resolveStrike(f, f.buf)) {
     startStrike(m, f, o, f.buf);
     return;
@@ -777,18 +785,22 @@ function applyHit(m: Match, h: PendingHit): void {
 }
 
 // ------------------------------------------------------------------ Light powers: the Spark and the storm
-function throwSpark(m: Match, f: Fighter): void {
-  f.sparkF = TUNE.sparkLife;
+function throwSpark(m: Match, f: Fighter, move: number): void {
+  // a super's shot takes the place of one already in flight (that one goes out)
+  if (f.sparkF > 0) m.events.push({ t: 'sparkEnd', p: f.id, x: f.sparkX, z: f.sparkZ, how: 'fizzle' });
+  f.sparkMove = move;
+  f.sparkF = shotOf(moveOf(f.char, move)).life;
   f.sparkDX = f.atkX; f.sparkDZ = f.atkZ;
   f.sparkX = f.px + f.atkX * 0.55; f.sparkZ = f.pz + f.atkZ * 0.55;
-  m.events.push({ t: 'spark', p: f.id, x: f.sparkX, z: f.sparkZ, dx: f.sparkDX, dz: f.sparkDZ });
+  m.events.push({ t: 'spark', p: f.id, x: f.sparkX, z: f.sparkZ, dx: f.sparkDX, dz: f.sparkDZ, move });
 }
 
-function callStorm(m: Match, f: Fighter, o: Fighter): void {
+function callStorm(m: Match, f: Fighter, o: Fighter, move: number): void {
   // the ring lands where they stand now; the lightning follows the ring, not them
-  f.stormF = TUNE.stormDelay;
+  f.stormMove = move;
+  f.stormF = ringOf(moveOf(f.char, move)).delay;
   f.stormX = o.px; f.stormZ = o.pz;
-  m.events.push({ t: 'storm', p: f.id, x: f.stormX, z: f.stormZ });
+  m.events.push({ t: 'storm', p: f.id, x: f.stormX, z: f.stormZ, move });
 }
 
 const powerHittable = (d: Fighter) => d.invul === 0 && d.st !== ST.GRABBED && d.st !== ST.THROW && d.st !== ST.KO &&
@@ -796,26 +808,33 @@ const powerHittable = (d: Fighter) => d.invul === 0 && d.st !== ST.GRABBED && d.
 
 function powersStep(m: Match): void {
   const [f0, f1] = m.f;
-  // two Sparks that meet put each other out
+  // two shots that meet put each other out (one that pierces goes on through the other)
   if (f0.sparkF > 0 && f1.sparkF > 0) {
+    const s0 = shotOf(moveOf(f0.char, f0.sparkMove)), s1 = shotOf(moveOf(f1.char, f1.sparkMove));
     const dx = f1.sparkX - f0.sparkX, dz = f1.sparkZ - f0.sparkZ;
-    if (dx * dx + dz * dz < TUNE.sparkR * TUNE.sparkR * 4) {
-      for (const f of m.f) { m.events.push({ t: 'sparkEnd', p: f.id, x: f.sparkX, z: f.sparkZ, how: 'clash' }); f.sparkF = 0; }
+    if (dx * dx + dz * dz < (s0.r + s1.r) ** 2) {
+      for (const [f, own, other] of [[f0, s0, s1], [f1, s1, s0]] as const) {
+        if (own.pierce && !other.pierce) continue;
+        m.events.push({ t: 'sparkEnd', p: f.id, x: f.sparkX, z: f.sparkZ, how: 'clash' }); f.sparkF = 0;
+      }
     }
   }
   for (let i = 0; i < 2; i++) {
     const a = m.f[i], d = m.f[1 - i];
     if (a.sparkF > 0) {
+      const shot = shotOf(moveOf(a.char, a.sparkMove));
       a.sparkF--;
-      a.sparkX += a.sparkDX * TUNE.sparkV; a.sparkZ += a.sparkDZ * TUNE.sparkV;
+      a.sparkX += a.sparkDX * shot.v; a.sparkZ += a.sparkDZ * shot.v;
       const dx = d.px - a.sparkX, dz = d.pz - a.sparkZ;
       const along = dx * a.sparkDX + dz * a.sparkDZ, across = dx * a.sparkDZ - dz * a.sparkDX;
-      // it flies at chest height: a jump clears it
-      if (abs(along) < TUNE.sparkR + 0.18 && abs(across) < 0.45 && d.py < 0.55 && powerHittable(d)) {
-        const mv = ROSTER[a.char].moves[moveIndex(ROSTER[a.char], 'spark')];
+      // its reach along its path, and back over any of this frame's flight it would otherwise have jumped over
+      const reach = shot.r + 0.18, behind = reach + Math.max(0, shot.v - 2 * reach);
+      // it flies at chest height: a jump clears it (high enough, for the faster ones)
+      if (along < reach && along > -behind && abs(across) < 0.45 && d.py < shot.clear && powerHittable(d)) {
+        const mv = moveOf(a.char, a.sparkMove);
         const away = a.sparkDX * m.ax + a.sparkDZ * m.az >= 0 ? 1 : -1;
         const before = m.events.length;
-        applyHit(m, { a, d, mv, tipU: 0, tipY: 0, du: 0, at: { x: a.sparkX, y: 1.25 + d.py, z: a.sparkZ, away, move: moveIndex(ROSTER[a.char], 'spark') } });
+        applyHit(m, { a, d, mv, tipU: 0, tipY: 0, du: 0, at: { x: a.sparkX, y: 1.25 + d.py, z: a.sparkZ, away, move: a.sparkMove } });
         const blocked = m.events.slice(before).some((e) => e.t === 'block' || e.t === 'guardbreak');
         m.events.push({ t: 'sparkEnd', p: a.id, x: a.sparkX, z: a.sparkZ, how: blocked ? 'block' : 'hit' });
         a.sparkF = 0;
@@ -824,13 +843,13 @@ function powersStep(m: Match): void {
     if (a.stormF > 0) {
       a.stormF--;
       if (a.stormF === 0) {
+        const ring = ringOf(moveOf(a.char, a.stormMove));
         const dx = d.px - a.stormX, dz = d.pz - a.stormZ;
-        const inRing = dx * dx + dz * dz < TUNE.stormR * TUNE.stormR && d.py < 1.4 && powerHittable(d);
+        const inRing = dx * dx + dz * dz < ring.r * ring.r && d.py < 1.4 && powerHittable(d);
         m.events.push({ t: 'stormStrike', p: a.id, x: a.stormX, z: a.stormZ, hit: inRing });
         if (inRing) {
-          const mvi = moveIndex(ROSTER[a.char], 'storm');
           const away = du(m, a, d) >= 0 ? 1 : -1;
-          applyHit(m, { a, d, mv: ROSTER[a.char].moves[mvi], tipU: 0, tipY: 0, du: 0, at: { x: d.px, y: 1.2 + d.py, z: d.pz, away, move: mvi } });
+          applyHit(m, { a, d, mv: moveOf(a.char, a.stormMove), tipU: 0, tipY: 0, du: 0, at: { x: d.px, y: 1.2 + d.py, z: d.pz, away, move: a.stormMove } });
         }
       }
     }

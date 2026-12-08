@@ -30,7 +30,7 @@ import { FX } from './render/fx';
 import { Audio } from './audio/audio';
 import { Hud } from './ui/hud';
 import { TouchControls } from './ui/touch';
-import { Menus, loadSettings, saveSettings } from './ui/menu';
+import { Menus, loadSettings, saveSettings, matchup } from './ui/menu';
 
 const params = new URLSearchParams(location.search);
 const settings = loadSettings();
@@ -84,6 +84,9 @@ const keyboard = new KeyboardMapper();
 const pad = new GamepadMapper();
 let views: FighterView[] = [];
 let powers: PowerView[] = [];
+/** a view (and its powers) for every fighter in each slot; the match's two are `views` and `powers` */
+let allViews: FighterView[][] = [];
+let allPowers: PowerView[][] = [];
 let stage: Stage | null = null;
 let fx: FX | null = null;
 let acc = 0;
@@ -143,7 +146,7 @@ async function load(): Promise<void> {
   const ktx2 = new KTX2Loader().detectSupport(renderer); // its transcoder comes in the bundle
   const gltfLoader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
   const progress = new Map<string, number>();
-  const weights: Record<string, number> = { arena: 0.45, vela: 0.25, sky: 0.15, env: 0.1, rig: 0.05 };
+  const weights: Record<string, number> = { arena: 0.4, vela: 0.17, roy: 0.17, sky: 0.13, env: 0.09, rig: 0.04 };
   const bump = (k: string, f: number) => {
     progress.set(k, f);
     let t = 0;
@@ -152,10 +155,12 @@ async function load(): Promise<void> {
   };
   const glb = (name: string, key: string) => new Promise<GLTF>((res, rej) =>
     gltfLoader.load(src(name), res, (e) => e.total && bump(key, e.loaded / e.total), rej));
-  const [arena, vela, rig, sky, env] = await Promise.all([
+  const [arena, vela, rig, roy, royRig, sky, env] = await Promise.all([
     glb('arena.glb', 'arena'),
     glb('vela.glb', 'vela'),
     fetch(src('vela_rig.json')).then((r) => r.json() as Promise<RigData>).then((r) => { bump('rig', 1); return r; }),
+    glb('roy.glb', 'roy'),
+    fetch(src('roy_rig.json')).then((r) => r.json() as Promise<RigData>),
     new THREE.TextureLoader().loadAsync(src('backdrop.webp')).then((t) => { bump('sky', 1); return t; }),
     loadHDR(src('env.hdr'), (f) => bump('env', f)).then((t) => { bump('env', 1); return t; }),
   ]);
@@ -188,7 +193,7 @@ async function load(): Promise<void> {
   fx = new FX(tier.particles, tier.shards);
   scene.add(fx.group);
 
-  menus.setLoading(0.91, 'Waking Vela…');
+  menus.setLoading(0.91, 'Waking the fighters…');
   await breathe();
   let normal: THREE.Texture | null = null, masks: THREE.Texture | null = null;
   vela.scene.traverse((o) => {
@@ -198,24 +203,31 @@ async function load(): Promise<void> {
     normal = mat.normalMap; masks = mat.emissiveMap;
   });
   if (masks) { (masks as THREE.Texture).colorSpace = THREE.NoColorSpace; (masks as THREE.Texture).needsUpdate = true; }
-  const assets: FighterAssets = { scene: vela.scene, rig };
-  const def = ROSTER[0];
-  views = [
-    new FighterView(assets, 0, new THREE.Color(...def.hue), normal, masks, tier.ribbon),
-    new FighterView(assets, 1, new THREE.Color(...def.altHue), normal, masks, tier.ribbon),
-  ];
-  for (const v of views) scene.add(...v.objects());
+  // every fighter's body: Vela's is the one the animator poses; Roy's wears her poses, retargeted (render/retarget.ts)
+  const bodies: Record<string, FighterAssets> = {
+    vela: { scene: vela.scene, rig },
+    roy: { scene: roy.scene, rig: royRig, srcRig: rig },
+  };
   const ghosts = tier.tier === 'lite' ? 2 : 3;
-  powers = views.map((v) => new PowerView(v, vela.scene, ghosts));
-  for (const p of powers) scene.add(...p.objects());
+  allViews = [0, 1].map((slot) => ROSTER.map((def) => {
+    const body = bodies[def.art.model];
+    return new FighterView({ ...body, art: def.art }, slot, new THREE.Color(...def.hue), normal, masks, tier.ribbon && def.art.ribbon);
+  }));
+  allPowers = allViews.map((row) => row.map((v) => new PowerView(v, bodies[v.art.model].scene, ghosts)));
+  for (const row of allViews) for (const v of row) scene.add(...v.objects());
+  for (const row of allPowers) for (const p of row) scene.add(...p.objects());
+  useFighters([0, 1]);
   resize();
   menus.setLoading(0.95, 'Calling the storm…');
   await breathe();
   // compile every shader now, not on the first punch (hidden things are skipped, so show the powers for it); where the
   // browser can compile in the background, the page stays alive while it does
-  for (const p of powers) p.warm(true);
+  // (every fighter's view, not just the two in the title's match: each has its own materials)
+  for (const row of allViews) for (const v of row) v.root.visible = true;
+  for (const row of allPowers) for (const p of row) p.warm(true);
   await renderer.compileAsync(scene, cam.cam);
-  for (const p of powers) p.warm(false);
+  for (const row of allPowers) for (const p of row) p.warm(false);
+  useFighters([0, 1]);
   attract();
   menus.doneLoading();
   menus.showTitle();
@@ -223,9 +235,29 @@ async function load(): Promise<void> {
 }
 
 // ------------------------------------------------------------------ flow
-function newMatch(cfgTraining: boolean, botLevels: [number, number] | null): void {
+/** put these two fighters on the roof: their views and powers in, everyone else's out; a mirror match's P2 wears the
+ *  fighter's alternate colours */
+function useFighters(chars: [number, number]): void {
+  if (!allViews.length) return;
+  views = [allViews[0][chars[0]], allViews[1][chars[1]]];
+  powers = [allPowers[0][chars[0]], allPowers[1][chars[1]]];
+  allViews.forEach((row, slot) => row.forEach((v, c) => {
+    const on = c === chars[slot];
+    if (!on) for (const o of v.objects()) o.visible = false;
+    else v.root.visible = true;
+  }));
+  allPowers.forEach((row, slot) => row.forEach((p, c) => { if (c !== chars[slot]) p.hideAll(); }));
+  for (let slot = 0; slot < 2; slot++) {
+    const def = ROSTER[chars[slot]];
+    const c = new THREE.Color(...(slot === 1 && chars[0] === chars[1] ? def.altHue : def.hue));
+    views[slot].setHue(c); powers[slot].setHue(c);
+  }
+}
+
+function newMatch(cfgTraining: boolean, botLevels: [number, number] | null, chars: [number, number] = [0, 0]): void {
   seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-  const cfg = defaultConfig(seed || 1);
+  const cfg = defaultConfig(seed || 1, chars);
+  useFighters(chars);
   if (cfgTraining) { cfg.training = true; cfg.roundFrames = 99 * 60; }
   match = createMatch(cfg);
   bots = botLevels ? [botLevels[0] ? new Bot(0, botLevels[0], seed) : null, botLevels[1] ? new Bot(1, botLevels[1], seed + 1) : null] : [null, null];
@@ -240,7 +272,9 @@ function newMatch(cfgTraining: boolean, botLevels: [number, number] | null): voi
 
 /** the title screen's background: two bots sparring */
 function attract(): void {
-  newMatch(false, [3, 3]);
+  // the title's sparring partners: a different pairing each time
+  const n = ROSTER.length, a = Math.floor(Math.random() * n), b = (a + 1 + Math.floor(Math.random() * Math.max(1, n - 1))) % n;
+  newMatch(false, [3, 3], [a, n > 1 ? b : a]);
   match.cfg.roundFrames = 60 * 60 * 10;
   match.timer = match.cfg.roundFrames;
   cam.mode = 'title';
@@ -249,7 +283,7 @@ function attract(): void {
   audio.music(true);
 }
 
-function startMatch(training: boolean): void {
+function startMatch(training: boolean, pick?: [number, number]): void {
   audio.unlock();
   if (device.handheld && document.documentElement.requestFullscreen && !document.fullscreenElement) {
     // refused inside a sandboxed frame (the claude.ai viewer) and by some browsers: playing on is fine
@@ -260,11 +294,12 @@ function startMatch(training: boolean): void {
       }).catch(() => { /* not allowed */ });
     } catch { /* not allowed */ }
   }
-  newMatch(training, [0, training ? 0 : settings.level]);
+  const chars = pick ?? matchup(settings.fighter);
+  newMatch(training, [0, training ? 0 : settings.level], chars);
   menus.hide();
   mode = training ? 'training' : 'fight';
   cam.mode = 'intro';
-  hud.setNames('VELA', training ? 'DUMMY' : `VELA · BOT ${settings.level}`);
+  hud.setNames(ROSTER[chars[0]].name, training ? `${ROSTER[chars[1]].name} · DUMMY` : `${ROSTER[chars[1]].name} · BOT ${settings.level}`);
   hud.coaching = !new URLSearchParams(location.search).has('nocoach');
   hud.show(true);
   touch.enabled = true;
@@ -502,7 +537,9 @@ function onEvent(ev: SimEvent): void {
       superT = 0.62;
       juice.aberration = Math.max(juice.aberration, 0.008);
       if (sfx()) audio.superCharge(screenX(f.px, f.pz));
-      if (live) { hud.announce('STRIKELIGHT', '', 'super', 0.9); touch.haptic(you(ev.p) ? [20, 40, 70] : [12, 30, 20]); }
+      // the super's own name: STRIKELIGHT, STORMBOW
+      const sup = ROSTER[f.char].moves.find((x) => x.kind === 'super');
+      if (live) { hud.announce(sup?.name ?? 'STRIKELIGHT', '', 'super', 0.9); touch.haptic(you(ev.p) ? [20, 40, 70] : [12, 30, 20]); }
       stats.supers[ev.p]++;
       break;
     }
@@ -517,11 +554,13 @@ function onEvent(ev: SimEvent): void {
     }
     case 'spark': {
       const v = views[ev.p];
-      const at = tmpV.set(ev.x, 1.22, ev.z);
-      fx.sparkBurst(at, tmpC.copy(v.hue).lerp(WHITE, 0.45), false);
-      stage.flash(ev.x, 1.2, ev.z, tmpC, 5, 3, 7);
-      cam.shake(0.06);
-      if (sfx()) audio.sparkThrow(screenX(ev.x, ev.z));
+      const arrow = moveOf(match.f[ev.p].char, ev.move)?.kind === 'super';
+      const at = tmpV.set(ev.x, arrow ? 1.45 : 1.22, ev.z);
+      fx.sparkBurst(at, tmpC.copy(v.hue).lerp(WHITE, 0.45), arrow);
+      stage.flash(ev.x, 1.2, ev.z, tmpC, arrow ? 9 : 5, 3, arrow ? 4 : 7);
+      cam.shake(arrow ? 0.3 : 0.06);
+      if (arrow) { juice.aberration = Math.max(juice.aberration, 0.01); juice.zoom = Math.max(juice.zoom, 0.025); }
+      if (sfx()) { audio.sparkThrow(screenX(ev.x, ev.z)); if (arrow) audio.superStrike(screenX(ev.x, ev.z)); }
       break;
     }
     case 'sparkEnd': {
@@ -536,21 +575,38 @@ function onEvent(ev: SimEvent): void {
       break;
     }
     case 'storm': {
-      // she points at the sky; a thread of light goes up from her hand
       const v = views[ev.p], f = match.f[ev.p];
       const from = tmpV.copy(v.tipWorld.lengthSq() > 0 ? v.tipWorld : v.chestWorld);
-      fx.bolt(from, tmpV2.set(from.x + (Math.random() - 0.5) * 1.5, 16, from.z - 2), tmpC.copy(v.hue).lerp(WHITE, 0.5), 0.22, 0.04);
-      stage.lightning(time, 0.5, tmpV3.set(ev.x - cam.cam.position.x, 0, ev.z - cam.cam.position.z));
+      if (v.art.call === 'grid') {
+        // his palm hits the roof; the current runs along it to where they stand
+        const to = tmpV2.set(ev.x, 0.04, ev.z);
+        fx.bolt(tmpV3.copy(from).setY(0.06), to, tmpC.copy(v.hue).lerp(WHITE, 0.5), 0.2, 0.035);
+        fx.ring(tmpV3.copy(from).setY(0.03), tmpC, 1.2, 0.25, true, 0.03);
+        stage.flash(f.px, 0.3, f.pz, v.hue, 4, 3, 5);
+      } else {
+        // she points at the sky; a thread of light goes up from her hand
+        fx.bolt(from, tmpV2.set(from.x + (Math.random() - 0.5) * 1.5, 16, from.z - 2), tmpC.copy(v.hue).lerp(WHITE, 0.5), 0.22, 0.04);
+        stage.lightning(time, 0.5, tmpV3.set(ev.x - cam.cam.position.x, 0, ev.z - cam.cam.position.z));
+      }
       if (sfx()) audio.stormCall(screenX(f.px, f.pz));
-      if (live) hud.callout(ev.p, 'STORMCALL', 'storm');
+      if (live) hud.callout(ev.p, (moveOf(f.char, ev.move)?.name ?? 'Stormcall').toUpperCase(), 'storm');
       break;
     }
     case 'stormStrike': {
       const v = views[ev.p];
       const col = tmpC.copy(v.hue).lerp(WHITE, 0.55);
       const ground = tmpV.set(ev.x, 0.05, ev.z);
-      fx.bolt(tmpV2.set(ev.x + (Math.random() - 0.5) * 2, 18, ev.z - 3), ground, col, 0.42, 0.16);
-      fx.bolt(tmpV2.set(ev.x + (Math.random() - 0.5) * 3, 18, ev.z - 2), tmpV3.set(ev.x, 1.5, ev.z), col, 0.3, 0.07);
+      if (v.art.call === 'grid') {
+        // up out of the roof: three arcs from the grid's edge meeting over its middle
+        for (let i = 0; i < 3; i++) {
+          const an = (i / 3) * Math.PI * 2 + Math.random();
+          fx.bolt(tmpV2.set(ev.x + Math.cos(an) * 0.6, 0.03, ev.z + Math.sin(an) * 0.6), tmpV3.set(ev.x, 1.6 + Math.random() * 0.6, ev.z), col, 0.32, 0.08);
+        }
+        fx.bolt(ground, tmpV2.set(ev.x, 3.2, ev.z), col, 0.36, 0.12);
+      } else {
+        fx.bolt(tmpV2.set(ev.x + (Math.random() - 0.5) * 2, 18, ev.z - 3), ground, col, 0.42, 0.16);
+        fx.bolt(tmpV2.set(ev.x + (Math.random() - 0.5) * 3, 18, ev.z - 2), tmpV3.set(ev.x, 1.5, ev.z), col, 0.3, 0.07);
+      }
       fx.splash(ground, 1.4);
       fx.ring(tmpV2.set(ev.x, 0.03, ev.z), col, 3.2, 0.45, true, 0.04);
       fx.sparkBurst(tmpV2.set(ev.x, 0.4, ev.z), col, true);
@@ -732,7 +788,7 @@ function draw(now: number): void {
   tmpV.copy(views[0].chestWorld).lerp(views[1].chestWorld, 0.5).project(c);
   post.fx.center.set(tmpV.x * 0.5 + 0.5, tmpV.y * 0.5 + 0.5);
   // the music leans in when it's close
-  const hpMin = Math.min(m.f[0].hp, m.f[1].hp) / ROSTER[0].hp;
+  const hpMin = Math.min(m.f[0].hp / ROSTER[m.f[0].char].hp, m.f[1].hp / ROSTER[m.f[1].char].hp);
   audio.setIntensity(mode === 'title' ? 0.25 : 0.3 + (1 - hpMin) * 0.6 + (m.timer < 15 * 60 ? 0.2 : 0));
   audio.tick();
   // draw
@@ -782,7 +838,8 @@ window.__sl = {
   hash: () => hashMatch(match),
   /** run the sim n frames as fast as possible (tests and screenshots) */
   fastForward(n: number) { for (let i = 0; i < n; i++) simStep(performance.now()); },
-  start: (training = false) => startMatch(training),
+  /** a match (fighters by roster index: [player 1, player 2]; the settings' pick when left out) */
+  start: (training = false, chars?: [number, number]) => startMatch(training, chars),
   bots: (a: number, b: number) => { bots = [a ? new Bot(0, a, seed) : null, b ? new Bot(1, b, seed + 1) : null]; },
   stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, fps, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }),
   freezeCamera: () => { cam.mode = 'fight'; },

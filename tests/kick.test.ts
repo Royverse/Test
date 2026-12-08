@@ -5,12 +5,11 @@ import * as THREE from 'three';
 import { ROSTER } from '../src/fighters';
 import { kick, kickStyle, newKickOut, LEG } from '../src/render/kick';
 
-const vela = ROSTER[0];
-const kicks = vela.moves.filter((m) => m.limb === 'footL' || m.limb === 'footR');
+// every fighter's kicks (the animator poses them all in the same model space)
+const kicks = ROSTER.flatMap((d) => d.moves.filter((m) => m.limb === 'footL' || m.limb === 'footR'));
 const STANCE_FOOT = { footL: new THREE.Vector3(0.13, 0.085, 0.2), footR: new THREE.Vector3(-0.13, 0.085, -0.24) };
 
-function run(mvId: string, t: number) {
-  const mv = kicks.find((m) => m.id === mvId)!;
+function run(mv: (typeof kicks)[number], t: number) {
   const lead = mv.limb === 'footL';
   const air = !!mv.air || mv.kind === 'air';
   const py = air ? 0.9 : 0;
@@ -34,7 +33,7 @@ describe('kicks', () => {
     for (const m of kicks) {
       const total = m.startup + m.active + m.recovery;
       for (let t = 0; t <= total; t += 0.5) {
-        const { o } = run(m.id, t);
+        const { o } = run(m, t);
         const d = o.ankle.length();
         expect(d, `${m.id} t=${t}`).toBeLessThanOrEqual(LEG.thigh + LEG.shin + 1e-3);
         expect(Math.abs(o.foot.length() - 1)).toBeLessThan(1e-3);
@@ -47,7 +46,7 @@ describe('kicks', () => {
     for (const m of kicks) {
       const total = m.startup + m.active + m.recovery - 1;
       for (const t of [0, total]) {
-        const { o, rest } = run(m.id, t);
+        const { o, rest } = run(m, t);
         expect(o.tip.distanceTo(rest), `${m.id} t=${t}`).toBeLessThan(0.03);
       }
     }
@@ -55,7 +54,7 @@ describe('kicks', () => {
   it('puts the ball of the foot on the tip at full extension', () => {
     for (const m of kicks) {
       const t = m.startup - 1 + Math.max(1, m.active * 0.7);
-      const { o } = run(m.id, t);
+      const { o } = run(m, t);
       const py = m.air || m.kind === 'air' ? 0.9 : 0;
       const ball = o.tip.clone().addScaledVector(o.foot, LEG.ball);
       const tip = new THREE.Vector3(0, m.to[1] + py, m.to[0]);

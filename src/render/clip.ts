@@ -214,11 +214,13 @@ export function clipStrike(mv: MoveDef, t: number, start: ClipEnds, end: ClipEnd
   return out;
 }
 
-// the clip's own first and last pose, with its travel fitted (cached per move)
-const cache = new Map<string, ClipEnds>();
+// the clip's own first and last pose, with its travel fitted (cached per move: per MoveDef, since two fighters can
+// both have a 'jab' with different steps)
+const cache = new WeakMap<MoveDef, Map<number, ClipEnds>>();
 function newClipPoseAt(c: ClipData, mv: MoveDef, frame: number): ClipEnds {
-  const key = `${mv.id}:${frame}`;
-  let e = cache.get(key);
+  let byFrame = cache.get(mv);
+  if (!byFrame) { byFrame = new Map(); cache.set(mv, byFrame); }
+  let e = byFrame.get(frame);
   if (e) return e;
   e = newClipEnds();
   const tr = travel(c, mv);
@@ -235,6 +237,6 @@ function newClipPoseAt(c: ClipData, mv: MoveDef, frame: number): ClipEnds {
     if (striking) a.z += shiftZ; else a.z = src[2] + (a.z - src[2]) * tr.g - adv;
   }
   f2(c.footL, frame, e.footL); f2(c.footR, frame, e.footR);
-  cache.set(key, e);
+  byFrame.set(frame, e);
   return e;
 }
