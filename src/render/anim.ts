@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { ST, LV, PH, type Fighter, type Match } from '../sim/types';
 import { moveOf } from '../fighters';
-import type { MoveDef } from '../fighters/types';
+import type { MoveDef, MotionStyle } from '../fighters/types';
 import { newPose, type Pose, type Euler3 } from './rig';
 import { kick, newKickOut, type KickOut } from './kick';
 import { clipStrike, CLIPS, newClipEnds, newClipPose, type ClipPose } from './clip';
@@ -74,7 +74,17 @@ export interface AnimOut {
   strike: Strike;
   rootYaw: number; // extra yaw for the whole model (radians)
   rootOffset: THREE.Vector3; // visual offset of the whole model (model space): throws, hitstop shake
+  /** a body's own poses (MotionStyle.poses): wrist targets and elbow poles in ITS model space (after any retarget),
+   *  each hand blended in by its weight */
+  own: { wL: number; wR: number; L: THREE.Vector3; R: THREE.Vector3; eL: THREE.Vector3; eR: THREE.Vector3 };
 }
+
+/** the animator's own way of moving (Vela's); a fighter's art.motion changes what it names */
+export const MOTION: MotionStyle = {
+  bounceHz: 1.6, bounce: 0.011, breathHz: 0.28, breath: 0.015, rockHz: 0.4, rock: 0,
+  stand: 0, crouch: 0, knees: 1, walkRate: 1, walkBob: 0.012, walkSway: 0, stride: 1,
+  impact: 1, settle: 1, torque: 1, poses: 'none',
+};
 
 // Vela's stance, fighter-local (u forward, y up, w lead-side)
 const STANCE = {
@@ -118,14 +128,19 @@ export class Animator {
   private clipOut = newClipPose();
   /** where this body's feet stand (u, w): Vela's, or a fighter's own (a shorter leg can't reach as wide a stance) */
   private stance: { footL: number[]; footR: number[] };
-  constructor(stance?: { footL: [number, number]; footR: [number, number] }) {
+  private mo: MotionStyle;
+  constructor(stance?: { footL: [number, number]; footR: [number, number] }, motion?: Partial<MotionStyle>) {
     this.stance = { footL: stance?.footL ?? STANCE.footL, footR: stance?.footR ?? STANCE.footR };
+    this.mo = { ...MOTION, ...motion };
     const mk = (u: number, w: number, yaw: number): Foot => {
       const p = lv(u, ANKLE_Y, w);
       return { pos: p.clone(), yaw, from: p.clone(), fromYaw: yaw, to: p.clone(), toYaw: yaw, t: 1, dur: 1, plant: 1 };
     };
     this.feet = [mk(this.stance.footL[0], this.stance.footL[1], STANCE.footYawL), mk(this.stance.footR[0], this.stance.footR[1], STANCE.footYawR)];
-    this.out = { pose: this.pose, strike: this.blankStrike(), rootYaw: 0, rootOffset: new THREE.Vector3() };
+    this.out = {
+      pose: this.pose, strike: this.blankStrike(), rootYaw: 0, rootOffset: new THREE.Vector3(),
+      own: { wL: 0, wR: 0, L: new THREE.Vector3(), R: new THREE.Vector3(), eL: new THREE.Vector3(), eR: new THREE.Vector3() },
+    };
   }
 
   private blankStrike(): Strike {
@@ -134,7 +149,7 @@ export class Animator {
 
   /** a hit landed on this fighter: kick the springs (power 0..1, level 0..4) */
   impact(power: number, level: number, blocked: boolean): void {
-    const k = blocked ? 0.35 : 1;
+    const k = (blocked ? 0.35 : 1) * this.mo.impact;
     this.root.z.v -= (0.6 + power * 1.4) * k;
     if (level === LV.HIGH || level === LV.OVERHEAD) { this.head[0].v -= (6 + power * 10) * k; this.chest[0].v -= (2 + power * 3) * k; }
     else if (level === LV.MID) { this.chest[0].v += (5 + power * 7) * k; this.root.y.v -= 0.4 * k; }
@@ -162,22 +177,30 @@ export class Animator {
     const st = f.st;
     const crouch = f.crouch === 1 || st === ST.CROUCH;
     const guarding = f.guarding > 0;
-    const bounce = Math.sin(time * TAU * 1.6 + f.id * 1.3);
-    const breath = Math.sin(time * TAU * 0.28 + f.id);
+    const mo = this.mo;
+    const bounce = Math.sin(time * TAU * mo.bounceHz + f.id * 1.3);
+    const breath = Math.sin(time * TAU * mo.breathHz + f.id);
+    const bk = mo.bounce / MOTION.bounce; // the bounce's share of Vela's
 
     // ---------------------------------------------------------------- base targets
-    let rootY = STANCE.rootY + bounce * 0.011 + breath * 0.004;
+    let rootY = STANCE.rootY + mo.stand + bounce * mo.bounce + breath * 0.004;
     const H: Euler3 = [...STANCE.hips] as Euler3, S: Euler3 = [...STANCE.spine] as Euler3, C: Euler3 = [...STANCE.chest] as Euler3;
-    C[0] += breath * 0.015 + bounce * 0.012;
+    C[0] += breath * mo.breath + bounce * 0.012 * bk;
     const shift = new THREE.Vector3();
-    const gL = lv(STANCE.guardL[0], STANCE.guardL[1] + bounce * 0.012, STANCE.guardL[2]);
-    const gR = lv(STANCE.guardR[0], STANCE.guardR[1] + bounce * 0.01, STANCE.guardR[2]);
+    const gL = lv(STANCE.guardL[0], STANCE.guardL[1] + bounce * 0.012 * bk, STANCE.guardL[2]);
+    const gR = lv(STANCE.guardR[0], STANCE.guardR[1] + bounce * 0.01 * bk, STANCE.guardR[2]);
+    // a heavy body's idle: a slow rock from foot to foot, the hips rolling over each in turn, the shoulders easing back
+    if (mo.rock > 0 && (st === ST.IDLE || st === ST.CROUCH || st === ST.BLOCKSTUN)) {
+      const r = Math.sin(time * TAU * mo.rockHz + f.id * 2.1) * mo.rock;
+      H[2] += r; C[2] -= r * 0.6; shift.x -= r * 0.3;
+      gL.y -= Math.max(0, r) * 0.15; gR.y -= Math.max(0, -r) * 0.15;
+    }
     let stanceScale = 1;
     let footLift = 0; // 1: feet follow the body (air)
     let lie = 0; // 0 standing .. 1 lying on the back
     let headPitch = -0.05, headYawExtra = 0;
     const eL = new THREE.Vector3(0.55, -1, -0.35).normalize(), eR = new THREE.Vector3(-0.55, -1, -0.35).normalize();
-    const kL = new THREE.Vector3(0.25, 0, 1).normalize(), kR = new THREE.Vector3(-0.15, 0, 1).normalize();
+    const kL = new THREE.Vector3(0.25 * mo.knees, 0, 1).normalize(), kR = new THREE.Vector3(-0.15 * mo.knees, 0, 1).normalize();
     let stepSpeed = 1;
     this.out.rootOffset.set(0, 0, 0);
     let rootYaw = 0;
@@ -185,13 +208,13 @@ export class Animator {
     if (m.phase === PH.INTRO) {
       // standing tall, loose, then dropping into the stance as the round starts
       const k = smooth(clamp01((m.phaseF - m.cfg.introFrames * 0.45) / (m.cfg.introFrames * 0.4)));
-      rootY = lerp(0.93, rootY, k);
+      rootY = lerp(0.93 + mo.stand * 0.5, rootY, k);
       H[1] = lerp(-0.2, H[1], k); C[0] = lerp(-0.05, C[0], k);
       gL.lerp(lv(0.08, 1.0, 0.2), 1 - k); gR.lerp(lv(0.05, 1.0, -0.22), 1 - k);
       stanceScale = lerp(0.65, 1, k);
     }
     if (crouch) {
-      rootY = 0.56 + bounce * 0.006;
+      rootY = 0.56 + mo.crouch + bounce * 0.006 * bk;
       H[0] = 0.32; S[0] = 0.12; C[0] = 0.14; headPitch = -0.35;
       gL.copy(lv(0.3, 1.0, 0.08)); gR.copy(lv(0.18, 1.04, -0.08));
       stanceScale = 1.18;
@@ -205,8 +228,16 @@ export class Animator {
     const wv = st === ST.WALK ? f.walk * f.facing : 0;
     if (st === ST.WALK) {
       H[0] += wv * 0.05; C[0] += wv * 0.03;
-      this.walkPhase += dt * 9;
-      rootY -= Math.abs(Math.sin(this.walkPhase)) * 0.012;
+      this.walkPhase += dt * 9 * mo.walkRate;
+      if (mo.walkSway > 0) {
+        // a heavy walk keeps time with the feet: up over the standing leg as the other swings past, down as it lands,
+        // the body rolling onto whichever foot is down
+        const uL = this.feet[0].t < 1 ? Math.sin(this.feet[0].t * Math.PI) : 0, uR = this.feet[1].t < 1 ? Math.sin(this.feet[1].t * Math.PI) : 0;
+        rootY -= (1 - Math.max(uL, uR)) * mo.walkBob;
+        const onto = uL - uR; // + : the lead foot is up, his weight on the rear (-X) foot
+        C[2] += onto * mo.walkSway; H[2] += onto * mo.walkSway * 0.5; shift.x -= onto * mo.walkSway * 0.4;
+        C[1] -= onto * mo.walkSway * 0.6; // the shoulders swing against the step
+      } else rootY -= Math.abs(Math.sin(this.walkPhase)) * mo.walkBob;
     }
 
     // ---------------------------------------------------------------- states
@@ -296,8 +327,10 @@ export class Animator {
       case ST.WIN: {
         const k = smooth(clamp01(f.stF / 30));
         rootY = lerp(rootY, 0.92, k); C[0] -= 0.12 * k; headPitch = -0.25 * k; H[1] = lerp(H[1], -0.25, k);
-        gR.lerp(lv(0.08, 1.98 + Math.sin(time * 3) * 0.02, -0.12), k); gL.lerp(lv(0.12, 1.05, 0.18), k);
-        eR.set(-1, -0.2, 0).normalize();
+        if (mo.poses === 'none') { // (a body with its own win poses its arms itself: ownPoses)
+          gR.lerp(lv(0.08, 1.98 + Math.sin(time * 3) * 0.02, -0.12), k); gL.lerp(lv(0.12, 1.05, 0.18), k);
+          eR.set(-1, -0.2, 0).normalize();
+        }
         break;
       }
       case ST.THROW: case ST.GRABBED: this.throwPose(m, f, o, st, gL, gR, H, C, shift); break;
@@ -335,9 +368,9 @@ export class Animator {
     }
 
     // ---------------------------------------------------------------- springs (the striking limb rides none)
-    const ts = 0.075; // torso smoothing time
+    const ts = 0.075 * mo.settle; // torso smoothing time
     const rT = lv(0, rootY, 0).add(shift);
-    this.root.to(rT, dt, sk.tip ? 0.05 : 0.07, p.root);
+    this.root.to(rT, dt, sk.tip ? 0.05 : 0.07 * mo.settle, p.root);
     p.hips[0] = this.hips[0].to(H[0], dt, sk.tip ? 0.05 : ts);
     p.hips[1] = this.hips[1].to(H[1], dt, sk.tip ? 0.04 : ts);
     p.hips[2] = this.hips[2].to(H[2], dt, sk.kick ? 0.05 : ts);
@@ -363,7 +396,7 @@ export class Animator {
     p.neck = [hp * 0.4, hy * 0.45, 0]; p.head = [hp * 0.6, hy * 0.55, -p.chest[2] * 0.5];
     p.clavL = [0, 0, guarding ? 0.08 : 0.03]; p.clavR = [0, 0, guarding ? -0.08 : -0.03];
     // hands: the striking one goes exactly where the move says; the other rides its spring
-    const ht = 0.045;
+    const ht = 0.045 * (1 + (mo.settle - 1) * 0.5);
     if (sk.clip) {
       p.wristL.copy(sk.clip.wristL); p.wristR.copy(sk.clip.wristR); this.handL.set(p.wristL); this.handR.set(p.wristR);
       eL.copy(sk.clip.elbowL); eR.copy(sk.clip.elbowR);
@@ -389,7 +422,8 @@ export class Animator {
     // ---------------------------------------------------------------- feet
     this.feetStep(dt, f, stanceScale, stepSpeed, footLift, lie, sk, p, toModel, toWorld, wv, crouch);
     p.kneeL.copy(kL); p.kneeR.copy(kR);
-    if (crouch) { p.kneeL.set(0.6, 0, 1).normalize(); p.kneeR.set(-0.5, 0, 1).normalize(); }
+    if (crouch) { p.kneeL.set(0.6 * mo.knees, 0, 1).normalize(); p.kneeR.set(-0.5 * mo.knees, 0, 1).normalize(); }
+    this.ownPoses(m, f, time);
     p.ankleHipL = sk.kick !== null && sk.limb === 'footL';
     p.ankleHipR = sk.kick !== null && sk.limb === 'footR';
     if (sk.kick) (sk.limb === 'footL' ? p.kneeL : p.kneeR).copy(sk.kick.pole);
@@ -484,7 +518,7 @@ export class Animator {
     sk.tip = tip;
     sk.stretch = sk.phase === 'active' || (sk.phase === 'recovery' && sk.smear > 0) ? (isKick ? 1.12 : 1.16) : sk.phase === 'startup' && drive > 0.5 ? 1.08 : 1;
     // the body: coil away, then drive through. Rear-side strikes turn the hips over; kicks lean back over the support leg
-    const amp = heavy ? 1.5 : 1;
+    const amp = (heavy ? 1.5 : 1) * this.mo.torque;
     if (isKick) {
       const high = clamp01((T[1] - 0.3) / 1.0);
       sk.lean = -(0.12 + 0.3 * high) * drive * amp + 0.08 * coil;
@@ -665,13 +699,13 @@ export class Animator {
       const yawW = idealYaw[i];
       const off = Math.hypot(iw.x - ft.pos.x, iw.z - ft.pos.z);
       const other = this.feet[1 - i];
-      const threshold = (f.st === ST.WALK ? 0.13 : 0.08) / Math.max(1, speed * 0.7);
+      const threshold = (f.st === ST.WALK ? 0.13 * this.mo.stride : 0.08) / Math.max(1, speed * 0.7);
       if (ft.t >= 1 && other.t >= 0.6 && (off > threshold || Math.abs(yawW - ft.yaw) > 0.6)) {
         // step: a little beyond the ideal spot in the direction of travel
         ft.from.copy(ft.pos); ft.fromYaw = ft.yaw;
-        const lead = new THREE.Vector3(iw.x - ft.pos.x, 0, iw.z - ft.pos.z).multiplyScalar(f.st === ST.WALK ? 0.35 : 0);
+        const lead = new THREE.Vector3(iw.x - ft.pos.x, 0, iw.z - ft.pos.z).multiplyScalar(f.st === ST.WALK ? 0.35 * this.mo.stride : 0);
         ft.to.copy(iw).add(lead); ft.to.y = ANKLE_Y; ft.toYaw = yawW;
-        ft.t = 0; ft.dur = (f.st === ST.WALK ? 0.15 : 0.12) / speed * (Math.abs(wv) > 0.6 ? 0.85 : 1);
+        ft.t = 0; ft.dur = (f.st === ST.WALK ? 0.15 * Math.sqrt(this.mo.stride) : 0.12) / speed * (Math.abs(wv) > 0.6 ? 0.85 : 1);
       }
       if (ft.t < 1) {
         ft.t = Math.min(1, ft.t + dt / ft.dur);
@@ -694,6 +728,40 @@ export class Animator {
     }
   }
 
+  // ---------------------------------------------------------------- a body's own poses
+  /** MotionStyle.poses 'roy': in the intro he pushes his glasses up his nose (his right hand, a little nod), then
+   *  drops into his stance; when he wins he stands tall with his arms crossed over his chest, as in his portrait.
+   *  Placed in the torso's frame (forward, up, to his left), in his own body's model space */
+  private ownPoses(m: Match, f: Fighter, time: number): void {
+    const own = this.out.own;
+    own.wL = 0; own.wR = 0;
+    if (this.mo.poses !== 'roy') return;
+    const p = this.pose;
+    const yaw = p.hips[1] + p.spine[1] + p.chest[1];
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    // torso frame -> model space: forward (sin, 0, cos), his left (cos, 0, -sin)
+    const T = (fw: number, up: number, side: number, out: THREE.Vector3) =>
+      out.set(p.root.x + sy * fw + cy * side, up, p.root.z + cy * fw - sy * side);
+    const D = (fw: number, up: number, side: number, out: THREE.Vector3) => T(fw, up, side, out).sub(_o.set(p.root.x, 0, p.root.z)).normalize();
+    if (m.phase === PH.INTRO) {
+      const n = m.cfg.introFrames, t = m.phaseF;
+      const w = smooth(clamp01((t - n * 0.1) / (n * 0.12))) * (1 - smooth(clamp01((t - n * 0.36) / (n * 0.14))));
+      if (w > 0) {
+        own.wR = w;
+        T(0.2, 1.47, -0.035, own.R); D(0.25, -1, -0.55, own.eR);
+        p.head[0] += 0.14 * w; p.neck[0] += 0.06 * w; // a little nod into it
+      }
+    } else if (f.st === ST.WIN) {
+      const w = smooth(clamp01(f.stF / 24));
+      const b = Math.sin(time * TAU * 0.25) * 0.008; // he breathes, arms and all
+      own.wL = w; own.wR = w;
+      // (his arms are short for his chest: the elbows at his sides, the forearms level across the top of his belly,
+      // one over the other, each hand along the other forearm)
+      T(0.3, 1.04 + b, -0.015, own.R); D(0.25, -0.55, -1, own.eR);
+      T(0.31, 0.97 + b, 0.025, own.L); D(0.25, -0.55, 1, own.eL);
+    }
+  }
+
   // ---------------------------------------------------------------- lying
   private lying(p: Pose, k: number, time: number, f: Fighter): void {
     const b = Math.sin(time * 2.2) * 0.01 * (f.st === ST.KO ? 0.2 : 1);
@@ -709,3 +777,5 @@ export class Animator {
     p.footL[1] = L(p.footL[1], 0.2); p.footR[1] = L(p.footR[1], 0.6);
   }
 }
+
+const _o = new THREE.Vector3();

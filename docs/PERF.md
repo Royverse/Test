@@ -8,9 +8,9 @@ Counted over the whole frame: the floor reflection, the scene, and every post pa
 
 | Tier | Draw calls | Triangles |
 |---|---:|---:|
-| lite | 33 | 40.1k |
-| medium | 52 | 80.5k |
-| high | 62 | 82.7k |
+| lite | 29 | 40.3k |
+| medium | 62 | 82.0k |
+| high | 58 | 82.9k |
 
 Budget: 150 draw calls. Worst tier: 62.
 
@@ -19,7 +19,7 @@ Budget: 150 draw calls. Worst tier: 62.
 | Asset | Triangles | Size |
 |---|---:|---:|
 | Vela (fighter) | 14000 | 1.55 MB |
-| Roy (fighter) | 14606 | 2.79 MB |
+| Roy (fighter) | 14834 | 2.91 MB |
 | Rooftop arena | 10436 | 2.71 MB |
 | City backdrop | — | 0.19 MB |
 | Night environment | — | 1.33 MB |
@@ -28,6 +28,6 @@ Budget: 15000 triangles per fighter.
 
 ## Download
 
-JavaScript 1.07 MB · whole build 10.43 MB (budget 12 MB).
+JavaScript 1.07 MB · whole build 10.55 MB (budget 12 MB).
 
 **PASS**

@@ -243,7 +243,16 @@ export const ROY: FighterDef = {
     model: 'roy', skin: 'baked', ribbon: false, shot: 'bolt', call: 'grid', super: 'bow',
     // his own stance (model space, feet as (u, w)): a shorter, squarer stance on shorter legs, the guard a touch
     // higher and further out round a broader chest
-    stance: { footL: [0.16, 0.16], footR: [-0.19, -0.15], guardUp: 0.0, guardOut: 0.04, guardFwd: 0.05 },
+    // (a big man's guard: the fists in front of his chin, under his glasses, not over his face)
+    stance: { footL: [0.12, 0.15], footR: [-0.15, -0.14], guardUp: -0.07, guardOut: 0.05, guardFwd: 0.08 },
+    // a big man's way of moving: upright, knees over his toes; no bounce on his toes but a slow rock from foot to
+    // foot, and deep slow breaths; a heavier walk that rolls onto each foot; hits move him less and he settles slower;
+    // his weight goes behind every strike
+    motion: {
+      bounceHz: 1.1, bounce: 0.006, breathHz: 0.22, breath: 0.026, rockHz: 0.42, rock: 0.035,
+      stand: 0.06, crouch: 0.1, knees: 0.45, walkRate: 0.8, walkBob: 0.018, walkSway: 0.06, stride: 0.7,
+      impact: 0.8, settle: 1.25, torque: 1.15, poses: 'roy',
+    },
   },
   moves,
 };

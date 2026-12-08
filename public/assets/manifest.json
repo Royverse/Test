@@ -55,16 +55,16 @@
       "bytes": 53592
     },
     "roy.glb": {
-      "tris": 14606,
+      "tris": 14834,
       "meshes": {
-        "torso.001": 13097,
+        "torso.001": 13325,
         "RoyEyeLLow": 396,
         "RoyEyeRLow": 396,
         "rim1.001": 599,
         "lens1.001": 118
       },
-      "bytes": 2927012
+      "bytes": 3048800
     }
   },
-  "totalBytes": 9040694
+  "totalBytes": 9162482
 }

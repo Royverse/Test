@@ -121,3 +121,32 @@ His Light runs as circuit traces down his forearms.
 **One animator, two bodies.** Her poses are retargeted onto his proportions every frame. Striking limbs are pinned to the hitbox on the active frames, so what lands on screen is what the sim says landed.
 
 **Balance.** His first moves reached too short, and bots playing him won as little as 5% against her. With his punches reaching as far as his arms allow, he wins 46–52%. The balance run now gates every matchup at 35–65%.
+
+## 2026-12-08: Roy, in his own body
+
+Roy asked to fight as himself, with his body given the same care as his face. He is now the default pick.
+
+**Shape.** The body was measured against his turnaround sheet at the same scale. Changes:
+- the legs are deeper through the thigh and knee;
+- the shirt tucks in at the waist and blouses a little over a belt that now sits proud;
+- the hips and seat read in the jeans.
+
+**Detail that survives the game mesh (D34).** Detail now drawn into the textures before the bake:
+- the shirt: a pointed collar (its own low mesh), a placket, five pearl buttons, a chest pocket, and folds at the tuck, the sides and the rolled sleeves;
+- the jeans: a soft wash, stitched front and back pockets, a J-stitched fly, side seams, seven belt loops and turned-up cuffs;
+- the belt: a silver buckle;
+- the watch: silver;
+- the runners: white, with a wavy mudguard, a grey band and heel and a navy collar.
+
+Baked contact shading puts the folds and the tuck in their own shadow.
+
+**Motion (D34).** He no longer moves like Vela. Each fighter now carries a motion style:
+- he stands taller with his feet closer, his guard low enough to see over;
+- he rocks and breathes slowly instead of bouncing;
+- his walk is heavier, with a bob in step with his feet and a shorter stride;
+- more weight goes behind each strike, and a hit moves him less;
+- he pushes his glasses up as the round is introduced and crosses his arms when he wins.
+
+Vela's motion is unchanged, and so are the sim and every replay.
+
+**Numbers.** Roy is 14,834 triangles (budget 15,000) and 2.9 MB. The build is 10.55 MB (budget 12). 115 tests pass, the e2e determinism check passes, and the performance report passes.

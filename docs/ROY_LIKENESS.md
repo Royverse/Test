@@ -130,5 +130,17 @@ Measured off the head sheet's front view, the rim wire found by colour (grey met
   - A retro digital watch with an octagonal-rectangular silver case (#C8CCD0, metallic 0.9, roughness 0.2).
   - A dark navy face around a small grey-blue LCD with digital numerals.
   - A flat, segmented steel link bracelet.
+- **Jeans:** mid-blue denim (#1F355C to #36517F) with a soft lighter wash (#6A88B5) down the thighs and knees.
+  - Gold-tan stitching (#A08458): curved front pockets, a J-stitched fly, the side seams, patch back pockets.
+  - Seven belt loops, and cuffs turned up once above the shoes.
+- **Belt:** brown leather with a silver buckle, sitting proud of the waist; the shirt is tucked in under it and blouses
+  a little over it.
+- **Shoes:** white runners. A white mudguard with a wavy top line, a grey band sweeping up from the toe to the heel, a
+  grey heel panel, a navy collar and tongue, white laces, and a thick white midsole on a grey outsole.
+- **Body:** his legs are about two thirds as long as Vela's, his torso longer and his shoulders broader (D33). The
+  shirt tucks in at the waist, so the hips and seat read in the jeans rather than under a straight hem.
+- **How he moves** (`art.motion` in `src/fighters/roy.ts`, D34): upright and narrow-footed, a slow rock of the
+  shoulders, a slow deep breath; a heavy walk that bobs with his feet; he pushes his glasses up in the intro and
+  crosses his arms when he wins.
 - **Second colourway** (mirror matches), from his photos: a navy polo with a red-and-white tipped collar and sleeve
   bands, blue jeans, and silver glasses.

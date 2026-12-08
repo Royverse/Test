@@ -280,7 +280,7 @@ export class FighterView {
       (this.skinned as THREE.SkinnedMesh).material = mat;
     }
     this.skinned.frustumCulled = false;
-    this.anim = new Animator(this.art.stance);
+    this.anim = new Animator(this.art.stance, this.art.motion);
     if (assets.srcRig) this.retarget = new Retarget(assets.srcRig, assets.rig);
     this.root.add(this.body);
     this.rig = new Rig(this.body, assets.rig);
@@ -487,6 +487,10 @@ export class FighterView {
         guardL: _g1.set(go, g, gf), guardR: _g2.set(-go, g, gf),
       }, this.rpose);
     }
+    // the body's own poses (its intro, its win), placed in its own model space
+    const own = out.own;
+    if (own.wL > 0) { pose.wristL.lerp(own.L, own.wL); pose.elbowL.lerp(own.eL, own.wL).normalize(); }
+    if (own.wR > 0) { pose.wristR.lerp(own.R, own.wR); pose.elbowR.lerp(own.eR, own.wR).normalize(); }
     // STORMBOW: side-on, the bow out in his left hand, the string drawn to his jaw
     const bowing = !!this.bow && !!curMv && curMv.kind === 'super';
     if (this.bow) this.bowPose(pose, dt, bowing, curMv, f);

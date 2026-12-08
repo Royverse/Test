@@ -92,6 +92,28 @@ export interface FighterArt {
   super: 'streak' | 'bow';
   /** the animator's stance for this body: feet (u, w) and how far the guard sits up and out from where Vela's does */
   stance?: { footL: [number, number]; footR: [number, number]; guardUp: number; guardOut: number; guardFwd: number };
+  /** how this body moves, where it differs from the animator's own (Vela's) way (render/anim.ts MOTION) */
+  motion?: Partial<MotionStyle>;
+}
+
+/** How a fighter carries their weight: the animator's defaults are Vela's (light, quick, up on her toes). */
+export interface MotionStyle {
+  /** the idle: a bounce (rate in Hz, height in metres), a breath (rate, the chest's pitch), a rock from foot to foot
+   *  (rate, how far the hips roll) */
+  bounceHz: number; bounce: number; breathHz: number; breath: number; rockHz: number; rock: number;
+  /** how much taller than Vela's the stance stands, and the crouch (metres of her hip height: the knees bend less) */
+  stand: number; crouch: number;
+  /** how far the knees point out to the sides (1: Vela's; less: forward over the toes) */
+  knees: number;
+  /** walking: step rate, how far the body drops as each foot lands, how far it rolls onto the standing foot; how
+   *  long a step is (x Vela's: shorter legs take shorter, quicker steps) */
+  walkRate: number; walkBob: number; walkSway: number; stride: number;
+  /** hits: how far one moves the body (1: Vela's), how long the body takes to settle (the springs' time, x Vela's) */
+  impact: number; settle: number;
+  /** strikes: how much the hips and shoulders turn and drive behind them (x Vela's) */
+  torque: number;
+  /** a body with poses of its own: the intro and the win ('roy': pushes his glasses up; arms crossed to win) */
+  poses: 'none' | 'roy';
 }
 
 export interface FighterDef {

@@ -174,3 +174,20 @@ STORMBOW is a projectile super: time stops while he draws the bow (the bow, the 
 **Balance.** His first moves reached 15–45% shorter than hers, and bots playing him won 5–26% against her. His arms are as long as hers and his shoulders broader, so his punches now reach within a few centimetres of hers; his leg strikes stay shorter and step in further. With 1040 health to her 1000, he wins 46–52% at bot levels 2, 3 and 5. `npm run balance` now gates every fighter against the first: no more than 65% either way.
 
 The title screen has a fighter pick; the bot takes the other fighter, and a mirror match gives P2 the alternate colour.
+
+### D34. Roy moves like himself, and his clothes are in the texture
+Roy asked to fight as himself, and for his body to get the same care as his face. That means two things: how he is built and dressed, and how he moves.
+
+**Motion is fighter data.** One animator still drives both bodies (D33), but its feel is no longer fixed constants. They are a `MotionStyle` in `src/render/anim.ts`, and a fighter's `art.motion` overrides any of them:
+- the idle: the bounce, the breath and a slow shoulder rock;
+- the stance: how far the hips drop and how deep the knees bend, standing and crouching;
+- the walk: its rate, a bob and a sway that follow the feet, and the stride;
+- how far a hit moves him (`impact`), how slowly he settles from it (`settle`), and how much body is behind a strike (`torque`).
+
+The defaults are exactly the old constants, so Vela moves as she did. Roy stands taller with his feet closer together, rocks and breathes slowly instead of bouncing, walks heavier with a shorter stride, puts more behind his strikes and is moved less by a hit.
+
+A fighter can also have **its own poses** (`poses: 'roy'`). They are worked out in its own body, after the retarget, so they don't pass through Vela's proportions: wrist and elbow targets in the model's space, blended in by a weight (`AnimOut.own`). Roy pushes his glasses up with a small nod in the intro and crosses his arms when he wins, and the default fist raise is skipped for him. All of this is the renderer's: the sim, the replays and the balance are unchanged.
+
+**His clothes are in the texture, not only the mesh.** At 5,000 triangles for the body, a placket, a button or a pocket seam doesn't survive as geometry, so it is drawn into the cloth materials before the bake: the placket's edges, the button rims and the pocket on the shirt; pockets, a fly, seams, a wash and cuffs on the jeans; the runners' panels; the belt loops as their own small strips. The collar is a separate low mesh of 228 triangles, since a voxel remesh rounds a pointed collar into a lump; it takes its skin weights from the nearest body vertex.
+
+**Contact shading.** An AO bake of the high body onto the low one is multiplied into the colour (at most 60%, never below 0.3), so the folds, the tuck, the collar and the belt sit in their own shadow under any light. Thin strips and metal (the placket, buttons, buckle, watch) are left out of it and hidden from its rays, because they speckled the shirt; the result is median-filtered, then blurred. Metals are made non-metallic for the colour bake, or they bake black.

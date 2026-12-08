@@ -311,6 +311,32 @@ def solid(name, hexcol, rough, metal=0.0, coat=0.0):
 PORTRAIT_BOX = (300, 40, 725, 540)  # the portrait's pixels the front render covers
 
 
+def shirt_lines(N, L, tc):
+    """the shirt's drawn lines, where they sit on him (object space): the placket's edges, a rim round each button,
+    the pocket's outline, its opening darker and its hem. The game's atlas keeps them as lines; the strips' own edges
+    (roy_body.shirt_details) are too fine for it"""
+    import roy_body as RB_
+    m_ = _ops(N, L)
+    xyz = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["Object"], xyz.inputs[0])
+    X, Y, Z = xyz.outputs["X"], xyz.outputs["Y"], xyz.outputs["Z"]
+    sm = lambda e0, e1, v: m_("ADD", m_("DIVIDE", m_("SUBTRACT", v, e0), e1 - e0), 0.0, clamp=True)
+    band = lambda v, c, w: m_("SUBTRACT", 1.0, sm(w * 0.5, w, m_("ABSOLUTE", m_("SUBTRACT", v, c))))
+    within = lambda v, a, b_: m_("MULTIPLY", sm(a - 0.001, a, v), sm(b_ + 0.001, b_, v))
+    front = sm(-0.04, -0.09, Y)
+    lines = m_("MULTIPLY", band(m_("ABSOLUTE", X), 0.022, 0.0045), within(Z, RB_.BELT[1] + 0.004, RB_.V_NECK - 0.004))
+    for zb in (1.297, 1.199, 1.093, 0.987, 0.881):
+        d = m_("SQRT", m_("ADD", m_("POWER", X, 2.0), m_("POWER", m_("SUBTRACT", Z, zb), 2.0)))
+        lines = m_("MAXIMUM", lines, band(d, 0.0088, 0.0035))
+    x0, x1, z0, z1 = 0.088, 0.198, 1.085, 1.21
+    side = m_("MAXIMUM", band(X, x0, 0.004), band(X, x1, 0.004))
+    lines = m_("MAXIMUM", lines, m_("MULTIPLY", side, within(Z, z0, z1)))
+    across = within(X, x0, x1)
+    lines = m_("MAXIMUM", lines, m_("MULTIPLY", band(Z, z0, 0.004), across))
+    lines = m_("MAXIMUM", lines, m_("MULTIPLY", band(Z, z1, 0.005), across))
+    lines = m_("MAXIMUM", lines, m_("MULTIPLY", m_("MULTIPLY", band(Z, z1 - 0.018, 0.0025), across), 0.6))
+    return m_("MULTIPLY", lines, front)
+
+
 def shirt_material(name="RoyShirt", vneck=True):
     """white cotton, a cool white in the shade; soft folds and a fine weave. Where the collar stands open (the painted
     "vmask"), his skin"""
@@ -337,6 +363,7 @@ def shirt_material(name="RoyShirt", vneck=True):
     above = m_("GREATER_THAN", xyz.outputs["Z"], RB_.V_NECK - 0.003)
     vfac = m_("MULTIPLY", m_("MULTIPLY", m_("MULTIPLY", inside, front), above), 1.0 if vneck else 0.0)
     c = _mix(N, L, srgb("#ECEDEF"), srgb(SKIN), vfac)
+    c = _mix(N, L, c, srgb("#BDC2CB"), shirt_lines(N, L, tc))
     L.new(c, b.inputs["Base Color"])
     r = _mix(N, L, 0.78, 0.5, vfac, "FLOAT")
     L.new(r, b.inputs["Roughness"])
@@ -358,13 +385,91 @@ def shirt_material(name="RoyShirt", vneck=True):
     return m
 
 
-def denim_material():
-    """blue jeans: a twill's diagonal, mottled, a little faded where they wear"""
-    m, N, L, out, b = node_mat("RoyJeans")
+def _ops(N, L):
+    """m_(op, a, b): a math node on sockets or numbers"""
+    def m_(op, a, b_=None, clamp=False):
+        n = N.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
+        for i, v in enumerate((a, b_)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L.new(v, n.inputs[i])
+        return n.outputs[0]
+    return m_
+
+
+def denim_material(name="RoyJeans"):
+    """dark-wash blue jeans (the sheet's): a twill's diagonal, mottled; worn lighter down the fronts of the thighs, at
+    the knees and over the seat, in vertical streaks; seams down the outsides and insides of the legs; the front
+    pockets' curved openings, the fly's J-stitch, the back pockets' outlines, and the turned-up cuffs. Drawn where
+    they sit on him (object space: the jeans are built in place), so they bake into the game's atlas"""
+    m, N, L, out, b = node_mat(name)
+    m_ = _ops(N, L)
     tc = N.new("ShaderNodeTexCoord")
+    geo = N.new("ShaderNodeNewGeometry")
+    xyz = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["Object"], xyz.inputs[0])
+    nrm = N.new("ShaderNodeSeparateXYZ"); L.new(geo.outputs["Normal"], nrm.inputs[0])
+    X, Y, Z = xyz.outputs["X"], xyz.outputs["Y"], xyz.outputs["Z"]
+    NX, NY = nrm.outputs["X"], nrm.outputs["Y"]
+    AX = m_("ABSOLUTE", X)
+    sm = lambda e0, e1, v: m_("ADD", m_("DIVIDE", m_("SUBTRACT", v, e0), e1 - e0), 0.0, clamp=True)  # linear ramp 0..1
+    band = lambda v, c, w: m_("SUBTRACT", 1.0, sm(w * 0.5, w, m_("ABSOLUTE", m_("SUBTRACT", v, c))))  # 1 within w/2 of c
     nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 14; nz.inputs["Detail"].default_value = 6
     L.new(tc.outputs["Object"], nz.inputs["Vector"])
-    c = _mix(N, L, srgb("#233A63"), srgb("#3D5A8C"), nz.outputs["Fac"])
+    c = _mix(N, L, srgb("#1F355C"), srgb("#36517F"), nz.outputs["Fac"])
+    # the wash: vertical streaks (noise stretched along the leg), strongest down the front of the thigh and the knee
+    st = N.new("ShaderNodeMapping"); st.inputs["Scale"].default_value = (34, 34, 5)
+    L.new(tc.outputs["Object"], st.inputs["Vector"])
+    sn = N.new("ShaderNodeTexNoise"); sn.inputs["Scale"].default_value = 1.0; sn.inputs["Detail"].default_value = 4
+    L.new(st.outputs["Vector"], sn.inputs["Vector"])
+    streak = sm(0.38, 0.68, sn.outputs["Fac"])
+    front = sm(0.25, 0.85, m_("MULTIPLY", NY, -1.0))
+    thigh = m_("MULTIPLY", sm(0.2, 0.36, Z), m_("SUBTRACT", 1.0, sm(0.56, 0.68, Z)))
+    seat = m_("MULTIPLY", sm(0.3, 0.85, NY), m_("MULTIPLY", sm(0.56, 0.64, Z), m_("SUBTRACT", 1.0, sm(0.7, 0.77, Z))))
+    wash = m_("MULTIPLY", m_("ADD", m_("MULTIPLY", front, thigh), m_("MULTIPLY", seat, 0.6)),
+              m_("ADD", 0.45, m_("MULTIPLY", streak, 0.55)))
+    c = _mix(N, L, c, srgb("#6A88B5"), m_("MULTIPLY", wash, 0.62))
+    # the seams down the legs (out- and inseam: where the cloth faces straight out to the side), below the seat
+    legs = m_("SUBTRACT", 1.0, sm(0.58, 0.62, Z))
+    seam = m_("MULTIPLY", m_("SUBTRACT", 1.0, sm(0.05, 0.085, m_("ABSOLUTE", NY))), legs)
+    c = _mix(N, L, c, srgb("#18294A"), m_("MULTIPLY", seam, 0.7))
+    edge = m_("MULTIPLY", band(m_("ABSOLUTE", NY), 0.1, 0.04), legs)
+    c = _mix(N, L, c, srgb("#7D97C0"), m_("MULTIPLY", edge, 0.45))
+    # the front pockets: an arc from the waistband down to the hip, a shadowed opening and its stitch below
+    fr = sm(0.15, 0.4, m_("MULTIPLY", NY, -1.0))
+    dp = m_("SQRT", m_("ADD", m_("POWER", m_("SUBTRACT", AX, 0.262), 2.0), m_("POWER", m_("SUBTRACT", Z, 0.84), 2.0)))
+    above = sm(0.69, 0.71, Z)
+    pocket = m_("MULTIPLY", m_("MULTIPLY", band(dp, 0.112, 0.008), fr), above)
+    c = _mix(N, L, c, srgb("#14223D"), m_("MULTIPLY", pocket, 0.85))
+    pst = m_("MULTIPLY", m_("MULTIPLY", band(dp, 0.124, 0.005), fr), above)
+    c = _mix(N, L, c, srgb("#A08458"), m_("MULTIPLY", pst, 0.5))
+    # the fly: its centre seam, and the J of its stitching on his left (down from the waistband, round to the middle)
+    infront = m_("MULTIPLY", sm(0.3, 0.6, m_("MULTIPLY", NY, -1.0)), m_("SUBTRACT", 1.0, sm(0.775, 0.78, Z)))
+    cs = m_("MULTIPLY", m_("MULTIPLY", band(X, 0.0, 0.006), sm(0.56, 0.6, Z)), infront)
+    c = _mix(N, L, c, srgb("#14223D"), m_("MULTIPLY", cs, 0.8))
+    dj = m_("SQRT", m_("ADD", m_("POWER", X, 2.0), m_("POWER", m_("MINIMUM", m_("SUBTRACT", Z, 0.672), 0.0), 2.0)))
+    jst = m_("MULTIPLY", m_("MULTIPLY", band(dj, 0.034, 0.005), m_("GREATER_THAN", X, 0.0)),
+             m_("MULTIPLY", infront, sm(0.62, 0.64, Z)))
+    c = _mix(N, L, c, srgb("#A08458"), m_("MULTIPLY", jst, 0.55))
+    # the back pockets: a five-sided patch each side of the seat, outlined
+    back = sm(0.2, 0.5, NY)
+    u = m_("ABSOLUTE", m_("DIVIDE", m_("SUBTRACT", AX, 0.118), 0.064))     # 0 mid-pocket, 1 at its sides
+    zb = m_("ADD", 0.605, m_("MULTIPLY", m_("SUBTRACT", 1.0, u), 0.028))  # its pointed bottom
+    inside = m_("MULTIPLY", m_("SUBTRACT", 1.0, sm(0.97, 1.0, u)), m_("SUBTRACT", 1.0, sm(0.738, 0.742, Z)))
+    above_b = m_("GREATER_THAN", Z, zb)
+    patch = m_("MULTIPLY", m_("MULTIPLY", inside, above_b), back)
+    outline = m_("MULTIPLY", m_("MAXIMUM", m_("MAXIMUM", band(u, 1.0, 0.14), band(Z, 0.74, 0.007)),
+                                band(m_("SUBTRACT", Z, zb), 0.0, 0.007)),
+                 m_("MULTIPLY", m_("MULTIPLY", back, m_("LESS_THAN", u, 1.07)),
+                    m_("MULTIPLY", sm(0.59, 0.6, Z), m_("SUBTRACT", 1.0, sm(0.744, 0.748, Z)))))
+    c = _mix(N, L, c, srgb("#4B6898"), m_("MULTIPLY", patch, 0.35))
+    c = _mix(N, L, c, srgb("#14223D"), m_("MULTIPLY", outline, 0.75))
+    # the cuffs: the turned-up reverse shows a little lighter, a crease along the top
+    cuff = m_("MULTIPLY", sm(0.15, 0.16, Z), m_("SUBTRACT", 1.0, sm(0.2, 0.207, Z)))
+    c = _mix(N, L, c, srgb("#4E6C9C"), m_("MULTIPLY", cuff, 0.5))
+    c = _mix(N, L, c, srgb("#14223D"), m_("MULTIPLY", band(Z, 0.207, 0.006), 0.6))
     L.new(c, b.inputs["Base Color"])
     b.inputs["Roughness"].default_value = 0.88
     b.inputs["Sheen Weight"].default_value = 0.25
@@ -393,33 +498,39 @@ def leather_material():
 
 
 def sneaker_material():
-    """his sneakers (the sheet's): white leather, navy at the heel and round the toe and in a stripe along each side,
-    grey suede between; regions by where they sit on the shoe (object space; the shoes sit at the origin)"""
+    """his runners (the sheet's): off-white leather; a navy mudguard all round the bottom that rises to the heel and in
+    a wave along each side; grey suede in a band across the side and round the eyelets; navy at the collar; white
+    laces over a navy tongue. Regions by where they sit on the shoe (object space; the shoes are built in place, each
+    centred 0.178 m out from his midline)"""
     m, N, L, out, b = node_mat("RoyShoe")
+    m_ = _ops(N, L)
     tc = N.new("ShaderNodeTexCoord")
     xyz = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["Object"], xyz.inputs[0])
-
-    def m_(op, a, b_=None, clamp=False):
-        n = N.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
-        for i, v in enumerate((a, b_)):
-            if v is None:
-                continue
-            if isinstance(v, (int, float)):
-                n.inputs[i].default_value = v
-            else:
-                L.new(v, n.inputs[i])
-        return n.outputs[0]
     X, Y, Z = xyz.outputs["X"], xyz.outputs["Y"], xyz.outputs["Z"]
-    step = lambda v, e, w=0.004: m_("ADD", m_("DIVIDE", m_("SUBTRACT", v, e), w), 0.5, clamp=True)
-    heel = m_("MULTIPLY", step(Y, 0.03), m_("SUBTRACT", 1.0, step(Z, 0.1)))
-    toe = m_("MULTIPLY", m_("SUBTRACT", 1.0, step(Y, -0.155)), m_("SUBTRACT", 1.0, step(Z, 0.058)))
-    d = m_("ADD", Y, m_("MULTIPLY", Z, 0.9))  # a stripe running up and back along each side
-    side = m_("MULTIPLY", m_("MULTIPLY", step(d, -0.04), m_("SUBTRACT", 1.0, step(d, 0.0))),
-              step(m_("ABSOLUTE", m_("SUBTRACT", m_("ABSOLUTE", X), 0.178)), 0.035))
-    grey = m_("MULTIPLY", m_("MULTIPLY", step(d, -0.1), m_("SUBTRACT", 1.0, step(d, -0.04))), step(Z, 0.035))
-    navy = m_("MAXIMUM", m_("MAXIMUM", heel, toe), side)
-    c = _mix(N, L, srgb("#E8E7E3"), srgb("#8E9297"), grey)
-    c = _mix(N, L, c, srgb("#26375A"), navy)
+    LX = m_("SUBTRACT", m_("ABSOLUTE", X), 0.178)  # across the shoe, + to its outside
+    sm = lambda e0, e1, v: m_("ADD", m_("DIVIDE", m_("SUBTRACT", v, e0), e1 - e0), 0.0, clamp=True)
+    band = lambda v, c, w: m_("SUBTRACT", 1.0, sm(w * 0.5, w, m_("ABSOLUTE", m_("SUBTRACT", v, c))))
+    # the mudguard's top edge: low along the toe, a wave up the middle of each side, up round the heel
+    soft = lambda t: m_("MULTIPLY", m_("MULTIPLY", t, t), m_("SUBTRACT", 3.0, m_("MULTIPLY", t, 2.0)))  # smoothstep
+    wave = m_("MULTIPLY", 0.026, soft(m_("SUBTRACT", 1.0, sm(0.0, 0.055, m_("ABSOLUTE", m_("ADD", Y, 0.035))))))
+    h = m_("ADD", m_("ADD", 0.058, wave), m_("MULTIPLY", 0.045, soft(sm(0.015, 0.075, Y))))
+    navy = sm(0.003, 0.0, m_("SUBTRACT", Z, h))
+    # grey suede: a band slanting up and back across the side, a panel behind it at the heel, and round the eyelets
+    d = m_("ADD", Y, m_("MULTIPLY", m_("SUBTRACT", Z, 0.06), 0.45))
+    grey = m_("MAXIMUM", m_("MULTIPLY", sm(-0.115, -0.11, d), sm(-0.05, -0.055, d)),
+              m_("MULTIPLY", sm(0.0, 0.005, Y), sm(0.065, 0.06, Y)))
+    eyes = m_("MULTIPLY", m_("MULTIPLY", band(m_("ABSOLUTE", LX), 0.034, 0.016), sm(0.098, 0.104, Z)),
+              m_("MULTIPLY", sm(-0.14, -0.13, Y), sm(0.02, 0.012, Y)))
+    grey = m_("MAXIMUM", grey, eyes)
+    # the collar round the ankle, and the tongue under the laces
+    collar = sm(0.128, 0.134, Z)
+    top = m_("MULTIPLY", m_("MULTIPLY", sm(0.03, 0.022, m_("ABSOLUTE", LX)), sm(0.1, 0.106, Z)),
+             m_("MULTIPLY", sm(-0.13, -0.12, Y), sm(0.03, 0.02, Y)))
+    lace = m_("MULTIPLY", top, band(m_("FRACT", m_("DIVIDE", m_("ADD", Y, 0.2), 0.019)), 0.5, 0.5))
+    lace = m_("MULTIPLY", lace, sm(0.022, 0.017, m_("ABSOLUTE", LX)))
+    c = _mix(N, L, srgb("#EAE8E3"), srgb("#8D9198"), grey)
+    c = _mix(N, L, c, srgb("#26375A"), m_("MAXIMUM", m_("MAXIMUM", navy, collar), top))
+    c = _mix(N, L, c, srgb("#F2F1EE"), lace)
     L.new(c, b.inputs["Base Color"])
     b.inputs["Roughness"].default_value = 0.62
     nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 900; nz.inputs["Detail"].default_value = 2
@@ -546,6 +657,8 @@ body = RB.build(QUICK)
 RB.place_head([skin, hair, frizz, lashes, *eyes, frame, lenses])  # the head, built at the portrait's scale, onto the body
 set_mat(body["shirt"], shirt_material())
 set_mat(body["collar"], shirt_material("RoyCollar", vneck=False))
+set_mat(body["shirt_det"], shirt_material("RoyShirtDetail", vneck=False))
+set_mat(body["loops"], denim_material("RoyBeltLoops"))
 set_mat(body["buttons"], solid("RoyButton", "#F1EFE9", 0.3))
 set_mat(body["skin"], skin_mat)
 set_mat(body["jeans"], denim_material())

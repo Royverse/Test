@@ -106,24 +106,26 @@ TORSO = [
     S(1.225, 0.252, -0.157, 0.204),
     S(1.137, 0.254, -0.184, 0.207),
     S(1.05, 0.256, -0.2025, 0.206),
-    S(0.963, 0.262, -0.216, 0.196),
-    S(0.911, 0.2665, -0.217, 0.198),
-    S(0.876, 0.256, -0.21, 0.191),
-    S(0.85, 0.244, -0.2, 0.186),
+    S(0.963, 0.259, -0.216, 0.196),
+    S(0.911, 0.259, -0.215, 0.197),
+    S(0.876, 0.251, -0.208, 0.19),
+    S(0.85, 0.243, -0.2, 0.185),
     S(0.832, 0.236, -0.192, 0.181),
 ]
 TORSO_N = 2.3
 JEANS_TOP = [  # from inside the belt to the crotch
-    S(0.84, 0.236, -0.19, 0.18),
-    S(0.78, 0.245, -0.195, 0.188),
-    S(0.753, 0.253, -0.19, 0.19),
+    S(0.84, 0.234, -0.188, 0.178),
+    S(0.78, 0.242, -0.192, 0.185),
+    S(0.753, 0.25, -0.19, 0.19),
     S(0.718, 0.2565, -0.179, 0.185),
     S(0.683, 0.2586, -0.165, 0.17),
     S(0.648, 0.2586, -0.141, 0.15),
     S(0.6, 0.245, -0.13, 0.135),
     S(0.56, 0.2, -0.11, 0.12),
 ]
-BELT_SECTIONS = [S(BELT[1] + 0.004, 0.249, -0.203, 0.191), S(BELT[0], 0.252, -0.2, 0.194)]
+# the belt stands clear of the shirt above it and the jeans below (a few millimetres all round), its edges rounded
+BELT_SECTIONS = [S(BELT[1] + 0.004, 0.2475, -0.2, 0.188), S(BELT[1] - 0.002, 0.252, -0.205, 0.193),
+                 S(BELT[0] + 0.004, 0.2555, -0.205, 0.196), S(BELT[0] - 0.001, 0.2525, -0.2, 0.193)]
 
 
 def lerp(a, b, t):
@@ -340,11 +342,14 @@ def jeans_forms():
     f = [loft("seat", JEANS_TOP, 2.3)]
     for s, sx in (("L", 1), ("R", -1)):
         hp, kn, an = V_(f"hip.{s}"), V_(f"knee.{s}"), V_(f"ankle.{s}")
-        # straight jeans (the sheet: the outer edges plumb, the legs narrowing on the inside): r (across, front-back)
+        # straight jeans (the sheet: the outer edges plumb, the legs narrowing on the inside): r (across, front-back).
+        # From the side they are deep (the sheet's left view: 0.24 m through the thigh, 0.21 at the knee), the thigh's
+        # front well forward: sturdy columns under the big torso, not sticks
         f.append(chain(f"leg.{s}", [
-            (hp + Vector((0, 0, 0.02)), 0.122, 0.131), (lerp(hp, kn, 0.5) + Vector((0.004 * sx, 0, 0)), 0.106, 0.116),
-            (kn, 0.096, 0.108), (lerp(kn, an, 0.4), 0.091, 0.1), (lerp(kn, an, 0.7), 0.089, 0.094),
-            (an + Vector((0, 0, 0.05)), 0.089, 0.092),
+            (hp + Vector((0, -0.004, 0.02)), 0.122, 0.14),
+            (lerp(hp, kn, 0.5) + Vector((0.004 * sx, -0.012, 0)), 0.106, 0.141),
+            (kn + Vector((0, -0.004, 0)), 0.096, 0.122), (lerp(kn, an, 0.4), 0.091, 0.109),
+            (lerp(kn, an, 0.7), 0.089, 0.097), (an + Vector((0, 0, 0.05)), 0.089, 0.092),
         ]))
         # the turn-up at the bottom (sheet rows 1255-1300), resting on the shoe's collar
         c = Vector((an.x, an.y, 0.178))
@@ -374,7 +379,7 @@ def shoe_forms():
 
 
 # ---------------------------------------------------------------- shirt details: collar, placket, buttons, pocket
-def _strip(name, rows, thick):
+def _strip(name, rows, thick, sub=1):
     """a strip of quads from rows of points (each row a list of Vectors), made solid"""
     me = bpy.data.meshes.new(name)
     vs, fs = [], []
@@ -388,7 +393,8 @@ def _strip(name, rows, thick):
     me.from_pydata(vs, [], fs)
     o = _link(bpy.data.objects.new(name, me))
     so = o.modifiers.new("solid", "SOLIDIFY"); so.thickness = thick; so.offset = 1.0
-    sub = o.modifiers.new("sub", "SUBSURF"); sub.levels = 1
+    if sub:
+        m = o.modifiers.new("sub", "SUBSURF"); m.levels = sub
     return o
 
 
@@ -400,16 +406,19 @@ def _onto(bvh, p, d=Vector((0, 1, 0)), lift=0.0):
     return loc + nrm * lift, nrm
 
 
-def shirt_details(shirt):
+def collar(shirt, low=False):
+    """the collar, as the sheet draws it: a band standing round the back of his neck, open at the front, and two big
+    spread points laid over his chest. Each point is the quad between its roll edge (from the band's front end, just
+    above the V, round to the side of his neck) and its outer edge (from its tip on his chest up toward the shoulder);
+    it stands off the shirt most at the roll. low: the game's collar (roy_game.py), a few hundred triangles of real
+    geometry, so it keeps its points and its edge (baked into the body's shell it was a smudge), standing a little
+    further off the shirt so the shell's remeshed chest never pokes through it"""
     from mathutils.bvhtree import BVHTree
-    dg = bpy.context.evaluated_depsgraph_get()
-    bvh = BVHTree.FromObject(shirt, dg)
+    bvh = BVHTree.FromObject(shirt, bpy.context.evaluated_depsgraph_get())
+    rows, cols, segs, sub, up = (5, 3, 15, 0, 0.0025) if low else (7, 4, 29, 1, 0.0)
     out = []
-    # the collar, as the sheet draws it: a band standing round the back of his neck, open at the front, and two big
-    # spread points laid over his chest. Each point is the quad between its roll edge (from the band's front end, just
-    # above the V, round to the side of his neck) and its outer edge (from its tip on his chest up toward the shoulder);
-    # it stands off the shirt most at the roll
-    def strip_on(name, edge_a, edge_b, rows, cols, lift_a, lift_b, thick):
+
+    def strip_on(name, edge_a, edge_b, lift_a, lift_b, thick):
         out_rows = []
         for i in range(rows):
             t = i / (rows - 1)
@@ -418,26 +427,40 @@ def shirt_details(shirt):
             for j in range(cols):
                 u = j / (cols - 1)
                 p, n = _onto(bvh, a.lerp(b, u))
-                row.append(p + n * (lift_a + (lift_b - lift_a) * u))
+                row.append(p + n * (lift_a + (lift_b - lift_a) * u + up))
             out_rows.append(row)
-        return _strip(name, out_rows, thick)
+        return _strip(name, out_rows, thick, sub)
     bez = lambda p0, p1, p2: (lambda t: p0 * (1 - t) ** 2 + p1 * 2 * t * (1 - t) + p2 * t * t)
     for s, sx in (("L", 1), ("R", -1)):
         P = lambda x, z: Vector((x * sx, 0, z))
         # (the turnaround: tips at x +-0.08, z 1.343; the leaves lie on his chest, the roll close round the neck)
         roll = bez(P(0.034, 1.39), P(0.072, 1.415), P(0.094, 1.446))   # band front -> side of the neck
         outer = bez(P(0.08, 1.342), P(0.13, 1.375), P(0.152, 1.428))   # tip -> up toward the shoulder
-        out.append(strip_on(f"collar.point.{s}", roll, outer, 7, 4, 0.007, 0.003, 0.004) if sx > 0 else
-                   strip_on(f"collar.point.{s}", outer, roll, 7, 4, 0.003, 0.007, 0.004))
+        out.append(strip_on(f"collar.point.{s}", roll, outer, 0.007, 0.003, 0.004) if sx > 0 else
+                   strip_on(f"collar.point.{s}", outer, roll, 0.003, 0.007, 0.004))
     # the band, round the back of the neck from one point's top to the other's, hugging it (the neck: 0.10 to the
     # side and 0.12 behind at z 1.41, narrowing above), leaning in a little toward its top as a collar band does
     band_lo, band_hi = [], []
-    for k in range(29):
-        a = math.radians(62 + 236 * k / 28)  # from his left side round the back to his right side (0 = front)
+    for k in range(segs):
+        a = math.radians(62 + 236 * k / (segs - 1))  # from his left side round the back to his right side (0 = front)
         x, y = 0.108 * math.sin(a), NECK_C.y - 0.098 * math.cos(a)
         band_lo.append(Vector((x, y, 1.41)))
         band_hi.append(Vector((x * 0.9, NECK_C.y + (y - NECK_C.y) * 0.9, 1.452)))
-    out.append(_strip("collar.band", [band_lo, band_hi], 0.0045))
+    out.append(_strip("collar.band", [band_lo, band_hi], 0.0045, sub))
+    for o in out:
+        apply_mods(o)
+    obj_select(out, out[0]); bpy.ops.object.join()
+    c = bpy.context.active_object; c.name = "RoyCollarLow" if low else "RoyCollar"
+    bpy.ops.object.shade_smooth()
+    return c
+
+
+def shirt_details(shirt):
+    """the placket, its buttons and the pocket (the collar is collar())"""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(shirt, dg)
+    out = []
     # the placket: a strip down the front from the V into the belt, and its buttons (sheet rows 510-795)
     pl = []
     for z in np.linspace(V_NECK - 0.005, BELT[1] + 0.005, 30):
@@ -458,6 +481,67 @@ def shirt_details(shirt):
         rows.append([_onto(bvh, Vector((x, 0, z)), lift=0.002)[0] for x in np.linspace(0.088, 0.198, 9)])
     out.append(_strip("pocket", rows, 0.0016))
     return out
+
+
+def belt_loops(belt):
+    """the jeans' belt loops, over the belt: denim tabs 15 mm wide, a little proud of it (the sheet: one either side of
+    the fly, one over each hip, two behind and one at the centre back)"""
+    from mathutils.bvhtree import BVHTree
+    bvh = BVHTree.FromObject(belt, bpy.context.evaluated_depsgraph_get())
+    out = []
+    for k, a in enumerate((-0.62, 0.62, -1.45, 1.45, -2.35, 2.35, math.pi)):
+        o_ = Vector((math.sin(a), -math.cos(a), 0))   # out of the waist there (0 = front)
+        t_ = Vector((math.cos(a), math.sin(a), 0))    # along it
+        rows = []
+        for z in np.linspace(BELT[0] + 0.002, BELT[1] + 0.002, 5):
+            rows.append([_onto(bvh, t_ * w + Vector((0, 0, z)), -o_, lift=0.0012)[0] for w in (-0.0075, 0.0, 0.0075)])
+        out.append(_strip(f"loop.{k}", rows, 0.0022, 1))
+    for o in out:
+        apply_mods(o)
+    obj_select(out, out[0]); bpy.ops.object.join()
+    lp = bpy.context.active_object; lp.name = "RoyBeltLoops"
+    bpy.ops.object.shade_smooth()
+    return lp
+
+
+def smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def folds(shirt):
+    """the cloth's folds, sculpted into the shirt (they bake into the game's normal map; the shading alone made it a
+    smooth white balloon): where it goes into the belt it is pulled in, then gathers into soft vertical folds and
+    puffs a little above it; long drape folds down his sides under the arms; a few soft rings bunching above the
+    rolled sleeves"""
+    me = shirt.data
+    n = len(me.vertices)
+    co = np.empty(n * 3); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
+    nr = np.empty(n * 3); me.vertices.foreach_get("normal", nr); nr = nr.reshape(-1, 3)
+    x, y, z = co.T
+    ax = np.abs(x)
+    d = np.zeros(n)
+    th = np.arctan2(x, -y)  # round the waist, 0 at the front
+    torso = (ax < 0.29) & (z < 1.0)
+    blouse = smoothstep(0.836, 0.852, z) * (1 - smoothstep(0.88, 0.96, z))
+    d += torso * blouse * (0.0026 * np.cos(th * 13 + 0.8 * np.sin(th * 5)) + 0.0012)
+    d -= torso * 0.0022 * np.exp(-((z - 0.84) / 0.006) ** 2)  # the tuck, just above the belt
+    # the sides, under the arms: facing out, between the armpit and the waist
+    side = (nr[:, 0] * np.sign(x) > 0.55) & (ax < 0.275)
+    w = smoothstep(0.15, 0.22, ax) * smoothstep(0.98, 1.06, z) * (1 - smoothstep(1.2, 1.27, z))
+    d += side * w * 0.0022 * np.cos((z + (ax - 0.2) * 1.2) * 2 * np.pi / 0.055)
+    # the sleeves, above the roll
+    for s, sx in (("L", 1), ("R", -1)):
+        sh, el = V_(f"shoulder.{s}"), V_(f"elbow.{s}")
+        a = np.array(sh); ab = np.array(el - sh); L2 = ab @ ab
+        t = np.clip(((co - a) @ ab) / L2, 0, 1.2)
+        r = np.linalg.norm(co - (a + t[:, None] * ab), axis=1)
+        on = (r < 0.12) & (x * sx > 0.2)
+        ring = smoothstep(0.45, 0.62, t) * (1 - smoothstep(0.95, 1.02, t))
+        d += on * ring * 0.0024 * np.sin(t * 2 * np.pi * 4.5 + 0.6 * np.sin(np.arctan2(co[:, 2] - a[2], co[:, 1] - a[1]) * 2))
+    co += nr * d[:, None]
+    me.vertices.foreach_set("co", co.ravel())
+    me.update()
 
 
 def buckle(belt):
@@ -523,10 +607,11 @@ def watch():
 
 
 def build(quick=False):
-    """the body's objects, by material: {'shirt', 'collar', 'buttons', 'skin', 'jeans', 'belt', 'buckle', 'shoes',
-    'midsoles', 'outsoles', 'watch', 'watch_face'}"""
+    """the body's objects, by material: {'shirt', 'collar', 'shirt_det', 'buttons', 'skin', 'jeans', 'loops', 'belt',
+    'buckle', 'shoes', 'midsoles', 'outsoles', 'watch', 'watch_face'}"""
     vox = 0.009 if quick else 0.006
     shirt = union("RoyShirt", shirt_forms() + cuff_forms(), vox, smooth=(16, 10))
+    folds(shirt)
     skin = union("RoyBodySkin", skin_forms(), vox * 0.55, smooth=(6, 3))
     jeans = union("RoyJeans", jeans_forms(), vox, smooth=(12, 8))
     belt = union("RoyBelt", belt_forms(), vox * 0.6, smooth=(4, 2))
@@ -534,19 +619,22 @@ def build(quick=False):
     shoes = union("RoyShoes", up, vox * 0.7, smooth=(10, 6))
     midsoles = union("RoyMidsoles", mid, vox * 0.7, smooth=(4, 2))
     outsoles = union("RoyOutsoles", outs, vox * 0.7, smooth=(4, 2))
+    col = collar(shirt)
     det = shirt_details(shirt)
     for d in det:
         apply_mods(d)
     buttons = [d for d in det if d.name.startswith("button")]
     cloth = [d for d in det if not d.name.startswith("button")]
-    obj_select(cloth, cloth[0]); bpy.ops.object.join(); collar = bpy.context.active_object; collar.name = "RoyCollar"
+    obj_select(cloth, cloth[0]); bpy.ops.object.join(); sdet = bpy.context.active_object; sdet.name = "RoyShirtDetail"
     bpy.ops.object.shade_smooth()
     obj_select(buttons, buttons[0]); bpy.ops.object.join(); btn = bpy.context.active_object; btn.name = "RoyButtons"
     bk = buckle(belt); apply_mods(bk); bk.name = "RoyBuckle"
+    loops = belt_loops(belt)
     case, face, band, parts = watch()
     for p in parts:
         apply_mods(p)
     obj_select([case, band], case); bpy.ops.object.join(); steel = bpy.context.active_object; steel.name = "RoyWatch"
     bpy.ops.object.shade_smooth()
-    return {"shirt": shirt, "collar": collar, "buttons": btn, "skin": skin, "jeans": jeans, "belt": belt, "buckle": bk,
-            "shoes": shoes, "midsoles": midsoles, "outsoles": outsoles, "watch": steel, "watch_face": face}
+    return {"shirt": shirt, "collar": col, "shirt_det": sdet, "buttons": btn, "skin": skin, "jeans": jeans,
+            "loops": loops, "belt": belt, "buckle": bk, "shoes": shoes, "midsoles": midsoles, "outsoles": outsoles,
+            "watch": steel, "watch_face": face}

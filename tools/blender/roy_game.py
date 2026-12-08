@@ -24,12 +24,21 @@ from common import apply_mods, obj_select, tri_count, new_image, bake, save_png,
 import roy_body as RB
 
 BUDGET = {"body": 5000, "head": 6800, "hair": 1300, "frame": 600, "lens": 120}  # + the eyes, about 700
-BODY_PARTS = ("shirt", "collar", "skin", "jeans", "belt", "shoes", "midsoles", "outsoles")
+BODY_PARTS = ("shirt", "skin", "jeans", "belt", "shoes", "midsoles", "outsoles")  # remeshed into the shell
+# (the collar is its own small mesh: roy_body.collar(low=True))
 # the small hard parts give the atlas their colour but not their shape: a button's rim is a ring of single texels
 # tilted almost flat, a black speck in every light
 NO_NORMAL = ("buttons", "buckle", "watch", "watch_face")
-BAKE_FROM = ("shirt", "collar", "buttons", "skin", "jeans", "belt", "buckle", "shoes", "midsoles", "outsoles", "watch",
-             "watch_face")
+BAKE_FROM = ("shirt", "shirt_det", "buttons", "skin", "jeans", "loops", "belt", "buckle", "shoes", "midsoles", "outsoles",
+             "watch", "watch_face")
+# contact shading baked into the cloth's colour (multiplied in at AO_K): under the collar's points, round the pocket and
+# the placket, where the shirt goes into the belt, the belt's edges and loops, between the legs, the cuffs and the
+# turn-ups. The game lights him with no shadows of his own, and without it the white shirt is one flat shape
+AO_K, AO_DIST = 0.6, 0.07
+# the small hard parts and the thin cloth strips stay out of it (their edges caught it as black specks): the shirt's
+# material draws the placket, the pocket and the buttons' rims instead (build_roy.shirt_material)
+AO_SKIP = ("shirt_det", "buttons", "buckle", "watch", "watch_face")
+AO_FLOOR = 0.3
 
 
 def dup(o, name):
@@ -106,11 +115,13 @@ def build_lows(skin, hair, body):
     hl = remesh(dup(hair, "RoyHairLow"), 0.005)
     hair_onto_scalp(hl, head)
     decimate(hl, BUDGET["hair"])
-    log("LOW body", tri_count(shell), "head", tri_count(head), "hair", tri_count(hl))
+    col = RB.collar(body["shirt"], low=True)
+    log("LOW body", tri_count(shell), "collar", tri_count(col), "head", tri_count(head), "hair", tri_count(hl))
     unwrap(shell, 1.0, 66, smooth=12); unwrap(head, 2.6, 66); unwrap(hl, 1.3, 70, smooth=20)  # the face gets about 7x its share of texels
-    for o in (shell, head, hl):
+    unwrap(col, 1.4, 66)
+    for o in (shell, head, hl, col):
         obj_select([o]); bpy.ops.object.shade_smooth()
-    return shell, head, hl
+    return shell, head, hl, col
 
 
 def hair_onto_scalp(hl, head):
@@ -183,6 +194,24 @@ def weight_body(shell, rig):
     log("rigged:", missed, "of", len(shell.data.vertices), "body vertices given to their nearest bone")
     if missed > 0.02 * len(shell.data.vertices):
         raise SystemExit("roy_game: bone heat failed on the body (too many unweighted vertices)")
+
+
+def weight_from(o, src):
+    """each vertex of o takes the weights of the nearest vertex of src (the collar rides the shirt under it)"""
+    from mathutils.kdtree import KDTree
+    kd = KDTree(len(src.data.vertices))
+    for v in src.data.vertices:
+        kd.insert(v.co, v.index)
+    kd.balance()
+    names = {g.index: g.name for g in src.vertex_groups}
+    groups = {}
+    for v in o.data.vertices:
+        _, i, _ = kd.find(v.co)
+        for g in src.data.vertices[i].groups:
+            n = names[g.group]
+            if n not in groups:
+                groups[n] = o.vertex_groups.new(name=n)
+            groups[n].add([v.index], g.weight, "REPLACE")
 
 
 def weight_head(o):
@@ -294,9 +323,56 @@ def despeckle(img, where, most=16, r=2):
     log(f"{img.name}: {bad.sum()} cloth texels despeckled ({100 * bad.sum() / max(1, where.sum()):.2f}%)")
 
 
+def demetal(objs):
+    """a metal's colour pass bakes black (all its colour is in its reflection): for the colour bake, every metal among
+    these objects' materials is made a plain one of the same colour. Returns what to put back"""
+    back = []
+    for o in objs:
+        for slot in o.material_slots:
+            nt = slot.material.node_tree if slot.material else None
+            for n in (nt.nodes if nt else ()):
+                if n.type == "BSDF_PRINCIPLED" and n.inputs["Metallic"].default_value > 0.5:
+                    back.append((n, n.inputs["Metallic"].default_value))
+                    n.inputs["Metallic"].default_value = 0.0
+    return back
+
+
+def bake_ao(parts, size, quick):
+    """contact shading for the parts that want it (part[3]: the sources to leave out of it), from their high sources
+    and everything round them (the low meshes and the parts left out are hidden from the rays): 1 where nothing is
+    near, darker in the creases. Filtered: a median takes out lone dark texels (a ray down a crack), a blur softens
+    what is left, and nothing goes darker than AO_FLOOR"""
+    skip = {o for p in parts if len(p) > 3 and p[3] is not None for o in p[3]}
+    lows = [o for o in bpy.data.objects if o.name in ("Roy", "RoyHeadLow", "RoyHairLow", "RoyCollarLow")] + list(skip)
+    flags = ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmission", "visible_volume_scatter",
+             "visible_shadow")
+    saved = [(o, {f: getattr(o, f) for f in flags}) for o in lows]
+    for o in lows:
+        for f in flags:
+            setattr(o, f, False)
+    sc = bpy.context.scene
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new("Bake")
+    sc.world.light_settings.distance = AO_DIST
+    img = new_image("roy_ao", size, alpha=True, color=(1, 1, 1, 1))
+    img.colorspace_settings.name = "Non-Color"
+    for low, sources, flat, leave in [p for p in parts if len(p) > 3 and p[3] is not None]:
+        bake(low, img, "AO", samples=12 if quick else 32, selected_to_active=True,
+             sources=[o for o in sources if o not in leave], extrusion=0.02, margin=4, clear=False)
+    for o, fl in saved:
+        for f, v in fl.items():
+            setattr(o, f, v)
+    from numpy.lib.stride_tricks import sliding_window_view as win
+    ao = pixels(img)[..., 0].copy()
+    ao = np.median(win(np.pad(ao, 1, mode="edge"), (3, 3)), axis=(-2, -1))
+    ao = win(np.pad(ao, 1, mode="edge"), (3, 3)).reshape(*ao.shape, 9) @ np.array([1, 2, 1, 2, 4, 2, 1, 2, 1]) / 16
+    return np.maximum(ao, AO_FLOOR)
+
+
 def bake_atlas(parts, out_dir, quick):
-    """parts: [(low object, its sources, sources left out of the normal bake)]. Each part is baked from its own sources only (the neck never picks up the
-    inside of the collar, the forehead never the coils above it), all into one atlas."""
+    """parts: [(low object, its sources, sources left out of the normal bake, [contact shading])]. Each part is baked
+    from its own sources only (the neck never picks up the inside of the collar, the forehead never the coils above
+    it), all into one atlas."""
     sizes = {"DIFFUSE": 1024, "NORMAL": 1024, "ROUGHNESS": 512} if quick else {"DIFFUSE": 2048, "NORMAL": 2048, "ROUGHNESS": 1024}
     m = bpy.data.materials.new("RoyBaked"); m.use_nodes = True
     for low, *_ in parts:
@@ -307,7 +383,8 @@ def bake_atlas(parts, out_dir, quick):
         img = new_image(name, sizes[kind], alpha=True, color=(0, 0, 0, 0))
         img.colorspace_settings.name = cs
         cloth = None
-        for i, (low, sources, flat) in enumerate(parts):
+        metal = demetal({o for p in parts for o in p[1]}) if kind == "DIFFUSE" else []
+        for i, (low, sources, flat, *_) in enumerate(parts):
             if kind == "NORMAL": sources = [o for o in sources if o not in flat]
             # (a normal bake clears to the flat normal, not to nothing: the cloth's texels are the ones its bake changed)
             before = pixels(img) if kind == "NORMAL" and flat else None
@@ -322,6 +399,14 @@ def bake_atlas(parts, out_dir, quick):
             if kind == "NORMAL" and flat:
                 part = np.abs(pixels(img)[..., :3] - before[..., :3]).max(-1) > 1e-5
                 cloth = part if cloth is None else cloth | part
+        for n, v in metal:
+            n.inputs["Metallic"].default_value = v
+        if kind == "DIFFUSE":
+            ao = bake_ao(parts, sizes[kind], quick)
+            px = pixels(img)
+            px[..., :3] *= (1 - AO_K + AO_K * np.clip(ao, 0, 1))[..., None]
+            img.pixels.foreach_set(px.ravel())
+            log(f"contact shading: {100 * (ao < 0.9).mean():.1f}% of the atlas darkened, at least to {ao.min():.2f}")
         if kind == "NORMAL": limit_tilt(img)
         fill_gaps(img)
         if kind == "NORMAL" and cloth is not None: despeckle(img, cloth)
@@ -385,15 +470,17 @@ def glasses_lows(frame, lenses):
 
 
 def build(skin, hair, frizz, lashes, eyes, frame, lenses, body, out_dir, quick):
-    shell, head, hl = build_lows(skin, hair, body)
+    shell, head, hl, col = build_lows(skin, hair, body)
     rig = make_rig()
     weight_body(shell, rig)
+    weight_from(col, shell)
     weight_head(head); weight_head(hl)
-    pack([shell, head, hl])
+    pack([shell, head, hl, col])
     # (the frizz is a curves object, which the bake can't read; the coils carry the hair)
     bake_atlas([(head, [skin, lashes], ()), (hl, [hair, skin], ()),
-                (shell, [body[k] for k in BAKE_FROM], [body[k] for k in NO_NORMAL])], out_dir, quick)
-    low = join([shell, head, hl], "Roy")  # the shell is active: its armature modifier and parent carry over
+                (shell, [body[k] for k in BAKE_FROM], [body[k] for k in NO_NORMAL], [body[k] for k in AO_SKIP]),
+                (col, [body["collar"]], (), ())], out_dir, quick)
+    low = join([shell, col, head, hl], "Roy")  # the shell is active: its armature modifier and parent carry over
     attached = eye_lows(eyes) + list(glasses_lows(frame, lenses))
     for o in attached:  # the eyes and the glasses ride the head bone
         mwo = o.matrix_world.copy()
