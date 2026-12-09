@@ -185,7 +185,7 @@ export class Bot {
             if (away) this.usage.fade = (this.usage.fade ?? 0) + 1;
             else this.usage.flashstep = (this.usage.flashstep ?? 0) + 1;
           } else if (!mv.tracking && mv.weight === 'heavy' && this.r() < this.lv.slip * 3) {
-            this.input.push({ k: 'act', act: this.r() < 0.5 ? ACT.SLIP_NEAR : ACT.SLIP_FAR });
+            this.input.push({ k: 'act', act: this.r() < 0.5 ? ACT.SLIP_L : ACT.SLIP_R });
             this.usage.slip = (this.usage.slip ?? 0) + 1;
           } else {
             const right = this.r() < this.lv.read;

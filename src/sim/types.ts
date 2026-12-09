@@ -130,7 +130,8 @@ export interface FrameInput {
   charge: boolean; // the stroke is being held still at its end
 }
 
-export const ACT = { NONE: 0, JUMP_UP: 1, JUMP_R: 2, JUMP_L: 3, DASH_R: 4, DASH_L: 5, SLIP_NEAR: 6, SLIP_FAR: 7 } as const;
+/** A slip is named for the way the view turns as the pair circles (the sim works out toward or away from the camera). */
+export const ACT = { NONE: 0, JUMP_UP: 1, JUMP_R: 2, JUMP_L: 3, DASH_R: 4, DASH_L: 5, SLIP_L: 6, SLIP_R: 7 } as const;
 export const REFINE = { NONE: 0, HEAVY: 1, HOOK: 2, FEINT: 3 } as const;
 /** Strike kinds as the input layer sees them (screen-space). */
 /** with SK.SUPER, the stroke's speed bits say which power: the whole meter's STRIKELIGHT, or a cell's worth */

@@ -120,7 +120,7 @@ export class Menus {
             <ul>
               <li><b>Slide</b> to walk. You move as fast as your thumb, and stop when it stops.</li>
               <li><b>Rest</b> your thumb to guard. Slide below where you touched to crouch and guard low.</li>
-              <li><b>Flick</b> up to jump (up-forward, up-back too); sideways to dash or backdash; down to slip out of the line.</li>
+              <li><b>Flick</b> up to jump (up-forward, up-back too); sideways to dash or backdash; down-left or down-right to slip out of the line that way.</li>
               <li><b>Lift</b> your thumb and you stop guarding.</li>
             </ul>
           </section>
@@ -165,7 +165,7 @@ export class Menus {
           </section>
           <section>
             <h3>Keys and pads</h3>
-            <p class="keys"><kbd>A</kbd><kbd>D</kbd> walk, back guards · <kbd>S</kbd> crouch · <kbd>W</kbd> jump · double-tap to dash · <kbd>E</kbd><kbd>Q</kbd> slip<br>
+            <p class="keys"><kbd>A</kbd><kbd>D</kbd> walk, back guards · <kbd>S</kbd> crouch · <kbd>W</kbd> jump · double-tap to dash · <kbd>Q</kbd><kbd>E</kbd> slip left / right<br>
             <kbd>Space</kbd> jab · <kbd>J</kbd> straight · <kbd>I</kbd> rising · <kbd>K</kbd> overhead · <kbd>U</kbd> hook · <kbd>L</kbd> grab · hold for heavy · <kbd>Shift</kbd> high, <kbd>S</kbd> low<br>
             <kbd>D</kbd><kbd>D</kbd><kbd>D</kbd> Flashstep · <kbd>A</kbd><kbd>A</kbd><kbd>A</kbd> Fade · <kbd>F</kbd> STRIKELIGHT<br>
             Gamepad: left stick moves, right stick flicks are swipes · <kbd>B</kbd> twice Flashstep · <kbd>RB</kbd> STRIKELIGHT.</p>

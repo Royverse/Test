@@ -157,7 +157,7 @@ describe('body thumb (trackpad)', () => {
     return { acts, states };
   };
   it('flicks in all eight directions map to the right action (>= 98% of 800)', () => {
-    const dirs: [number, number][] = [[90, ACT.JUMP_UP], [45, ACT.JUMP_R], [135, ACT.JUMP_L], [0, ACT.DASH_R], [180, ACT.DASH_L], [-90, ACT.SLIP_NEAR], [-135, ACT.SLIP_NEAR], [-45, ACT.SLIP_NEAR]];
+    const dirs: [number, number][] = [[90, ACT.JUMP_UP], [45, ACT.JUMP_R], [135, ACT.JUMP_L], [0, ACT.DASH_R], [180, ACT.DASH_L], [-90, ACT.SLIP_L], [-135, ACT.SLIP_L], [-45, ACT.SLIP_R], [-70, ACT.SLIP_R], [-100, ACT.SLIP_L]];
     let ok = 0;
     for (let i = 0; i < 800; i++) {
       const [ang, act] = dirs[i % dirs.length];
@@ -205,7 +205,7 @@ describe('keyboard parity', () => {
     k.keydown('KeyD', (t += 300)); k.keyup('KeyD', (t += 40));
     for (const e of k.keydown('KeyD', (t += 100))) if (e.k === 'act') acts.add(e.act);
     expect([...kinds].sort()).toEqual([SK.TAP, SK.HORIZ, SK.UP, SK.DOWN, SK.HOOK].sort());
-    expect(acts.has(ACT.JUMP_UP) && acts.has(ACT.SLIP_NEAR) && acts.has(ACT.SLIP_FAR) && acts.has(ACT.DASH_R)).toBe(true);
+    expect(acts.has(ACT.JUMP_UP) && acts.has(ACT.SLIP_L) && acts.has(ACT.SLIP_R) && acts.has(ACT.DASH_R)).toBe(true);
     const held = k.keydown('KeyJ', (t += 300));
     expect(held.some((e) => e.k === 'strike')).toBe(true);
     const later = k.frame(t + 300);

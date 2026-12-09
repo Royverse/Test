@@ -5,7 +5,7 @@
 //   slide down below the anchor  crouch (crouch guard while the finger is down)
 //   flick up / up-fwd / up-back  jump that way
 //   flick forward / back         dash / backdash
-//   flick down (or down-back)    slip toward the camera
+//   flick down-left / down-right slip left / right (the way the view turns); straight down slips left
 //   lift                         neutral: no guard
 // A flick is fast AND far over a short window; after one the anchor moves to where the thumb landed, so the flick's own
 // travel never reads as a crouch or a walk.
@@ -138,5 +138,6 @@ export function flickAct(dx: number, dy: number): number {
   if (a > 112.5 && a < 157.5) return ACT.JUMP_L;
   if (a >= -22.5 && a <= 22.5) return ACT.DASH_R;
   if (a >= 157.5 || a <= -157.5) return ACT.DASH_L;
-  return ACT.SLIP_NEAR; // anything downward
+  // anything downward: down-right slips right, the rest (straight down included) left
+  return a > -80 ? ACT.SLIP_R : ACT.SLIP_L;
 }

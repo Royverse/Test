@@ -357,9 +357,10 @@ function neutral(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
       m.events.push({ t: 'dash', p: f.id, dir: dir === f.facing ? 1 : -1 });
       return;
     }
-    if (a === ACT.SLIP_NEAR || a === ACT.SLIP_FAR) {
+    if (a === ACT.SLIP_L || a === ACT.SLIP_R) {
       setState(f, ST.SLIP);
-      f.slipDir = a === ACT.SLIP_NEAR ? -1 : 1;
+      // the fighter on the left turns the view left by stepping toward the camera; the one on the right, by stepping away
+      f.slipDir = (a === ACT.SLIP_L ? -1 : 1) * f.facing;
       f.crouch = 0; f.guarding = 0;
       m.events.push({ t: 'slip', p: f.id, dir: f.slipDir });
       return;

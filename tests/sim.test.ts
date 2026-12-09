@@ -6,7 +6,7 @@ import { playReplay, encodeReplay, decodeReplay } from '../src/sim/replay';
 import { icos, isin, TURN } from '../src/sim/fmath';
 import { createMatch, defaultConfig, step } from '../src/sim/match';
 import { hashMatch, cloneMatch } from '../src/sim/hash';
-import { NO_INPUT, packInput, unpackInput, PH } from '../src/sim/types';
+import { ACT, NO_INPUT, packInput, unpackInput, PH } from '../src/sim/types';
 
 describe('determinism', () => {
   it('a recorded 2-minute bot match replays to identical hashes, twice', () => {
@@ -72,5 +72,27 @@ describe('sim purity', () => {
     const c = cloneMatch(m);
     c.f[1].px += 1e-15;
     expect(hashMatch(c)).not.toBe(hashMatch(m));
+  });
+});
+
+describe('slips', () => {
+  // the camera stands on the -n side of the axis, n = (az, -ax): a slip that steps toward it has a negative w
+  const slipW = (act: number, who: 0 | 1) => {
+    const m = createMatch(defaultConfig(3));
+    while (m.phase !== PH.FIGHT) step(m, NO_INPUT, NO_INPUT);
+    const f = m.f[who];
+    const nx = m.az, nz = -m.ax;
+    const w0 = f.px * nx + f.pz * nz;
+    const inp = { ...NO_INPUT, act };
+    if (who === 0) step(m, inp, NO_INPUT); else step(m, NO_INPUT, inp);
+    for (let i = 0; i < 12; i++) step(m, NO_INPUT, NO_INPUT);
+    return f.px * nx + f.pz * nz - w0;
+  };
+  it('go both ways, left and right on the screen, for either side', () => {
+    // P1 (on the left) turns the view left by stepping toward the camera; P2 (on the right) by stepping away
+    expect(slipW(ACT.SLIP_L, 0)).toBeLessThan(-0.1);
+    expect(slipW(ACT.SLIP_R, 0)).toBeGreaterThan(0.1);
+    expect(slipW(ACT.SLIP_L, 1)).toBeGreaterThan(0.1);
+    expect(slipW(ACT.SLIP_R, 1)).toBeLessThan(-0.1);
   });
 });
