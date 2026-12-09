@@ -17,7 +17,8 @@ export class Audio {
   private beat = 0;
   private intensity = 0.3;
   private musicFilter!: BiquadFilterNode;
-  private rain: { src: AudioBufferSourceNode; g: GainNode } | null = null;
+  private rain: { src: AudioBufferSourceNode; g: GainNode; hum: GainNode } | null = null;
+  private place: 'roof' | 'lake' = 'roof';
   enabled = true;
   volume = 0.9;
 
@@ -495,17 +496,26 @@ export class Audio {
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 380;
     const sh = ctx.createBiquadFilter(); sh.type = 'highshelf'; sh.frequency.value = 5000; sh.gain.value = -6;
     const g = ctx.createGain(); g.gain.value = 0.0001;
-    g.gain.setTargetAtTime(0.55, ctx.currentTime, 1.2);
+    g.gain.setTargetAtTime(this.place === 'lake' ? 0.1 : 0.55, ctx.currentTime, 1.2);
     src.connect(hp).connect(sh).connect(g).connect(this.buses.amb);
     src.start();
     // the city: a low drone with a slow beat to it
     const hum = ctx.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 55;
     const hum2 = ctx.createOscillator(); hum2.type = 'sawtooth'; hum2.frequency.value = 55.4;
     const hl = ctx.createBiquadFilter(); hl.type = 'lowpass'; hl.frequency.value = 160;
-    const hg = ctx.createGain(); hg.gain.value = 0.05;
+    const hg = ctx.createGain(); hg.gain.value = this.place === 'lake' ? 0 : 0.05;
     hum.connect(hl); hum2.connect(hl); hl.connect(hg).connect(this.buses.amb);
     hum.start(); hum2.start();
-    this.rain = { src, g };
+    this.rain = { src, g, hum: hg };
+  }
+
+  /** where the fight is: the rooftop's rain and city hum, or the lake's hush (the same noise, barely there, no city) */
+  setPlace(place: 'roof' | 'lake'): void {
+    this.place = place;
+    if (!this.ctx || !this.rain) return;
+    const t = this.ctx.currentTime;
+    this.rain.g.gain.setTargetAtTime(place === 'lake' ? 0.1 : 0.55, t, 0.8);
+    this.rain.hum.gain.setTargetAtTime(place === 'lake' ? 0 : 0.05, t, 0.8);
   }
 
   // ---------------------------------------------------------------- music

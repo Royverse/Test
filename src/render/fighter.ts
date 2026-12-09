@@ -281,7 +281,7 @@ export class FighterView {
     }
     this.skinned.frustumCulled = false;
     this.anim = new Animator(this.art.stance, this.art.motion);
-    if (assets.srcRig) this.retarget = new Retarget(assets.srcRig, assets.rig);
+    if (assets.srcRig) { this.retarget = new Retarget(assets.srcRig, assets.rig); this.anim.legK = this.retarget.kLeg; }
     this.root.add(this.body);
     this.rig = new Rig(this.body, assets.rig);
     if (ribbon) {

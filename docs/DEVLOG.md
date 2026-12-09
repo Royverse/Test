@@ -150,3 +150,26 @@ Baked contact shading puts the folds and the tuck in their own shadow.
 Vela's motion is unchanged, and so are the sim and every replay.
 
 **Numbers.** Roy is 14,834 triangles (budget 15,000) and 2.9 MB. The build is 10.55 MB (budget 12). 115 tests pass, the e2e determinism check passes, and the performance report passes.
+
+## 2026-12-09: Natural strikes, slips both ways, Shallows
+
+Roy played it for a while and asked for four things: natural motion in the strikes and kicks, better hands, a fix for slips that only went one way and hid the screen, and the serene lake stage that was planned and never built. The research is in docs/RESEARCH_MOTION.md.
+
+**Strikes (D35).**
+- Hooks bend about 110° at the elbow, the elbow out at fist height, the hips throwing them. They used to straighten and read as straights.
+- The uppercut keeps a right angle with the elbow under the fist and rises to the opponent's chin.
+- The free hand stays at the chin in every strike, mocap included.
+- After a punch lands, the hand comes back to the chin instead of dropping to the belt.
+- Dynamo is now the turning shovel hook its note always described. It used to be a lunging cross.
+- Body shots come from bent knees.
+- Roy's guard sits higher and tighter.
+
+**Hit feel (D35).** The camera jolts along each blow and springs back, on top of the shake.
+
+**Slips (D36).** Down-left or down-right slips that way (Q and E on a keyboard). The camera no longer ends up behind a wall: it swings, rises or widens to keep both fighters in view.
+
+**Shallows (D37).** A new default stage. An endless mirror lake at dawn over a sunken stone terrace, with rings from footsteps, blows and falling drops. It is all shaders, so it adds nothing to the download.
+
+**Fists (D38).** Roy's hands are modelled as loose fists. His game hands have no finger bones, and the remesh had fused his open fingers into mittens.
+
+Vela's sim, frame data and every replay are unchanged.

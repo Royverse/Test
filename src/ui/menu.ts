@@ -17,14 +17,15 @@ export type Quality = 'auto' | 'lite' | 'medium' | 'high';
 /** who a first visit fights as: Roy (the game's maker fights as himself); the pick on the title screen changes it */
 export const DEFAULT_FIGHTER = Math.max(0, ROSTER.findIndex((d) => d.id === 'roy'));
 
-export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number; fighter: number }
+export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number; fighter: number; stage: 'roof' | 'lake' }
 
 const KEY = 'strikelight.settings.v1';
 export function loadSettings(): Settings {
-  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2, fighter: DEFAULT_FIGHTER };
+  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2, fighter: DEFAULT_FIGHTER, stage: 'lake' };
   let s = d;
   try { s = { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode */ }
   if (!(s.fighter >= 0 && s.fighter < ROSTER.length)) s.fighter = DEFAULT_FIGHTER;
+  if (s.stage !== 'roof' && s.stage !== 'lake') s.stage = 'lake';
   return s;
 }
 export function saveSettings(s: Settings): void {
@@ -102,6 +103,10 @@ export class Menus {
             <span class="level-label">BOT</span>
             <div class="level-pips">${[1, 2, 3, 4, 5].map((i) => `<button data-l="${i}" aria-label="Level ${i}"></button>`).join('')}</div>
             <span class="level-name"></span>
+          </div>
+          <div class="level stage seg" data-k="stage" role="radiogroup" aria-label="Stage">
+            <span class="level-label">STAGE</span>
+            <button data-v="lake" role="radio">Shallows</button><button data-v="roof" role="radio">Rooftop</button>
           </div>
           <button class="btn" data-a="training"><b>TRAINING</b><small>A dummy, no clock</small></button>
           <div class="row">
@@ -247,8 +252,8 @@ export class Menus {
     (this.title.querySelector('.level-name') as HTMLElement).textContent = LEVEL_NAMES[s.level];
     this.title.querySelectorAll<HTMLButtonElement>('.pick button').forEach((b) => { const on = Number(b.dataset.f) === s.fighter; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
     const [a, o] = matchup(s.fighter);
-    (this.title.querySelector('.vs') as HTMLElement).textContent = `${ROSTER[a].name} vs ${ROSTER[o].name} · Upper Ward rooftop`;
-    this.opts.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
+    (this.title.querySelector('.vs') as HTMLElement).textContent = `${ROSTER[a].name} vs ${ROSTER[o].name} · ${s.stage === 'lake' ? 'Shallows at dawn' : 'Upper Ward rooftop'}`;
+    [...this.opts.querySelectorAll<HTMLElement>('.seg'), ...this.title.querySelectorAll<HTMLElement>('.seg')].forEach((seg) => {
       const k = seg.dataset.k as keyof Settings;
       seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', String(s[k]) === b.dataset.v));
     });

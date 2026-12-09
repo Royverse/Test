@@ -40,6 +40,11 @@ export class FightCam {
   }
 
   shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount); }
+  /** a jolt along the blow (world space, metres): a sideways hit knocks the view sideways, an overhead down, an
+   *  uppercut up; it springs back in a few frames */
+  jolt(dir: THREE.Vector3, amount: number): void { this.joltV.addScaledVector(dir, amount * 32); }
+  private joltO = new THREE.Vector3();
+  private joltV = new THREE.Vector3();
   impact(at: THREE.Vector3, power: number): void { this.punch = Math.max(this.punch, power); this.punchAt.copy(at); this.shake(0.18 + power * 0.45); }
 
   private damp(cur: THREE.Vector3, target: THREE.Vector3, vel: THREE.Vector3, time: number, dt: number): void {
@@ -165,7 +170,11 @@ export class FightCam {
     const n = (f: number, o: number) => Math.sin(this.t * f + o) * 0.6 + Math.sin(this.t * f * 2.31 + o * 1.7) * 0.4;
     // a breath of handheld drift, always
     const drift = new THREE.Vector3(n(0.9, 1) * 0.012, n(0.7, 2) * 0.01, 0);
-    this.cam.position.copy(this.pos).add(drift).add(new THREE.Vector3(n(41, 3) * 0.06 * s, n(37, 5) * 0.06 * s, n(29, 7) * 0.03 * s));
+    // the jolt: an underdamped spring, so it snaps and settles
+    const jdt = Math.min(dt, 1 / 30);
+    this.joltV.addScaledVector(this.joltO, -900 * jdt).multiplyScalar(Math.max(0, 1 - 28 * jdt));
+    this.joltO.addScaledVector(this.joltV, jdt);
+    this.cam.position.copy(this.pos).add(this.joltO).add(drift).add(new THREE.Vector3(n(41, 3) * 0.06 * s, n(37, 5) * 0.06 * s, n(29, 7) * 0.03 * s));
     this.cam.lookAt(this.look);
     this.cam.rotateZ(n(31, 9) * 0.02 * s);
     // closer than it wanted (a wall behind it): wider, so both still fit

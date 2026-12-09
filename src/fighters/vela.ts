@@ -100,7 +100,7 @@ const moves: MoveDef[] = [
     id: 'rising_l', name: 'Rising Palm', kind: 'rising', weight: 'light', level: LV.MID,
     startup: 13, active: 3, recovery: 16, damage: 70, chip: 2, guardDmg: 8,
     hitstun: 20, blockstun: 10, pushHit: 0.14, pushBlock: 0.16, hitstop: 7,
-    limb: 'handR', windup: [0.25, 0.9], from: [0.48, 1.25], to: [0.62, 2.05], r: 0.12, advance: 0.12,
+    limb: 'handR', windup: [0.24, 1.05], from: [0.48, 1.25], to: [0.62, 2.05], r: 0.12, advance: 0.12,
     heavy: 'rising_h', hook: 'hook_mid_l',
     note: 'Swipe up. Anti-air palm; always mid.',
   }),
@@ -108,7 +108,7 @@ const moves: MoveDef[] = [
     id: 'rising_h', name: 'Skyline', kind: 'rising', weight: 'heavy', level: LV.MID,
     startup: 17, active: 4, recovery: 26, damage: 120, chip: 5, guardDmg: 16,
     hitstun: 0, blockstun: 12, pushHit: 0.1, pushBlock: 0.2, hitstop: 11,
-    limb: 'handR', windup: [0.1, 0.7], from: [0.5, 1.1], to: [0.66, 2.2], r: 0.14, advance: 0.22,
+    limb: 'handR', windup: [0.12, 0.96], from: [0.5, 1.1], to: [0.66, 2.2], r: 0.14, advance: 0.22,
     launchVy: 0.15, chargeable: true, note: 'Long swipe up. The launcher: juggle them on the way down.',
   }),
   // ---------------------------------------------------------------- swipe down: overheads

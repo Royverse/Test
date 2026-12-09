@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-08",
+  "built": "2026-12-09",
   "quick": false,
   "ranges": {
     "lightmap": 6,
@@ -63,8 +63,8 @@
         "rim1.001": 599,
         "lens1.001": 118
       },
-      "bytes": 3048800
+      "bytes": 3055180
     }
   },
-  "totalBytes": 9162482
+  "totalBytes": 9168862
 }

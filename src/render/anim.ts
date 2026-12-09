@@ -65,6 +65,7 @@ interface Strike {
   smear: number; // 0..1 during the fast part: trails and stretch
   heavy: boolean;
   hook: boolean; // a hook swings with the elbow up
+  kind: string | null; // the move's kind (jab, straight, hook, rising, overhead...)
   kick: KickOut | null; // a kick drives the whole body (kick.ts)
   clip: ClipPose | null; // a motion-capture strike drives the whole body (clip.ts)
 }
@@ -129,6 +130,8 @@ export class Animator {
   /** where this body's feet stand (u, w): Vela's, or a fighter's own (a shorter leg can't reach as wide a stance) */
   private stance: { footL: number[]; footR: number[] };
   private mo: MotionStyle;
+  /** the body's legs against Vela's, when the pose is retargeted onto a body built differently (clip footwork) */
+  legK = 1;
   constructor(stance?: { footL: [number, number]; footR: [number, number] }, motion?: Partial<MotionStyle>) {
     this.stance = { footL: stance?.footL ?? STANCE.footL, footR: stance?.footR ?? STANCE.footR };
     this.mo = { ...MOTION, ...motion };
@@ -144,7 +147,7 @@ export class Animator {
   }
 
   private blankStrike(): Strike {
-    return { tip: null, limb: null, yaw: 0, lean: 0, roll: 0, shift: new THREE.Vector3(), spin: 0, other: null, stretch: 1, glow: 0, phase: null, level: 0, smear: 0, heavy: false, hook: false, kick: null, clip: null };
+    return { tip: null, limb: null, yaw: 0, lean: 0, roll: 0, shift: new THREE.Vector3(), spin: 0, other: null, stretch: 1, glow: 0, phase: null, level: 0, smear: 0, heavy: false, hook: false, kind: null, kick: null, clip: null };
   }
 
   /** a hit landed on this fighter: kick the springs (power 0..1, level 0..4) */
@@ -364,7 +367,8 @@ export class Animator {
       H[0] += sk.lean * 0.5; S[0] += sk.lean * 0.25; C[0] += sk.lean * 0.25;
       H[2] += sk.roll; shift.add(sk.shift);
       rootY += sk.shift.y;
-      if (sk.other) (sk.limb === 'handL' ? gR : gL).copy(sk.other);
+      // the free hand's guard goes down and in with the body (a body shot's bent knees, the lean)
+      if (sk.other) (sk.limb === 'handL' ? gR : gL).copy(sk.other).add(sk.shift).add(lv(Math.sin(sk.lean) * 0.45, sk.shift.y, 0)); // (the root takes shift.y twice)
     }
 
     // ---------------------------------------------------------------- springs (the striking limb rides none)
@@ -397,6 +401,7 @@ export class Animator {
     p.clavL = [0, 0, guarding ? 0.08 : 0.03]; p.clavR = [0, 0, guarding ? -0.08 : -0.03];
     // hands: the striking one goes exactly where the move says; the other rides its spring
     const ht = 0.045 * (1 + (mo.settle - 1) * 0.5);
+    p.reach.armL = 1; p.reach.armR = 1;
     if (sk.clip) {
       p.wristL.copy(sk.clip.wristL); p.wristR.copy(sk.clip.wristR); this.handL.set(p.wristL); this.handR.set(p.wristR);
       eL.copy(sk.clip.elbowL); eR.copy(sk.clip.elbowR);
@@ -404,9 +409,17 @@ export class Animator {
       const wristT = sk.tip.clone();
       if (sk.limb === 'handL') { p.wristL.copy(wristT); this.handL.set(wristT); this.handR.to(gR, dt, ht, p.wristR); }
       else { p.wristR.copy(wristT); this.handR.set(wristT); this.handL.to(gL, dt, ht, p.wristL); }
-      // a straight drives the elbow down behind the fist; a hook lifts it level with the fist and swings from the hips
-      if (sk.hook) { if (sk.limb === 'handL') eL.set(1, 0.3, -0.35).normalize(); else eR.set(-1, 0.3, -0.35).normalize(); }
-      else if (sk.limb === 'handL') eL.set(0.35, -1, -0.15).normalize(); else eR.set(-0.35, -1, -0.15).normalize();
+      // a straight drives the elbow down behind the fist; a hook lifts it level with the fist, out to the side, and keeps
+      // it bent near a right angle (the hips throw it, not the arm); an uppercut keeps the elbow down under the fist
+      const sd = sk.limb === 'handL' ? 1 : -1, e = sk.limb === 'handL' ? eL : eR;
+      if (sk.hook && sk.tip.y < 1.22) e.set(0.8 * sd, -0.55, -0.15).normalize(); // a shovel hook: the elbow half down
+      else if (sk.hook) e.set(sd, 0.22, -0.25).normalize();
+      else if (sk.kind === 'rising') e.set(0.3 * sd, -1, 0.2).normalize();
+      else if (sk.kind === 'overhead') e.set(0.55 * sd, -0.45, -0.7).normalize();
+      else e.set(0.35 * sd, -1, -0.15).normalize();
+      // how straight the arm may get (see rig.ts): a hook about 110 degrees at the elbow, an uppercut a right angle
+      const rch = sk.hook ? 0.82 : sk.kind === 'rising' ? 0.74 : sk.kind === 'overhead' ? 0.9 : 1;
+      if (sk.limb === 'handL') p.reach.armL = rch; else p.reach.armR = rch;
     } else {
       this.handL.to(gL, dt, ht, p.wristL);
       this.handR.to(gR, dt, ht, p.wristR);
@@ -502,11 +515,15 @@ export class Animator {
       }
       sk.glow = Math.max(0, 1 - r * 2.5);
     }
+    // an uppercut's hitbox climbs high to catch jumpers; the fist itself rises close in front of the body to about
+    // the chin of a standing opponent, the elbow under it (rig.ts keeps it bent)
+    if (mv.kind === 'rising' && !isKick) { y = Math.min(y, heavy ? 1.7 : 1.64); u += 0.08 * drive; }
     // the fist's tip is the hitbox; the wrist sits a hand's length behind it
     const tip = lv(u, y, w);
     sk.limb = mv.limb;
     sk.level = mv.level;
     sk.hook = hook && !mv.spin;
+    sk.kind = mv.kind;
     sk.heavy = heavy;
     if (!isKick) {
       const back = lv(-0.08, 0.01, 0);
@@ -532,6 +549,8 @@ export class Animator {
       sk.yaw = lead ? (-0.22 * drive + 0.06 * coil) * amp : (0.85 * drive - 0.28 * coil) * amp;
       sk.lean = (0.1 * drive - 0.04 * coil) * amp;
       sk.shift.set(0, -0.035 * drive * amp - 0.02 * coil, (0.09 * drive - 0.03 * coil) * amp);
+      // a body shot is thrown from bent knees, the shoulders level with the target
+      if (T[1] < 1.2 && mv.kind !== 'rising') { sk.shift.y -= 0.04 * drive * amp; sk.lean += 0.06 * drive; }
       if (mv.kind === 'rising') { sk.shift.y = -0.12 * coil + 0.05 * drive; sk.lean = 0.18 * coil - 0.12 * drive; }
       if (mv.kind === 'overhead') { sk.lean = -0.2 * coil + 0.32 * drive; sk.shift.y = 0.04 * coil - 0.06 * drive; }
       if (mv.kind === 'grab') {
@@ -573,7 +592,7 @@ export class Animator {
     e.kneeL.copy(kL); e.kneeR.copy(kR);
     e.ankleL.copy(lv(this.stance.footL[0], ANKLE_Y, this.stance.footL[1])); e.ankleR.copy(lv(this.stance.footR[0], ANKLE_Y, this.stance.footR[1]));
     e.footL = [STANCE.footYawL, FOOT_FLAT]; e.footR = [STANCE.footYawR, FOOT_FLAT];
-    const o = clipStrike(mv, t, s, e, this.clipOut);
+    const o = clipStrike(mv, t, s, e, this.clipOut, this.legK);
     sk.clip = o; sk.tip = o.tip; sk.limb = mv.limb; sk.level = mv.level; sk.phase = o.phase;
     sk.glow = o.glow; sk.smear = o.smear; sk.stretch = o.stretch; sk.heavy = mv.weight === 'heavy';
   }

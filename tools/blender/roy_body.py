@@ -297,8 +297,8 @@ def hand_frame(s, sx):
 
 
 def skin_forms():
-    """his forearms below the rolled sleeves (thick: 0.13 m across below the roll), and his hands: big, soft, relaxed
-    (the sheet's): a broad flat palm, the four fingers long, together and gently curled, the thumb along the front"""
+    """his forearms below the rolled sleeves (thick: 0.13 m across below the roll), and his hands: big and soft (the
+    sheet's broad flat palm and long fingers), closed into loose fists, the way he fights"""
     f = []
     for s, sx in (("L", 1), ("R", -1)):
         sh, el, wr, _ = arm_points(s)
@@ -319,21 +319,25 @@ def skin_forms():
         basis = Matrix((hw, hx, hv)).transposed()  # local x across the knuckles, y down the hand, z out of its back
         f.append(blob(f"thenar.{s}", H(0.036, -0.012, 0.03), (0.028, 0.036, 0.016), basis=basis))  # the thumb's pad
         f.append(blob(f"hypothenar.{s}", H(0.042, -0.011, -0.036), (0.017, 0.032, 0.012), basis=basis))
-        # four fingers, together, gently curled toward the palm and fanning a touch: index (forward) to little finger
-        for i, (w, ln, r, fan, curl) in enumerate(((0.04, 0.088, 0.0148, 0.004, 0.028),
-                                                   (0.0134, 0.097, 0.0152, 0.0015, 0.025),
-                                                   (-0.0134, 0.092, 0.0148, -0.002, 0.023),
-                                                   (-0.039, 0.076, 0.0134, -0.006, 0.021))):
-            k0 = H(0.094, -0.001, w)
-            pts = []
-            for t, rk in ((0.0, 1.04), (0.38, 1.0), (0.66, 0.94), (0.86, 0.88), (1.0, 0.8)):
-                pts.append((k0 + hx * ln * t - hv * curl * t * t + hw * fan * t, r * rk, r * rk * 0.95))
+        # a fighter's hands: loosely closed fists (the game's hands have no finger bones, so they are made the shape
+        # they fight in). Each finger runs out from its knuckle and turns a right angle down to the palm side (the
+        # flat front of the fist, the part that lands), then back along the palm toward the wrist, the tip tucked in;
+        # the little finger's knuckle sits a little further back. The thumb wraps across the front of the index and
+        # middle fingers, outside them, never inside the fist.
+        for i, (w, ln, r, back) in enumerate(((0.04, 0.088, 0.0152, 0.0), (0.0134, 0.097, 0.0156, -0.002),
+                                              (-0.0134, 0.092, 0.0152, 0.003), (-0.039, 0.076, 0.0138, 0.01))):
+            k = ln / 0.092
+            k0 = H(0.094 - back, -0.002, w)
+            p1 = k0 + hx * 0.016 * k - hv * 0.044 * k
+            p2 = p1 - hx * 0.03 * k - hv * 0.008
+            tip = p2 - hx * 0.012 * k + hv * 0.011
+            pts = [(k0, r * 1.08, r * 1.0), (k0 + hx * 0.012 * k - hv * 0.016 * k, r * 1.04, r * 1.0), (p1, r * 1.0, r * 0.96),
+                   (p2, r * 0.94, r * 0.92), (tip, r * 0.8, r * 0.78)]
             f.append(chain(f"finger{i}.{s}", pts))
-        # the thumb, along the front of the hand, in front of the index finger and a little to the palm
         f.append(chain(f"thumb.{s}", [
-            (H(0.022, -0.006, 0.036), 0.023, 0.02), (H(0.05, -0.014, 0.051), 0.018, 0.017),
-            (H(0.08, -0.022, 0.056), 0.0155, 0.015), (H(0.105, -0.028, 0.053), 0.0145, 0.014),
-            (H(0.124, -0.031, 0.047), 0.013, 0.0125),
+            (H(0.022, -0.008, 0.036), 0.023, 0.02), (H(0.05, -0.03, 0.05), 0.018, 0.017),
+            (H(0.074, -0.054, 0.042), 0.0162, 0.0155), (H(0.086, -0.064, 0.02), 0.015, 0.0145),
+            (H(0.086, -0.066, 0.002), 0.0132, 0.0128),
         ]))
     return f
 

@@ -19,7 +19,7 @@ Most phone fighters put buttons under your thumbs. STRIKELIGHT gives the right t
 | slide below where you touched | crouch, and crouch guard |
 | flick up / up-forward / up-back | jump that way |
 | flick forward / back | dash / backdash |
-| flick down | slip out of the line, into depth |
+| flick down-left / down-right | slip out of the line that way (keys: Q / E) |
 | lift | no guard |
 
 **Right 60%: strikes.** Which third of the screen the stroke crosses picks the height.
@@ -107,16 +107,20 @@ His Flashstep and Fade are Vela's, unchanged. Pick him on the title screen (the 
 
 ## Arenas
 
+Picked on the title screen, next to the bot level.
+
+**Shallows** (the default). An endless lake at dawn: a hand's depth of still water over a sunken terrace of pale stone. The terrace's edges, faint through the water, mark the ring; beyond them the lake goes deep and runs out to a hazy horizon. Ink-wash ridges stand far off, with open sky between them; high thin cloud is lit warm on the sun's side. The water mirrors the fighters and the sky. Where the camera looks down steeply, the stone shows through with caustics drifting over it. Every footfall, landing, dash and knockdown puts rings on the water, and single drops fall now and then. A stone post with a lamp of pale blue glass stands at each corner. Quiet: no rain, no city, only a hush. Original design (D37).
+
 **Upper Ward rooftop.** A wet concrete roof at night above a city of towers. A neon sign (a broken ring struck through by a bolt) floods the far end magenta, cyan strips run along the parapets, amber light comes up through two skylights, and rain falls through all of it. Above it is a storm: a pale moon in drifting cloud and mist, and lightning that strikes at random, and on cue for every STRIKELIGHT. The city is rendered with a transparent sky and the storm is drawn live behind it, so the city stands black against the flashes. The duel circle is a broken ring with a start line for each fighter. Lighting is baked in Blender (Cycles); the fighters are lit live by lights placed where the neon is, so they sit in the same light.
 
 ## Feel
 
-- A hit is: hitstop, a spray of sparks in the tell's colour, a ring, a flash of light on the floor and walls, the camera punching in, a short shake, a sound with a body thump, a crack and a glass ring, and on a phone a vibration.
+- A hit is: hitstop, a spray of sparks in the tell's colour, a ring, a flash of light on the floor and walls, the camera punching in and jolting the way the blow went (sideways for a straight or hook, down for an overhead or knockdown, up for an uppercut), a short shake, a sound with a body thump, a crack and a glass ring, and on a phone a vibration.
 - Heavy hits and counters add a white ring, shards of obsidian and a brief zoom blur.
 - A block is a hard bright clack and blue sparks that die fast; nothing reaches the body.
 - The music leans in as the fight gets close and falls away for a knockout.
 - A Flashstep is a dissolve from the feet up into a streak of light, a glint where she will appear, and a hiss and a crack as she re-forms.
-- Strikes move like a fighter's: the jab, the cross, the lunging cross, the body blow and the kicks play motion capture of real boxing and martial-arts takes, fitted to the frame data (D27).
+- Strikes move like a fighter's: the jab, the cross, the lunging cross, the body blow and the kicks play motion capture of real boxing and martial-arts takes, fitted to the frame data (D27). Hooks keep the elbow bent and up at fist height, uppercuts keep it under the fist, and the free hand stays at the chin (D35).
 - Every fast move leaves afterimages: rim-lit copies of her pose that fade behind her on dashes, slips, Flashsteps, the Comet Spin and STRIKELIGHT. Dashes load, lean and brake; backdashes hop; water sprays from her feet.
 - A Lantern Spark lights the floor as it passes and bursts in a spray of embers; two Sparks meeting go off together. A Stormcall sends a bolt up from her hand; the runes close in round them, and the lightning lands with a flash, thunder and a ring across the roof.
 - A STRIKELIGHT is the whole storm at once: time stops, the screen drains of colour, a bolt comes down into her, thunder rolls; then a jagged streak of light through the opponent, a white flash and the biggest hit in the game.

@@ -191,3 +191,66 @@ A fighter can also have **its own poses** (`poses: 'roy'`). They are worked out 
 **His clothes are in the texture, not only the mesh.** At 5,000 triangles for the body, a placket, a button or a pocket seam doesn't survive as geometry, so it is drawn into the cloth materials before the bake: the placket's edges, the button rims and the pocket on the shirt; pockets, a fly, seams, a wash and cuffs on the jeans; the runners' panels; the belt loops as their own small strips. The collar is a separate low mesh of 228 triangles, since a voxel remesh rounds a pointed collar into a lump; it takes its skin weights from the nearest body vertex.
 
 **Contact shading.** An AO bake of the high body onto the low one is multiplied into the colour (at most 60%, never below 0.3), so the folds, the tuck, the collar and the belt sit in their own shadow under any light. Thin strips and metal (the placket, buttons, buckle, watch) are left out of it and hidden from its rays, because they speckled the shirt; the result is median-filtered, then blurred. Metals are made non-metallic for the colour bake, or they bake black.
+
+### D35. Strikes bend where a body bends; the camera follows the blow
+After playtesting, Roy said the strikes didn't move naturally. Research brief: docs/RESEARCH_MOTION.md.
+
+**A reach limit per arm.** The pose has `reach.armL/armR`: the furthest the wrist may be from the shoulder, as a share of the arm's length. If a target is further away, the fist stops short along the line to it. The animator sets it per kind of strike:
+- hook: 0.82, about 110° at the elbow, the elbow out to the side at fist height (half down for a shovel hook to the body);
+- uppercut: 0.74, a right angle, the elbow under the fist;
+- overhead: 0.9;
+- straights and mocap strikes: 1, no limit.
+
+The solver (rig.ts) applies it to each body's own shoulder and arm, so it holds for Roy after the retarget too. Hooks used to straighten to reach the hitbox and read as straights; they now land a few centimetres short of its centre, inside its radius.
+
+**The hands guard the chin.** In mocap strikes the free hand rides a chin guard that turns, drops and leans with the torso, and the punching hand returns to it after contact. The capture actor's hands dropped to the belt. Procedural strikes' free-hand guard now follows the body down into a body shot; it used to float above the head.
+
+**Dynamo is the shovel hook its note describes.** It was the lunging cross clip. Its kind is now `hook`. The sim reads a move's kind only to decide whether it can be fast, and hooks and straights both can, so frame data, replays and balance are unchanged.
+
+**Roy's guard** sits higher and tighter: `guardUp` -0.07 → -0.03, `guardOut` 0.05 → 0.03.
+
+**Directional jolt.** On a hit the camera kicks along the blow and springs back in a few frames:
+- sideways for straights and hooks;
+- down for overheads and knockdowns;
+- up for uppercuts and launchers.
+
+It sits on top of the random-noise shake, which stays. Hit stop is unchanged (5–8 frames for lights, 10–12 for heavies), already in the range fighting games use.
+
+### D36. Slips go left or right; the fight camera stays inside the walls
+A slip used to have one direction, into depth on the near side. Repeated slips walked the pair round in a circle until the camera stood behind the parapet or inside the bulkhead and most of the screen was wall.
+
+There are now two slips, `SLIP_L` and `SLIP_R`, relative to the screen:
+- touch: a flick down-left or down-right;
+- keyboard: Q and E;
+- pad: Y plus the stick's side.
+
+The bot uses both.
+
+The camera keeps inside the roof's walls:
+1. When its place would be outside them, it swings round the pair by the smallest angle that fits, keeping the same side it last swung to.
+2. Failing that, it comes in, rises and looks down.
+3. It widens its field of view so both fighters still fit.
+
+On the lake there are no walls and no limits.
+
+### D37. A second stage: Shallows
+Shallows is an endless lake at dawn: a hand's depth of still water over a sunken stone terrace. The terrace's edges, seen through the water, are the fight's bounds; beyond them the lake goes deep and runs out to a hazy horizon with ink-wash ridges.
+
+It is all shaders, with no new asset to download (`src/render/lake.ts`):
+- one draw for the water, one for the sky, a few for the corner posts, one for the drops;
+- the water mirrors the fighters through the rooftop's planar reflection, and the sky analytically where that is off;
+- the stone, its caustics and the fighters' contact shadows show through it by Fresnel;
+- a footfall, a landing, a dash, a slip, a throw, a knockdown or a hit flash low down puts a ring on the water;
+- single drops fall now and then; the falling drop and the ring it leaves come from the same hash, so they meet.
+
+The fighters are lit by a low warm sun, a cool sky and a rim light, and their environment map is this sky, pre-filtered with PMREM. The rain and the city hum are turned down to a hush.
+
+The stage is picked on the title screen, next to the bot level, and Shallows is the default. The design is original: it is not modelled on any existing game's stage.
+
+### D38. Roy's hands are fists
+His game hands have no finger bones, and the 0.011 m voxel remesh fused his relaxed open fingers into a mitten, which then sat on the end of every punch. They are now modelled as loose fists:
+- the fingers turn a right angle down from the knuckles, making the flat front of the fist;
+- the fingers fold back along the palm, the tips tucked in, the little finger's knuckle a little further back;
+- the thumb wraps outside them, across the front of the index and middle fingers.
+
+A fused fist is still a fist, and the baked normal map keeps the knuckles and creases. The source model changed (`roy_body.skin_forms`), so the look-dev renders now show fists too.

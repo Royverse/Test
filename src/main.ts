@@ -22,6 +22,7 @@ import { KeyboardMapper, GamepadMapper, type PadState } from './input/devices';
 import { probeDevice, chooseTier } from './render/device';
 import { Post } from './render/post';
 import { Stage } from './render/stage';
+import { LakeStage } from './render/lake';
 import { PowerView } from './render/powers';
 import { FighterView, LEVEL_COLOR, type FighterAssets } from './render/fighter';
 import type { RigData } from './render/rig';
@@ -87,7 +88,12 @@ let powers: PowerView[] = [];
 /** a view (and its powers) for every fighter in each slot; the match's two are `views` and `powers` */
 let allViews: FighterView[][] = [];
 let allPowers: PowerView[][] = [];
-let stage: Stage | null = null;
+let stage: Stage | LakeStage | null = null;
+/** the two stages: the rooftop (baked) and Shallows (all shaders); `stage` is whichever the fight is on */
+let roof: Stage | null = null;
+let lake: LakeStage | null = null;
+const stageEnv: { roof: THREE.Texture | null; lake: THREE.Texture | null } = { roof: null, lake: null };
+const footY = [0, 0, 0, 0];
 let fx: FX | null = null;
 let acc = 0;
 let time = 0;
@@ -114,12 +120,30 @@ const menus = new Menus(app, settings, {
     saveSettings(s);
     if (k === 'sound') audio.setEnabled(s.sound);
     if (k === 'haptics') touch.haptics = s.haptics;
+    if (k === 'stage') applyStage(s.stage);
   },
   sound: (k) => { audio.unlock(); audio.ui(k); },
 });
 hud.pauseBtn.addEventListener('click', () => pause());
 hud.onPower = (which: number) => { if (mode === 'fight' || mode === 'training') playerInput.push({ k: 'strike', cmd: { kind: SK.SUPER, band: 1, dir: 1, speed: which } }); };
 hud.onSuper = () => { if (mode === 'fight' || mode === 'training') playerInput.push({ k: 'strike', cmd: { kind: SK.SUPER, band: 1, dir: 1, speed: 0 } }); };
+
+// ------------------------------------------------------------------ stages
+/** put the fight on the rooftop or on Shallows: its group, its light on the fighters, the camera's walls, its exposure */
+function applyStage(id: 'roof' | 'lake'): void {
+  if (!roof || !lake) return;
+  stage = id === 'lake' ? lake : roof;
+  roof.group.visible = id === 'roof';
+  lake.group.visible = id === 'lake';
+  scene.environment = id === 'lake' ? stageEnv.lake : stageEnv.roof;
+  scene.environmentIntensity = id === 'lake' ? 0.8 : 0.55;
+  // the rooftop has walls the camera must stay inside; the lake has none
+  cam.bounds = id === 'lake' ? { x: 40, z: 40, zMax: 40 } : { x: 6.1, z: 4.35, zMax: 5.4 };
+  juice.exposure = 1;
+  audio.setPlace(id);
+}
+/** a ring on the water, where there is water */
+function ripple(x: number, z: number, power: number): void { if (stage === lake) lake!.ripple(x, z, power); }
 
 // ------------------------------------------------------------------ loading
 async function load(): Promise<void> {
@@ -187,9 +211,16 @@ async function load(): Promise<void> {
   scene.environmentIntensity = 0.55;
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   cubeRT.fromEquirectangularTexture(renderer, env);
-  stage = new Stage(tier, lt, cubeRT.texture, sky, arena.scene);
-  stage.onThunder = (delay, power) => { if (mode !== 'loading') audio.thunder(power * (mode === 'title' ? 0.6 : 1), delay); };
-  scene.add(stage.group);
+  roof = new Stage(tier, lt, cubeRT.texture, sky, arena.scene);
+  lake = new LakeStage(tier);
+  for (const st of [roof, lake]) {
+    st.onThunder = (delay, power) => { if (mode !== 'loading') audio.thunder(power * (mode === 'title' ? 0.6 : 1), delay); };
+    scene.add(st.group);
+  }
+  stageEnv.roof = scene.environment;
+  stageEnv.lake = lake.envMap(renderer);
+  applyStage(settings.stage);
+  resize();
   fx = new FX(tier.particles, tier.shards);
   scene.add(fx.group);
 
@@ -458,6 +489,14 @@ function onEvent(ev: SimEvent): void {
       stage.flash(ev.x, ev.y, ev.z, col, 2 + p * 4 + (ev.counter ? 2 : 0), 2.5 + p * 2.5, 6);
       views[ev.d].hit(p, ev.level, false);
       cam.impact(at, p * (live ? 1 : 0.5) + (ev.counter ? 0.2 : 0));
+      {
+        // the jolt goes the way the blow does: down for an overhead, up for an uppercut or a launch, else along it
+        const kind = ev.move >= 0 ? moveOf(a.char, ev.move)?.kind : undefined;
+        const down = ev.level === LV.OVERHEAD || (ev.kd && !ev.launch), up = kind === 'rising' || ev.launch;
+        tmpV3.set(dir.x, 0, dir.z).multiplyScalar(down || up ? 0.35 : 1);
+        if (down) tmpV3.y = -1; else if (up) tmpV3.y = 0.9;
+        cam.jolt(tmpV3, (0.012 + p * 0.03 + (ev.counter ? 0.01 : 0)) * (live ? 1 : 0.5));
+      }
       juice.flash.copy(col).multiplyScalar(0.015 + p * 0.03 + (ev.counter ? 0.03 : 0));
       juice.aberration = Math.max(juice.aberration, 0.002 + p * 0.005);
       juice.zoom = Math.max(juice.zoom, p > 0.55 || ev.counter ? 0.012 + p * 0.022 : 0);
@@ -626,6 +665,7 @@ function onEvent(ev: SimEvent): void {
       const f = match.f[ev.p];
       views[ev.p].anim.landed(ev.hard);
       fx.splash(tmpV.set(f.px, 0.02, f.pz), ev.hard ? 0.8 : 0.3);
+      ripple(f.px, f.pz, ev.hard ? 1.2 : 0.7);
       if (sfx()) audio.land(ev.hard, screenX(f.px, f.pz));
       if (ev.hard) cam.shake(0.15);
       break;
@@ -634,12 +674,14 @@ function onEvent(ev: SimEvent): void {
       const f = match.f[ev.p];
       fx.puff(tmpV.set(f.px, 0.05, f.pz), views[ev.p].hue, 10);
       fx.splash(tmpV.set(f.px, 0.02, f.pz), 0.15);
+      ripple(f.px, f.pz, 0.5);
       if (sfx()) audio.whoosh(0.3, screenX(f.px, f.pz));
       break;
     }
     case 'slip': {
       const f = match.f[ev.p];
       fx.puff(tmpV.set(f.px, 0.05, f.pz), views[ev.p].hue, 8);
+      ripple(f.px, f.pz, 0.45);
       if (sfx()) audio.whoosh(0.25, screenX(f.px, f.pz));
       break;
     }
@@ -652,6 +694,7 @@ function onEvent(ev: SimEvent): void {
     }
     case 'throw': {
       fx.splash(tmpV.set(ev.x, 0.02, ev.z), 1);
+      ripple(ev.x, ev.z, 1.4);
       stage.flash(ev.x, 0.5, ev.z, views[ev.a].hue, 4, 3, 4);
       cam.impact(tmpV.set(ev.x, ev.y, ev.z), 0.8);
       if (sfx()) { audio.impact(0.9, LV.MID, false, screenX(ev.x, ev.z)); audio.land(true, screenX(ev.x, ev.z)); }
@@ -661,6 +704,7 @@ function onEvent(ev: SimEvent): void {
     case 'knockdown': {
       const f = match.f[ev.p];
       fx.splash(tmpV.set(f.px, 0.02, f.pz), 0.9);
+      ripple(f.px, f.pz, 1.4);
       break;
     }
     case 'wall': break;
@@ -758,7 +802,13 @@ function draw(now: number): void {
     const f = m.f[i];
     const lift = Math.min(1, f.py / 1.5);
     stage!.setBlob(i, v.root.position.x, v.root.position.z, 0.5 + lift * 0.3, 0.6 * (1 - lift * 0.8));
-    v.feetWorld.forEach((p, k) => stage!.setBlob(2 + i * 2 + k, p.x, p.z, 0.15, 0.55 * Math.max(0, 1 - p.y * 3)));
+    v.feetWorld.forEach((p, k) => {
+      stage!.setBlob(2 + i * 2 + k, p.x, p.z, 0.15, 0.55 * Math.max(0, 1 - p.y * 3));
+      // a foot coming down puts a ring on the water
+      const j = i * 2 + k;
+      if (footY[j] > 0.035 && p.y <= 0.02) ripple(p.x, p.z, 0.25 + Math.min(0.5, (footY[j] - 0.035) * 4));
+      footY[j] = p.y;
+    });
   });
   // the rim light sits behind the pair as the camera sees it
   const mx = (fp[0].x + fp[1].x) / 2, mz = (fp[0].z + fp[1].z) / 2;
@@ -822,7 +872,7 @@ function resize(): void {
   canvas.style.height = h + 'px';
   const pw = Math.round(w * tier.pixelRatio), ph = Math.round(h * tier.pixelRatio);
   post.setSize(pw, ph);
-  stage?.setSize(pw, ph);
+  roof?.setSize(pw, ph); lake?.setSize(pw, ph);
   cam.setAspect(w / h);
   touch.resize();
 }

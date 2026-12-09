@@ -24,7 +24,10 @@ for (const def of ROSTER) {
   lines.push('|---|---|---|---:|---:|---:|---:|---:|---:|---|');
   for (const mv of def.moves) {
     const fd = frameData(mv);
-    const how = `${HOW[mv.kind] ?? mv.kind}${mv.weight === 'heavy' ? ', long (heavy)' : ''}`;
+    // the input comes from the move's slot (its id), not its kind: Dynamo sits in the long middle straight's slot
+    // but is thrown as a hook
+    const slot = /^(straight|hook|rising|overhead)_/.exec(mv.id)?.[1] ?? mv.kind;
+    const how = `${HOW[slot] ?? slot}${mv.weight === 'heavy' ? ', long (heavy)' : ''}`;
     const tags = [mv.tracking ? 'homing' : '', mv.chargeable ? 'chargeable' : '', mv.launchVy ? 'launches' : '', mv.knockdown ? 'knocks down' : '']
       .filter(Boolean).join(', ');
     const note = [mv.note ?? '', tags ? `*${tags}*` : ''].filter(Boolean).join(' ');

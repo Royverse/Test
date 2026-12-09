@@ -74,7 +74,7 @@ function f2(a: number[], f: number, out: [number, number]): [number, number] {
   out[0] = a[i0] + (a[i1] - a[i0]) * k; out[1] = a[i0 + 1] + (a[i1 + 1] - a[i0 + 1]) * k;
   return out;
 }
-const _t = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+const _t = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _relL = new THREE.Vector3(), _relR = new THREE.Vector3();
 
 /** the clip frame (60 fps, fractional) for a time in the move (frames since it began) */
 export function clipFrame(c: ClipData, mv: MoveDef, t: number): number {
@@ -103,7 +103,9 @@ function travel(c: ClipData, mv: MoveDef) {
   return { z0, g, steps };
 }
 
-export function clipStrike(mv: MoveDef, t: number, start: ClipEnds, end: ClipEnds, out: ClipPose): ClipPose {
+/** `legK`: the body's legs against hers (Roy's are about two thirds as long). A shorter body doesn't stand in her
+ *  stride: its planted feet start where they are and step the clip's step, scaled to its legs. */
+export function clipStrike(mv: MoveDef, t: number, start: ClipEnds, end: ClipEnds, out: ClipPose, legK = 1): ClipPose {
   const c = CLIPS[mv.clip!];
   const f = clipFrame(c, mv, t);
   const tS = mv.startup - 1, A = mv.active, R = mv.recovery;
@@ -129,6 +131,9 @@ export function clipStrike(mv: MoveDef, t: number, start: ClipEnds, end: ClipEnd
     if (striking) a.z += shiftZ; // the kicking foot rides with the body
     else { const z0 = (s === 'L' ? c.ankleL : c.ankleR)[2]; a.z = z0 + (a.z - z0) * tr.g - adv; } // a planted foot stays planted
   }
+
+  // each foot's place under the hips, in the clip (fitted): a shorter body keeps its feet there, scaled to its legs
+  _relL.subVectors(out.ankleL, out.root); _relR.subVectors(out.ankleR, out.root);
 
   // ---------------------------------------------------------------- blend from where she was and back to her stance
   const blend = (v: THREE.Vector3, s0: THREE.Vector3, c0: THREE.Vector3, e1: THREE.Vector3, c1: THREE.Vector3) => {
@@ -203,6 +208,37 @@ export function clipStrike(mv: MoveDef, t: number, start: ClipEnds, end: ClipEnd
       if (!kickLimb) { out.hips[0] += push * 0.5; out.chest[0] += push * 0.6; }
     }
     limbV.lerp(target, w);
+  }
+  if (!kickLimb) {
+    // the hands guard the chin: the capture's other hand drops, a fighter's doesn't, and the striking one comes back
+    // to the chin as it lets go of the target. Each guard rides the torso's turn, drop and lean from where it sits in
+    // her stance
+    const yaw = (out.hips[1] + out.spine[1] + out.chest[1]) - (end.hips[1] + end.spine[1] + end.chest[1]);
+    const pitch = (out.hips[0] + out.spine[0] + out.chest[0]) - (end.hips[0] + end.spine[0] + end.chest[0]);
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    for (const s of ['L', 'R'] as const) {
+      const g = s === 'L' ? end.wristL : end.wristR, hw = s === 'L' ? out.wristL : out.wristR;
+      const x = g.x - end.root.x, z = g.z - end.root.z;
+      _a.set(x * cy + z * sy, g.y - end.root.y, -x * sy + z * cy).add(out.root);
+      _a.z += Math.sin(pitch) * 0.5 * cy; _a.x += Math.sin(pitch) * 0.5 * sy;
+      const striking = (mv.limb === 'handL') === (s === 'L');
+      hw.lerp(_a, striking ? (t >= tS + A ? (1 - w) * 0.8 : 0) : 0.8);
+    }
+  }
+  if (legK < 0.999) {
+    // A shorter body doesn't stand in her stride. Its planted feet stay where the clip has them under the hips, nearer
+    // in by the ratio of the legs, and follow the hips wherever they go (the step in, the lean for reach); at the start
+    // they come from where its feet were.
+    const first0 = newClipPoseAt(c, mv, 0);
+    for (const s of ['L', 'R'] as const) {
+      if (kickLimb && (mv.limb === 'footL') === (s === 'L')) continue;
+      const a = s === 'L' ? out.ankleL : out.ankleR, rel = s === 'L' ? _relL : _relR;
+      const s0 = s === 'L' ? start.ankleL : start.ankleR, a0 = s === 'L' ? first0.ankleL : first0.ankleR;
+      const y = a.y;
+      _a.subVectors(a0, first0.root).multiplyScalar(legK).add(start.root); // where the scaled clip would start the foot
+      a.copy(out.root).addScaledVector(rel, legK).addScaledVector(_b.subVectors(s0, _a), 1 - wIn);
+      a.y = y;
+    }
   }
   // the smear: how fast the striking limb is moving (trails and stretch)
   const fa = clipFrame(c, mv, Math.max(0, t - 1));

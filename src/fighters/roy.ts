@@ -87,11 +87,11 @@ const moves: MoveDef[] = [
     chargeable: true, clip: 'lunge', note: 'Long upper sweep. He stores it up and lets it go in one lunging cross; a full charge breaks guard.',
   }),
   m({
-    id: 'straight_mid_h', name: 'Dynamo', kind: 'straight', weight: 'heavy', level: LV.MID,
+    id: 'straight_mid_h', name: 'Dynamo', kind: 'hook', weight: 'heavy', level: LV.MID,
     startup: 19, active: 4, recovery: 22, damage: 130, chip: 6, guardDmg: 18,
     hitstun: 30, blockstun: 14, pushHit: 0.8, pushBlock: 0.36, hitstop: 11,
-    limb: 'handR', windup: [-0.15, 1.0], from: [0.60, 1.05], to: [1.10, 1.08], r: 0.14, advance: 0.32,
-    chargeable: true, clip: 'lunge', clipDip: 0.25, note: 'Long middle sweep. A turning shovel hook to the body that sends them flying back.',
+    limb: 'handR', windup: [-0.05, 0.98], from: [0.60, 1.05], to: [1.10, 1.08], r: 0.14, advance: 0.32,
+    chargeable: true, note: 'Long middle sweep. A turning shovel hook to the body that sends them flying back.',
   }),
   m({
     id: 'straight_low_h', name: 'Breaker Sweep', kind: 'straight', weight: 'heavy', level: LV.LOW,
@@ -105,7 +105,7 @@ const moves: MoveDef[] = [
     id: 'rising_l', name: 'Uppercut', kind: 'rising', weight: 'light', level: LV.MID,
     startup: 13, active: 3, recovery: 16, damage: 74, chip: 2, guardDmg: 8,
     hitstun: 20, blockstun: 10, pushHit: 0.14, pushBlock: 0.16, hitstop: 7,
-    limb: 'handR', windup: [0.22, 0.9], from: [0.45, 1.2], to: [0.56, 1.88], r: 0.13, advance: 0.12,
+    limb: 'handR', windup: [0.2, 1.08], from: [0.45, 1.2], to: [0.56, 1.88], r: 0.13, advance: 0.12,
     heavy: 'rising_h', hook: 'hook_mid_l',
     note: 'Swipe up. Anti-air; always mid.',
   }),
@@ -113,7 +113,7 @@ const moves: MoveDef[] = [
     id: 'rising_h', name: 'Lightning Rod', kind: 'rising', weight: 'heavy', level: LV.MID,
     startup: 17, active: 4, recovery: 26, damage: 125, chip: 5, guardDmg: 16,
     hitstun: 0, blockstun: 12, pushHit: 0.1, pushBlock: 0.2, hitstop: 11,
-    limb: 'handR', windup: [0.1, 0.7], from: [0.45, 1.1], to: [0.6, 2.05], r: 0.15, advance: 0.22,
+    limb: 'handR', windup: [0.12, 0.98], from: [0.45, 1.1], to: [0.6, 2.05], r: 0.15, advance: 0.22,
     launchVy: 0.15, chargeable: true, note: 'Long swipe up. The launcher: a rising fist that throws them into the air for a juggle.',
   }),
   // ---------------------------------------------------------------- swipe down: overheads
@@ -244,7 +244,7 @@ export const ROY: FighterDef = {
     // his own stance (model space, feet as (u, w)): a shorter, squarer stance on shorter legs, the guard a touch
     // higher and further out round a broader chest
     // (a big man's guard: the fists in front of his chin, under his glasses, not over his face)
-    stance: { footL: [0.12, 0.15], footR: [-0.15, -0.14], guardUp: -0.07, guardOut: 0.05, guardFwd: 0.08 },
+    stance: { footL: [0.12, 0.15], footR: [-0.15, -0.14], guardUp: -0.03, guardOut: 0.03, guardFwd: 0.08 },
     // a big man's way of moving: upright, knees over his toes; no bounce on his toes but a slow rock from foot to
     // foot, and deep slow breaths; a heavier walk that rolls onto each foot; hits move him less and he settles slower;
     // his weight goes behind every strike

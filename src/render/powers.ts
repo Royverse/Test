@@ -250,7 +250,7 @@ export class PowerView {
 
   objects(): THREE.Object3D[] { return [this.orb, this.orbTail.mesh, this.bolt.mesh, this.shaft.mesh, this.rune, this.pillar, this.after.group]; }
 
-  update(dt: number, time: number, m: Match, f: Fighter, alpha: number, cam: THREE.Camera, fx: FX, stage: Stage): void {
+  update(dt: number, time: number, m: Match, f: Fighter, alpha: number, cam: THREE.Camera, fx: FX, stage: Pick<Stage, 'lamp'>): void {
     const camPos = (cam as THREE.PerspectiveCamera).position;
     const frozen = m.hitstop > 0;
     const a = frozen ? 0 : alpha;

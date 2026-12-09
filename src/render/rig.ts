@@ -27,6 +27,9 @@ export interface Pose {
   handL: number; handR: number; // wrist bend (radians, + = knuckles up)
   /** how far a limb may stretch to reach its target (1 = not at all): the smear of a strike's active frames */
   stretch: { armL: number; armR: number; legL: number; legR: number };
+  /** the furthest the wrist may be from the shoulder, as a share of the arm's length (1 = straight): a hook or an
+   *  uppercut keeps its elbow bent, and the fist stops short along the line to its target */
+  reach: { armL: number; armR: number };
 }
 
 export function newPose(): Pose {
@@ -34,13 +37,13 @@ export function newPose(): Pose {
   return {
     root: v(), hips: [0, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], neck: [0, 0, 0], head: [0, 0, 0], clavL: [0, 0, 0], clavR: [0, 0, 0],
     wristL: v(), wristR: v(), elbowL: v(), elbowR: v(), ankleL: v(), ankleR: v(), kneeL: v(), kneeR: v(),
-    ankleHipL: false, ankleHipR: false, footL: [0, 0.4], footR: [0, 0.4], handL: 0, handR: 0, stretch: { armL: 1, armR: 1, legL: 1, legR: 1 },
+    ankleHipL: false, ankleHipR: false, footL: [0, 0.4], footR: [0, 0.4], handL: 0, handR: 0, stretch: { armL: 1, armR: 1, legL: 1, legR: 1 }, reach: { armL: 1, armR: 1 },
   };
 }
 
 const sanitize = (n: string) => THREE.PropertyBinding.sanitizeNodeName(n);
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4();
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e3 = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e3 = new THREE.Vector3(), _w3 = new THREE.Vector3();
 
 function qEuler(e: Euler3, out: THREE.Quaternion): THREE.Quaternion {
   _e.set(e[0], e[1], e[2], 'YXZ');
@@ -155,7 +158,14 @@ export class Rig {
       P[`shoulder.${s}`].copy(P[`clav.${s}`]).add(off(`shoulder.${s}`, `clav.${s}`, dq[`clav${s}`], _c));
       P[`hip.${s}`].copy(P.root).add(off(`hip.${s}`, 'root', dq.hips, _c));
       // arm
-      const wT = s === 'L' ? p.wristL : p.wristR, eP = s === 'L' ? p.elbowL : p.elbowR;
+      let wT = s === 'L' ? p.wristL : p.wristR;
+      const eP = s === 'L' ? p.elbowL : p.elbowR;
+      const rch = s === 'L' ? p.reach.armL : p.reach.armR;
+      if (rch < 0.999) {
+        const maxD = (this.len[`upper${s}`] + this.len[`fore${s}`]) * rch, sh = P[`shoulder.${s}`];
+        const d = sh.distanceTo(wT);
+        if (d > maxD) wT = _w3.subVectors(wT, sh).multiplyScalar(maxD / d).add(sh);
+      }
       const sa = this.stretchFor(P[`shoulder.${s}`], wT, this.len[`upper${s}`] + this.len[`fore${s}`], s === 'L' ? p.stretch.armL : p.stretch.armR);
       this.setStretch(`forearm.${s}`, `hand.${s}`, sa);
       ik2(P[`shoulder.${s}`], wT, this.len[`upper${s}`] * sa, this.len[`fore${s}`] * sa, eP, P[`elbow.${s}`], P[`wrist.${s}`]);

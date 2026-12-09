@@ -82,6 +82,7 @@ export class Retarget {
     out.handL = p.handL; out.handR = p.handR;
     out.ankleHipL = p.ankleHipL; out.ankleHipR = p.ankleHipR;
     out.stretch.armL = p.stretch.armL; out.stretch.armR = p.stretch.armR; out.stretch.legL = p.stretch.legL; out.stretch.legR = p.stretch.legR;
+    out.reach.armL = p.reach.armL; out.reach.armR = p.reach.armR;
     // the hips: her knee-drop scaled to his legs, the jump whole
     const drop = S.rootY + o.py - p.root.y;
     out.root.set(p.root.x, D.rootY + o.py - drop * this.kLeg, p.root.z);
