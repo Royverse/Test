@@ -373,12 +373,14 @@ def features(head, edges):
     # the mouth: wider (his corners are at x = ±0.0405)
     widen(0.0, 1.548, 0.05, 1.12, aniso=(1.3, 1.0, 0.5))
     # the smile: the corners drawn up and back into the cheeks, the cheeks lifted and full
-    move(0.036, 1.546, 0.017, (0.0012, 0.0008, 0.0045), aniso=(1.2, 1.0, 0.9))  # a gentle smile: corners ~3.5 mm up
+    move(0.036, 1.546, 0.017, (0.0014, 0.0012, 0.0058), aniso=(1.2, 1.0, 0.9))  # a warm closed smile: corners ~4.5 mm up
     # and the closed smile's curve: the lips bend down through the middle (his head sheet's lip line is 2 mm lower in
     # this frame at the middle than at x 0.028, rising to the lifted corners), the lips moved as one
     move(0.0, 1.5464, 0.012, (0.0, 0.0, -0.002), aniso=(2.4, 1.0, 1.6))
-    push(0.056, 1.556, 0.052, 0.0115, aniso=(1.0, 1.0, 1.1))  # one broad fullness: two pushes leave a saddle that reads as a dent
-    move(0.047, 1.566, 0.024, (0.0006, -0.0032, 0.0016))  # the apples of his cheeks, lifted by the smile
+    # one broad fullness (two pushes leave a saddle that reads as a dent), carried high in the cheeks rather than low in
+    # the jowls: the face's fullest across the cheekbones, as the portrait's, not below the mouth
+    push(0.054, 1.561, 0.05, 0.0095, aniso=(1.0, 1.0, 1.1))
+    move(0.047, 1.566, 0.024, (0.0006, -0.0036, 0.0022))  # the apples of his cheeks, lifted by the smile
     push(0.066, 1.578, 0.026, 0.002)  # and no hollow under the cheekbone
     # fuller lips
     #   (moved forward, not along their normals: pushed along the normals, the lips cross where they meet)
@@ -390,15 +392,15 @@ def features(head, edges):
     push(0.0, 1.5275, 0.016, -0.0004, aniso=(1.8, 1.0, 0.35))
     # a soft round jaw with no corner, its line rising round to the sides (front-on a U, not a ledge), flowing into a
     # full double chin and his thick neck
-    push(0.058, 1.505, 0.03, -0.0012)
+    push(0.058, 1.505, 0.034, -0.0026)  # (the jaw's corners drawn in: the face tapers to a round chin, no block)
     for sx in (1, -1):
-        V += S.N * (0.0035 * falloff(S.V, np.array([0.045 * sx, -0.05, 1.49]), 0.03))[:, None]
-    V += S.N * (0.0065 * falloff(S.V, np.array([0.0, -0.075, 1.487]), 0.034, aniso=(1.4, 1.0, 0.8)))[:, None]
+        V += S.N * (0.0025 * falloff(S.V, np.array([0.045 * sx, -0.05, 1.49]), 0.03))[:, None]
+    V += S.N * (0.0055 * falloff(S.V, np.array([0.0, -0.075, 1.487]), 0.034, aniso=(1.4, 1.0, 0.8)))[:, None]
     # and no ledge under the jaw: the crease where its underside meets the neck is filled (smoothed there, keeping the
     # outward moves and a little of the inward), so the jowls and the double chin melt into his neck as in the portrait
     for sx in (1, -1):  # fullness under the jaw, each side, and under the chin: the jowls hang into the neck
-        V += S.N * (0.006 * falloff(S.V, np.array([0.048 * sx, -0.035, 1.478]), 0.028))[:, None]
-    V += S.N * (0.005 * falloff(S.V, np.array([0.0, -0.05, 1.475]), 0.03, aniso=(1.5, 1.0, 0.8)))[:, None]
+        V += S.N * (0.004 * falloff(S.V, np.array([0.048 * sx, -0.035, 1.478]), 0.028))[:, None]
+    V += S.N * (0.0042 * falloff(S.V, np.array([0.0, -0.05, 1.475]), 0.03, aniso=(1.5, 1.0, 0.8)))[:, None]
     w = smoothstep(1.445, 1.465, S.V[:, 2]) * (1 - smoothstep(1.505, 1.522, S.V[:, 2]))
     V = soft_fill(V, S.N, edges, w, iters=200, lam=0.6)
     # round the mouth and the chin, one smooth face: the groove the cheeks' fullness left round the lips, the crease
@@ -571,7 +573,7 @@ NOSE_DEPTH = 0.47  # its projection, in front of the top (its length, front-on, 
 # then reads front-on where the sheet draws it
 DIMPLE_CURVE = [(0.0688, 1.5570), (0.0677, 1.5556), (0.0658, 1.5536), (0.0645, 1.5519), (0.0639, 1.5502), (0.0635, 1.5489)]
 DIMPLE_OUT = 0.003
-DIMPLE_CUT = (0.0026, 0.0013, 0.0055)
+DIMPLE_CUT = (0.0016, 0.0008, 0.0068)  # soft: a shallow, broad crescent that catches the light, not a dent
 # the lips' meeting line, here, at x 0, 0.021 and 0.036 (the head sheet's, measured front-on), what counts as a ray gone
 # in between them (m deeper than the lips), and how far above and below it the pinch that closes them reaches
 LIP_LINE, LIP_HOLE, LIP_PINCH = (1.5446, 1.5460, 1.5471), 0.006, 0.0025

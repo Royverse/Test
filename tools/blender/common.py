@@ -20,6 +20,7 @@ def args():
     p.add_argument("--quick", action="store_true", help="smaller bakes for iteration")
     p.add_argument("--skip-bake", action="store_true", help="rooftop: keep the last lightmap and arena.glb, render only the backdrop and env")
     p.add_argument("--stage", default="", help="stop after a stage and render it (head, body): for iterating on a sculpt")
+    p.add_argument("--target", default="strikelight", help="roy: strikelight (the fighter) or ct (Cape Town's Roy)")
     return p.parse_known_args(argv)[0]
 
 

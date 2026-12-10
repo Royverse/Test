@@ -173,3 +173,24 @@ Roy played it for a while and asked for four things: natural motion in the strik
 **Fists (D38).** Roy's hands are modelled as loose fists. His game hands have no finger bones, and the remesh had fused his open fingers into mittens.
 
 Vela's sim, frame data and every replay are unchanged.
+
+## 2026-12-10: Roy's face, refined, and Roy in Cape Town
+
+Roy asked for his model in his Cape Town game too, restyled to fit that world, and for an objective look at it from every angle: smoother, more attractive, true to his portrait.
+
+**His face (the fighter's too).**
+- A warmer closed smile: the corners about 4.5 mm up (they were 3.5).
+- The cheeks' fullness sits high, across the cheekbones, not low in the jowls.
+- The jaw's corners are drawn in and there's less fullness under the jaw, so the face tapers to a round chin and runs into his neck in one curve.
+- The dimple is a broad, shallow crescent that catches the light (it was deep enough to read as a dent).
+- Irises a deep, natural brown (the saturated amber read as lit from within), lips a warmer rose-brown, brows a touch fuller and darker.
+
+**Cape Town's Roy** (`build_roy.py --target ct`, roy_ct.py). The same model, rebuilt for that world:
+- this world's proportions, with his head scaled as one down to a plane under the jaw, so the chin stays narrower than the mouth;
+- open hands with joints for Cape Town's finger bones;
+- a shirt that sits closer, with a flatter belly, slimmer sleeves and shoulders that slope into them;
+- its own lows and a 2048² atlas, each piece's texels in proportion to its real area, crumbs of islands merged into their neighbours. The atlas starved the shirt before, and the V-neck came out jagged.
+
+Cape Town takes it from there (docs/roy.md there). He walks the city in Free roam as `?as=roy`.
+
+The fighter's body, hands, rig, motion, sim, frame data and every replay are unchanged; only his face's shape and colours moved.

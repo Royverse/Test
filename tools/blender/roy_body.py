@@ -255,11 +255,13 @@ def shirt_forms():
     for s, sx in (("L", 1), ("R", -1)):
         sh, el, wr, _ = arm_points(s)
         # the shoulder: one big round cap over the top of the arm
-        f.append(blob(f"delt.{s}", sh + Vector((-0.006 * sx, 0.0, -0.004)), (0.092, 0.097, 0.088)))
+        kd, k = 1 - (1 - SLEEVE_K) * SHOULDER_K, SLEEVE_K
+        f.append(blob(f"delt.{s}", sh + Vector(((-0.006 - SHOULDER_DROP) * sx, 0.0, -0.004 - SHOULDER_DROP)),
+                      (0.092 * kd, 0.097 * kd, 0.088 * kd)))
         # the sleeve: big and soft through the upper arm (the sheet: 0.19 m across), down to the roll at the elbow
         f.append(chain(f"sleeve.{s}", [
-            (sh, 0.097, 0.097), (lerp(sh, el, 0.35), 0.095, 0.094), (lerp(sh, el, 0.75), 0.09, 0.089),
-            (el, 0.087, 0.086), (lerp(el, wr, 0.14), 0.084, 0.083),
+            (sh, 0.097 * kd, 0.097 * kd), (lerp(sh, el, 0.35), 0.095 * k, 0.094 * k), (lerp(sh, el, 0.75), 0.09 * k, 0.089 * k),
+            (el, 0.087 * k, 0.086 * k), (lerp(el, wr, 0.14), 0.084 * k, 0.083 * k),
         ]))
     return f
 
@@ -271,12 +273,22 @@ def cuff_forms():
         sh, el, wr, _ = arm_points(s)
         ax = (wr - el).normalized()
         c = lerp(el, wr, 0.1)
-        f.append(torus(f"cuff.a.{s}", c, ax, 0.08, 0.021, (1.0, 0.95, 1.0)))
-        f.append(torus(f"cuff.b.{s}", c + ax * 0.034, ax, 0.077, 0.02, (1.0, 0.95, 1.0)))
+        k, km = SLEEVE_K, 1 - (1 - SLEEVE_K) * 0.5
+        f.append(torus(f"cuff.a.{s}", c, ax, 0.08 * k, 0.021 * km, (1.0, 0.95, 1.0)))
+        f.append(torus(f"cuff.b.{s}", c + ax * 0.034 * km, ax, 0.077 * k, 0.02 * km, (1.0, 0.95, 1.0)))
     return f
 
 
+# the sleeves' girth (Cape Town's Roy wears them closer: roy_ct.py sets it; his shoulders keep most of their breadth)
+SLEEVE_K = 1.0
+# ... and the round cap over each shoulder: how much of the sleeves' slimming it takes, and how far it sits in and down
+# (Cape Town's Roy: a shoulder that slopes into the sleeve, not a pad on top of it)
+SHOULDER_K, SHOULDER_DROP = 0.6, 0.0
 HAND_TURN = math.radians(8)
+# the hands' shape: "fist" for the fighter (STRIKELIGHT's hands have no finger bones, so they are made the shape they
+# fight in) or "open" for Cape Town (relaxed open hands, every finger its own, with joints for its finger bones: they
+# wave, high-five and carry things). build_roy.py sets it from --target.
+HANDS = "fist"
 
 
 def hand_frame(s, sx):
@@ -319,6 +331,9 @@ def skin_forms():
         basis = Matrix((hw, hx, hv)).transposed()  # local x across the knuckles, y down the hand, z out of its back
         f.append(blob(f"thenar.{s}", H(0.036, -0.012, 0.03), (0.028, 0.036, 0.016), basis=basis))  # the thumb's pad
         f.append(blob(f"hypothenar.{s}", H(0.042, -0.011, -0.036), (0.017, 0.032, 0.012), basis=basis))
+        if HANDS == "open":
+            f += open_fingers(s, H, hx, hv, hw)
+            continue
         # a fighter's hands: loosely closed fists (the game's hands have no finger bones, so they are made the shape
         # they fight in). Each finger runs out from its knuckle and turns a right angle down to the palm side (the
         # flat front of the fist, the part that lands), then back along the palm toward the wrist, the tip tucked in;
@@ -339,6 +354,29 @@ def skin_forms():
             (H(0.074, -0.054, 0.042), 0.0162, 0.0155), (H(0.086, -0.064, 0.02), 0.015, 0.0145),
             (H(0.086, -0.066, 0.002), 0.0132, 0.0128),
         ]))
+    return f
+
+
+def open_fingers(s, H, hx, hv, hw):
+    """relaxed open hands (Cape Town's): four fingers a little apart (a couple of millimetres between them, so each
+    bends on its own bone), gently curled toward the palm and fanning a touch, the thumb along the front. Each finger's
+    joints go into J as f{i}a/b/c.{s} (knuckle, middle, last) and the thumb's as t0/1/2.{s}, for the finger bones"""
+    f = []
+    # (their gaps a few voxels wide where they part: roy_body.build unions the hands at 3.3 mm, and a narrower gap fuses)
+    for i, (w, ln, r, fan, curl) in enumerate(((0.0405, 0.086, 0.0104, 0.008, 0.022), (0.0135, 0.094, 0.0106, 0.003, 0.021),
+                                               (-0.0135, 0.089, 0.0102, -0.003, 0.02), (-0.0395, 0.072, 0.0093, -0.009, 0.018))):
+        k0 = H(0.094 - 0.004 * (i == 3), -0.001, w)
+        at = lambda t: k0 + hx * ln * t - hv * curl * t * t + hw * fan * t
+        pts = [(at(t), r * rk, r * rk * 0.92) for t, rk in ((-0.06, 1.1), (0.2, 1.02), (0.42, 0.98), (0.62, 0.93),
+                                                           (0.82, 0.86), (1.0, 0.74))]
+        f.append(chain(f"finger{i}.{s}", pts))
+        for k, t in (("a", 0.0), ("b", 0.44), ("c", 0.74), ("d", 1.0)):  # (d: the tip)
+            J[f"f{i}{k}.{s}"] = tuple(at(t))
+    thumb = [(0.022, -0.006, 0.036), (0.05, -0.014, 0.051), (0.08, -0.022, 0.056), (0.105, -0.028, 0.053), (0.124, -0.031, 0.047)]
+    f.append(chain(f"thumb.{s}", [(H(*thumb[0]), 0.021, 0.018), (H(*thumb[1]), 0.0165, 0.0155), (H(*thumb[2]), 0.014, 0.0135),
+                                  (H(*thumb[3]), 0.0128, 0.0124), (H(*thumb[4]), 0.0112, 0.0108)]))
+    J[f"t0.{s}"] = tuple(H(*thumb[0])); J[f"t1.{s}"] = tuple(H(*thumb[1])); J[f"t2.{s}"] = tuple((H(*thumb[2]) + H(*thumb[3])) / 2)
+    J[f"t3.{s}"] = tuple(H(*thumb[4]))  # (the tip)
     return f
 
 

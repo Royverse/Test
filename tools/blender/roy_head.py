@@ -523,7 +523,7 @@ def brow_mask(P, Nn):
     ax = np.abs(x)
     u = np.clip((ax - 0.0205) / (0.0645 - 0.0205), 0, 1)  # 0 at the inner end, 1 at the outer
     zc = BROW_Z - 0.0022 + 0.0042 * np.sin(np.pi * u ** 0.85) - 0.0006 * u
-    h = 0.0034 * (1 - 0.7 * u ** 1.4)
+    h = 0.0039 * (1 - 0.64 * u ** 1.4)  # (a little fuller than the head sheet's: groomed brows frame the eyes)
     e = 0.00045
     k = np.clip((h - np.abs(z - zc)) / (2 * e) + 0.5, 0, 1)
     k = k * k * (3 - 2 * k)

@@ -65,8 +65,8 @@ def skin_material():
     L.new(tc.outputs["Object"], nz.inputs["Vector"])
     var = N.new("ShaderNodeMapRange"); var.inputs["To Min"].default_value = 0.94; var.inputs["To Max"].default_value = 1.05
     L.new(nz.outputs["Fac"], var.inputs["Value"])
-    c = _mix(N, L, srgb(SKIN), srgb("#8C4C40"), sep.outputs["Red"])  # upper lip (the head sheet's: a touch redder than the skin round it)
-    c = _mix(N, L, c, srgb("#A0645A"), sep.outputs["Green"])  # lower lip
+    c = _mix(N, L, srgb(SKIN), srgb("#7C4034"), sep.outputs["Red"])  # upper lip (the head sheet's: a touch redder than the skin round it)
+    c = _mix(N, L, c, srgb("#A05646"), sep.outputs["Green"])  # lower lip (warm rose-brown: the portrait's)
     # stubble: the lineup cut crisp per pixel (its distance, interpolated, then a 0.8 mm step), times the fade; the
     # fade's fine dots: each 1 mm cell a little more or less dense, most where the fade is half (the skin between)
     cu = N.new("ShaderNodeVertexColor"); cu.layer_name = "cut"
@@ -99,7 +99,7 @@ def skin_material():
     hsm.inputs["To Min"].default_value = 0.86; hsm.inputs["To Max"].default_value = 1.0
     L.new(hs.outputs["Fac"], hsm.inputs["Value"])
     bw = N.new("ShaderNodeMath"); bw.operation = "MULTIPLY"; L.new(ca.outputs["Alpha"], bw.inputs[0]); L.new(hsm.outputs["Result"], bw.inputs[1])
-    c = _mix(N, L, c, srgb("#1E1512"), bw.outputs[0])
+    c = _mix(N, L, c, srgb("#160F0C"), bw.outputs[0])
     # round the eyes: the lash line, the lid crease, the soft fold under the lower lid
     ey = N.new("ShaderNodeVertexColor"); ey.layer_name = "eyes"
     es = N.new("ShaderNodeSeparateColor"); L.new(ey.outputs["Color"], es.inputs["Color"])
@@ -248,8 +248,9 @@ def eye_material(name):
     # the iris, out from the middle (radians from the eye's axis; the iris ends at 0.411: the head sheet's iris is
     # 0.86 of the opening's height, the pupil 0.47 of the iris)
     ramp = N.new("ShaderNodeValToRGB"); L.new(ang.outputs[0], ramp.inputs["Fac"])
-    stops = ((0.0, "#070505"), (0.182, "#0A0606"), (0.196, "#4A220A"), (0.238, "#7A3A0C"), (0.294, "#A0530F"),
-             (0.333, "#9A4E10"), (0.376, "#70340C"), (0.398, "#3A1A08"), (0.411, "#24120A"), (0.424, "#BFAEA4"),
+    # (a deep, warm brown: the portrait's irises are near black-brown, lit to a soft chestnut where the light catches them)
+    stops = ((0.0, "#070505"), (0.182, "#0A0606"), (0.196, "#2E1709"), (0.238, "#41220C"), (0.294, "#57310F"),
+             (0.333, "#502C0F"), (0.376, "#3B1E0B"), (0.398, "#261308"), (0.411, "#180D07"), (0.424, "#BFAEA4"),
              (0.62, "#D6C8BE"), (1.1, "#A8968A"))
     els = ramp.color_ramp.elements
     while len(els) < len(stops):
@@ -273,7 +274,7 @@ def eye_material(name):
     L.new(band(0.19, 0.216, 0.0, 1.0), inside.inputs[0]); L.new(band(0.372, 0.398, 1.0, 0.0), inside.inputs[1])
     w = N.new("ShaderNodeMath"); w.operation = "MULTIPLY"; L.new(fl, w.inputs[0]); L.new(inside.outputs[0], w.inputs[1])
     gold = N.new("ShaderNodeMix"); gold.data_type = "RGBA"; gold.blend_type = "SCREEN"
-    L.new(w.outputs[0], gold.inputs["Factor"]); L.new(ramp.outputs["Color"], gold.inputs[6]); gold.inputs[7].default_value = srgb("#C0701C")
+    L.new(w.outputs[0], gold.inputs["Factor"]); L.new(ramp.outputs["Color"], gold.inputs[6]); gold.inputs[7].default_value = srgb("#7A4A22")
     dk = band(0.3, 0.55, 0.78, 1.0, src=fib.outputs["Fac"])  # and darker between the streaks
     dm = N.new("ShaderNodeMath"); dm.operation = "MULTIPLY_ADD"; L.new(inside.outputs[0], dm.inputs[0])
     sub = N.new("ShaderNodeMath"); sub.operation = "SUBTRACT"; L.new(dk, sub.inputs[0]); sub.inputs[1].default_value = 1.0
@@ -653,6 +654,12 @@ if A.stage == "head":
 
 # ---------------------------------------------------------------- BODY
 import roy_body as RB
+CT = A.target == "ct"
+if CT:
+    import roy_ct as RC
+    RB.HANDS = "open"  # Cape Town's hands have finger bones
+    RB.SLEEVE_K = RC.SLEEVE_K
+    RB.SHOULDER_K, RB.SHOULDER_DROP = RC.SHOULDER_K, RC.SHOULDER_DROP
 body = RB.build(QUICK)
 RB.place_head([skin, hair, frizz, lashes, *eyes, frame, lenses])  # the head, built at the portrait's scale, onto the body
 set_mat(body["shirt"], shirt_material())
@@ -670,6 +677,8 @@ set_mat(body["outsoles"], solid("RoyOutsole", "#2B2F37", 0.8))
 set_mat(body["watch"], mat("RoyWatch", srgb("#C9CCD1")[:3], rough=0.22, metal=1.0))
 set_mat(body["watch_face"], solid("RoyWatchFace", "#2C312B", 0.15))
 log("body:", {k: len(o.data.polygons) for k, o in body.items()})
+if CT:  # Cape Town's Roy (roy_ct.py): his proportions true to life, then his own lows, bakes, rig and export
+    RC.proportions([skin, hair, frizz, lashes, *eyes, frame, lenses], body)
 
 
 def body_lookdev(path):
@@ -691,6 +700,11 @@ def body_lookdev(path):
     lookdev_render(base + "_hside.png", (-6.0, 0.0, 1.55), (0, 0, 1.55), ortho=hw, res=hres, samples=smp)
     lookdev_render(base + "_hfront.png", (0, -6.0, 1.55), (0, 0, 1.55), ortho=hw, res=hres, samples=smp)
     lookdev_render(base + "_h34.png", (-0.8, -1.39, 1.6), (0, 0, 1.56), res=(400 * s, 400 * s), samples=smp)
+    if os.environ.get("ROY_BACK"):  # look-dev: the views the sheet doesn't draw (behind, behind three-quarter, the head from behind)
+        lookdev_render(base + "_bback.png", (0, 6.0, zc), (0, 0, zc), ortho=w, res=res, samples=smp)
+        lookdev_render(base + "_bb34.png", (2.6, 4.4, 1.2), (0, 0, 0.9), res=(360 * s, 420 * s), samples=smp)
+        lookdev_render(base + "_hback.png", (0, 6.0, 1.55), (0, 0, 1.55), ortho=hw, res=hres, samples=smp)
+        lookdev_render(base + "_hb34.png", (0.8, 1.39, 1.6), (0, 0, 1.56), res=(400 * s, 400 * s), samples=smp)
     if os.environ.get("ROY_ZOOM"):  # look-dev: the lower face close, front-on (0.25 mm a pixel), for the mouth and dimple
         lookdev_render(base + "_hzoom.png", (0, -6.0, 1.49), (0, 0, 1.49), ortho=0.2, res=(800, 800), samples=smp)
     if os.environ.get("ROY_HAND"):  # look-dev: his right hand, close, front-on and from his right side
@@ -709,9 +723,21 @@ def body_lookdev(path):
     lookdev_render(base + "_bmid.png", (0, -6.0, zm), (0, 0, zm), ortho=1024 * RB.PXF, res=(512 * s, 512 * s), samples=smp)
 
 
+if A.stage == "body" and CT:
+    RC.lookdev(A.preview or os.path.join(A.out, "roy_ct.png"), lookdev_render, lookdev_lights, QUICK)
+    log("done (Cape Town body stage)")
+    raise SystemExit(0)
 if A.stage == "body":
     body_lookdev(A.preview or os.path.join(A.out, "roy_body.png"))
     log("done (body stage)")
+    raise SystemExit(0)
+
+if CT:  # Cape Town's lows, bakes, rig and roy.mesh (roy_ct.py); Cape Town's tools/import_roy.mjs takes it from there
+    out = os.path.join("build", "roy_ct", "out") if A.out == "build/assets" else A.out
+    low, rig = RC.build(skin, hair, lashes, eyes, frame, body, out, QUICK)
+    if A.preview:
+        RC.low_lookdev(A.preview, low, eyes, lookdev_render, lookdev_lights, QUICK)
+    log("done (Cape Town)")
     raise SystemExit(0)
 
 # ---------------------------------------------------------------- GAME: the low model, baked, rigged and exported (roy_game.py)
