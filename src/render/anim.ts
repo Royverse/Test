@@ -37,6 +37,11 @@ class Sp {
     this.x = target + (c + t) * e;
     return this.x;
   }
+  /** an angle: take the short way round, so a spin that ends a whole turn on doesn't unwind the long way back */
+  toAngle(target: number, dt: number, time: number): number {
+    this.x -= Math.PI * 2 * Math.round((this.x - target) / (Math.PI * 2));
+    return this.to(target, dt, time);
+  }
 }
 class Sp3 {
   x: Sp; y: Sp; z: Sp;
@@ -48,6 +53,40 @@ class Sp3 {
   get value(): THREE.Vector3 { return new THREE.Vector3(this.x.x, this.y.x, this.z.x); }
   kick(v: THREE.Vector3): void { this.x.v += v.x; this.y.v += v.y; this.z.v += v.z; }
 }
+
+/** Inertialization (D. Bollo, "Inertialization: High-Performance Animation Transitions in Gears of War", GDC 2018).
+ *  When the pose's source switches (a strike starts, one is cancelled into the next, a string chains the same fist
+ *  again) the new pose is not blended with the old: the difference between them is taken once, at the switch, with the
+ *  old pose's velocity, and that offset dies away over a fixed time on a quintic that starts at the old velocity and
+ *  ends at rest. The new motion plays from its first frame, so it keeps its timing and lands where it should; the eye
+ *  sees one continuous movement. */
+class Inertia {
+  private sg = 1; private x0 = 0; private v0 = 0; private a0 = 0; private A = 0; private B = 0; private C = 0; private T = 0; private t = 1e9;
+  /** start a decay from offset x0 at velocity v0 (per second) over T seconds */
+  start(x0: number, v0: number, T: number): void {
+    if (Math.abs(x0) < 1e-5) { this.t = 1e9; return; }
+    // worked with the offset positive (Bollo's form), the sign put back on the way out
+    this.sg = Math.sign(x0); x0 *= this.sg; v0 *= this.sg;
+    // a velocity heading away from zero would overshoot: drop it; one fast enough to reach zero early shortens the time
+    if (v0 > 0) v0 = 0;
+    if (v0 < 0) T = Math.min(T, -5 * x0 / v0);
+    T = Math.max(T, 1 / 120);
+    const a0 = Math.max(0, (-8 * v0 * T - 20 * x0) / (T * T));
+    this.A = -(a0 * T * T + 6 * v0 * T + 12 * x0) / (2 * T ** 5);
+    this.B = (3 * a0 * T * T + 16 * v0 * T + 30 * x0) / (2 * T ** 4);
+    this.C = -(3 * a0 * T * T + 12 * v0 * T + 20 * x0) / (2 * T ** 3);
+    this.x0 = x0; this.v0 = v0; this.a0 = a0; this.T = T; this.t = 0;
+  }
+  /** the offset now, dt later */
+  step(dt: number): number {
+    this.t += dt;
+    if (this.t >= this.T) return 0;
+    const t = this.t;
+    return this.sg * ((((this.A * t + this.B) * t + this.C) * t + this.a0 / 2) * t * t + this.v0 * t + this.x0);
+  }
+}
+/** the channels a switch carries over: both wrists, the hips' place, the torso's three bends */
+const INERT_N = 18;
 
 interface Foot { pos: THREE.Vector3; yaw: number; from: THREE.Vector3; fromYaw: number; to: THREE.Vector3; toYaw: number; t: number; dur: number; plant: number }
 
@@ -113,6 +152,14 @@ export class Animator {
   private lastSt = -1;
   private stunMax = 1;
   private airSpin = 0;
+  /** swept: the legs were taken (a low knockdown), so the fall is a trip, not a launch; seconds since */
+  private tripT = -1;
+  /** inertialization (Inertia): the pose's channels last frame and the frame before, the offsets, what the pose is
+   *  being driven by (a switch of it starts the decays) */
+  private inert = Array.from({ length: INERT_N }, () => new Inertia());
+  private inPrev = new Float32Array(INERT_N); private inPrev2 = new Float32Array(INERT_N); private inRaw = new Float32Array(INERT_N);
+  private inDt = 1 / 60; private inHave = 0;
+  private inKey = ''; private inMoveF = 0;
   private lieBlend = new Sp();
   private lastHitDir = 1;
   private shakeT = 0;
@@ -154,8 +201,9 @@ export class Animator {
   }
 
   /** a hit landed on this fighter: kick the springs (power 0..1, level 0..4); a perfect guard meets it instead */
-  impact(power: number, level: number, blocked: boolean, perfect = false): void {
+  impact(power: number, level: number, blocked: boolean, perfect = false, kd = false): void {
     if (perfect) { this.deflectT = 1; this.chest[0].v += 3; this.root.z.v += 0.4; this.shakeT = 0.5; return; }
+    if (kd && !blocked && level === LV.LOW) this.tripT = 0;
     const k = (blocked ? 0.35 : 1) * this.mo.impact;
     this.root.z.v -= (0.6 + power * 1.4) * k;
     if (level === LV.HIGH || level === LV.OVERHEAD) { this.head[0].v -= (6 + power * 10) * k; this.chest[0].v -= (2 + power * 3) * k; }
@@ -178,6 +226,7 @@ export class Animator {
     if (f.st !== this.lastSt) {
       if (f.st === ST.HITSTUN || f.st === ST.BLOCKSTUN || f.st === ST.GUARDBREAK) this.stunMax = Math.max(1, f.stun);
       if (f.st === ST.AIR) this.airSpin = 0;
+      if (f.st !== ST.AIR && f.st !== ST.KNOCKDOWN && f.st !== ST.KO) this.tripT = -1;
       this.lastSt = f.st;
     }
     if (f.hitDir) this.lastHitDir = f.hitDir;
@@ -253,6 +302,19 @@ export class Animator {
       case ST.PREJUMP: rootY -= 0.12; H[0] += 0.15; C[0] += 0.1; gL.y -= 0.12; gR.y -= 0.12; break;
       case ST.JUMP: case ST.AIR: {
         footLift = 1;
+        if (st === ST.AIR && this.tripT >= 0) {
+          // swept: the feet go out from under them toward the sweep, and the body turns over backward about the hips
+          // as it drops. The chin tucks and the arms go out and back, low, to slap the floor as the back lands (a
+          // breakfall: the hands and the hips meet the floor together, which is how a fall shares out its force)
+          this.tripT += dt;
+          const k = easeOut(clamp01(this.tripT / 0.24));
+          H[0] = -1.5 * k; S[0] = 0.12 * k; C[0] = 0.28 * k; headPitch = 0.55 * k;
+          gL.copy(lv(lerp(0.05, -0.32, k), lerp(1.2, 0.45, k), lerp(0.3, 0.6, k)));
+          gR.copy(lv(lerp(0.0, -0.38, k), lerp(1.15, 0.42, k), lerp(-0.3, -0.58, k)));
+          eL.set(0.6, 0.4, -0.7).normalize(); eR.set(-0.6, 0.4, -0.7).normalize();
+          rootY = lerp(STANCE.rootY + f.py, 0.3, k);
+          break;
+        }
         if (st === ST.AIR) {
           // launched: the body arches and turns over as it flies; limbs trail
           this.airSpin = Math.min(this.airSpin + dt * (f.vy > 0 ? 3.2 : 4.5), 1.45);
@@ -380,8 +442,9 @@ export class Animator {
       // the hips turn over under the shoulders; the lean is wanted in model space, so it goes through the hips' turn
       H[1] += k.hipYaw + k.spin; S[1] += k.twist * 0.45; C[1] += k.twist * 0.55;
       const yaw = STANCE.hips[1] + k.hipYaw + k.spin;
-      const pitch = k.leanF * Math.cos(yaw) + k.leanS * Math.sin(yaw);
-      const roll = -(k.leanS * Math.cos(yaw) - k.leanF * Math.sin(yaw));
+      // a lean in the model's frame goes through the hips' turn; a sweep's is already in the body's own
+      const pitch = k.local ? k.leanF : k.leanF * Math.cos(yaw) + k.leanS * Math.sin(yaw);
+      const roll = k.local ? -k.leanS : -(k.leanS * Math.cos(yaw) - k.leanF * Math.sin(yaw));
       H[0] += pitch * 0.45; S[0] += pitch * 0.25; C[0] += pitch * 0.3;
       H[2] += roll * 0.45; S[2] += roll * 0.25; C[2] += roll * 0.3;
       shift.x += k.shift.x; shift.z += k.shift.z; rootY += k.shift.y;
@@ -401,7 +464,7 @@ export class Animator {
     const rT = lv(0, rootY, 0).add(shift);
     this.root.to(rT, dt, sk.tip ? 0.05 : 0.07 * mo.settle, p.root);
     p.hips[0] = this.hips[0].to(H[0], dt, sk.tip ? 0.05 : ts);
-    p.hips[1] = this.hips[1].to(H[1], dt, sk.tip ? 0.04 : ts);
+    p.hips[1] = this.hips[1].toAngle(H[1], dt, sk.tip ? 0.04 : ts);
     p.hips[2] = this.hips[2].to(H[2], dt, sk.kick ? 0.05 : ts);
     p.spine[0] = S[0]; p.spine[1] = S[1]; p.spine[2] = S[2];
     p.chest[0] = this.chest[0].to(C[0], dt, sk.tip ? 0.05 : ts);
@@ -420,7 +483,10 @@ export class Animator {
     // head: look at the opponent whatever the torso does
     const torsoYaw = p.hips[1] + p.spine[1] + p.chest[1];
     const torsoPitch = p.hips[0] + p.spine[0] + p.chest[0];
-    const hy = this.head[1].to(-torsoYaw * 0.9 + headYawExtra, dt, 0.06);
+    // (as far as a neck turns: past that, through a spin, the head whips round to the other shoulder ahead of the body,
+    // the way a spinning kick spots its target)
+    const torsoW = torsoYaw - Math.PI * 2 * Math.round(torsoYaw / (Math.PI * 2));
+    const hy = this.head[1].to(THREE.MathUtils.clamp(-torsoW * 0.9 + headYawExtra, -1.35, 1.35), dt, 0.06);
     const hp = this.head[0].to(headPitch - torsoPitch * 0.6 * (1 - lie), dt, 0.06);
     p.neck = [hp * 0.4, hy * 0.45, 0]; p.head = [hp * 0.6, hy * 0.55, -p.chest[2] * 0.5];
     p.clavL = [0, 0, guarding ? 0.08 : 0.03]; p.clavR = [0, 0, guarding ? -0.08 : -0.03];
@@ -477,9 +543,36 @@ export class Animator {
       this.deflectT = Math.max(0, this.deflectT - dt * 4);
       if (frozen) this.out.rootOffset.set(Math.sin(time * 190) * 0.018 * this.shakeT, 0, Math.sin(time * 150) * 0.012 * this.shakeT);
     }
+    this.inertialize(dt, f, p);
     this.out.strike = sk;
     this.out.rootYaw = rootYaw;
     return this.out;
+  }
+
+  /** a switch of what drives the pose (Inertia): the last frame's pose against this one's, carried and let die away */
+  private inertialize(dt: number, f: Fighter, p: Pose): void {
+    const raw = this.inRaw;
+    raw[0] = p.wristL.x; raw[1] = p.wristL.y; raw[2] = p.wristL.z; raw[3] = p.wristR.x; raw[4] = p.wristR.y; raw[5] = p.wristR.z;
+    raw[6] = p.root.x; raw[7] = p.root.y; raw[8] = p.root.z;
+    for (let i = 0; i < 3; i++) { raw[9 + i] = p.hips[i]; raw[12 + i] = p.spine[i]; raw[15 + i] = p.chest[i]; }
+    const key = `${f.st}:${f.move}`;
+    const restart = f.st === ST.ATTACK && f.moveF < this.inMoveF;
+    if (this.inHave >= 2 && (key !== this.inKey || restart)) {
+      // gone by the strike's first active frame, so it lands on its hitbox; a little longer for anything else
+      const striking = f.st === ST.ATTACK && f.move >= 0;
+      const T = striking ? THREE.MathUtils.clamp((moveOf(f.char, f.move).startup - 1) / 60 * 0.85, 0.04, 0.14) : 0.16;
+      for (let i = 0; i < INERT_N; i++) {
+        let x0 = this.inPrev[i] - raw[i];
+        if (i >= 9) x0 -= TAU * Math.round(x0 / TAU);
+        const v0 = (this.inPrev[i] - this.inPrev2[i]) / this.inDt;
+        this.inert[i].start(x0, i >= 9 ? v0 - TAU * Math.round(v0 * this.inDt / TAU) / this.inDt : v0, i < 6 ? T : T * 1.25);
+      }
+    }
+    this.inKey = key; this.inMoveF = f.moveF;
+    for (let i = 0; i < INERT_N; i++) raw[i] += this.inert[i].step(dt);
+    p.wristL.set(raw[0], raw[1], raw[2]); p.wristR.set(raw[3], raw[4], raw[5]); p.root.set(raw[6], raw[7], raw[8]);
+    for (let i = 0; i < 3; i++) { p.hips[i] = raw[9 + i]; p.spine[i] = raw[12 + i]; p.chest[i] = raw[15 + i]; }
+    if (dt > 1e-5) { this.inPrev2.set(this.inPrev); this.inPrev.set(raw); this.inDt = dt; this.inHave = Math.min(2, this.inHave + 1); }
   }
 
   get ko(): number { return this.koFade; }
@@ -728,7 +821,11 @@ export class Animator {
         // in the air: the feet hang under the body, knees tucked when jumping
         const tuck = f.st === ST.JUMP ? clamp01(0.3 + f.vy / 0.106 * 0.7) : 0.2;
         const free = lv(ideal[i].z * 0.6 + tuck * 0.12, p.root.y - 0.78 + tuck * 0.3, ideal[i].x * 0.9);
-        if (f.st === ST.AIR) free.set(ideal[i].x, p.root.y - 0.7, 0.35 + i * 0.1);
+        if (f.st === ST.AIR && this.tripT >= 0) {
+          // swept out from under them: forward and up as the hips go back, knees soft
+          const k = easeOut(clamp01(this.tripT / 0.2));
+          free.set(ideal[i].x * 0.8, p.root.y + lerp(-0.72, 0.1 + i * 0.06, k), lerp(0.3, 0.7 + i * 0.08, k));
+        } else if (f.st === ST.AIR) free.set(ideal[i].x, p.root.y - 0.7, 0.35 + i * 0.1);
         this.freeAnkle[i].to(free, dt, 0.05, target);
         fp[0] = idealYaw[i]; fp[1] = 0.9;
         ft.pos.copy(toWorld(target.clone()));

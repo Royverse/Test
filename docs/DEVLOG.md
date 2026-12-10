@@ -225,3 +225,14 @@ Roy found the fight basic: the models, the movement and the actions all felt unr
 - PUNISH has its own crack (D44).
 
 All of it is in `src/meta` (pure, no DOM, 31 new tests) and wired through `src/main.ts`, `src/ui` and `src/render`.
+
+## 2026-12-10: Motion, contact, Light and sound
+
+Roy: the fighting itself needed the work. His fighter's arms vanished on a low sweep; punches and strings should flow and connect; more powers and more Light; the sound was teeny; the models should be smooth with fine edges. Research is in docs/RESEARCH_CONTACT.md; decisions are D45–D50.
+
+- **Sweep and trip.** A new sweep solver drops low, turns whole turns and plants both hands. Spins unwind the short way. A low knockdown is now a trip. Hands are kept out of every fighter's own torso, measured off the mesh. Checked frame by frame on Roy's Floor Sweep and low roundhouse, where his near arm had disappeared into his body.
+- **Strings.** Inertialization at every hand-over between strikes. A jab string still hits on the same frames.
+- **Light.** About twice the gain, a passive trickle and a cell at the start of every round. New BURST: two cells to break out of a combo or blockstring.
+- **Powers.** The Spark gets swirling plasma, arcs and a spiral tail. Roy's Arc Bolt forks. Burst has its own gather, rings and flare.
+- **Sound.** Every hit is built from four layers (transient, body, saturated sub, tail), with a room and a hall, a warm master and a limiter. The glassy highs are gone.
+- **Models.** Phong-tessellated subdivision of both bodies on capable devices, and 4× MSAA on every real GPU.

@@ -81,6 +81,44 @@ export function ik2(a: V3, t: V3, l1: number, l2: number, pole: V3, mid: V3, end
   mid.copy(a).addScaledVector(dir, x).addScaledVector(perp, h);
 }
 
+/** The torso's girth, band by band up the body (rest model space): each band's height, its half width, and how far its
+ *  front and its back are (z). Measured off the mesh, so a broad body keeps its hands out of a broad chest. */
+export interface Torso { y: number[]; w: number[]; f: number[]; b: number[] }
+
+/** measure a skinned body's torso: the vertices the hips, spine and chest carry (most of their weight), in bands from
+ *  `lo` to `hi`; a band's edge is a high percentile of its vertices, so a stray vertex doesn't widen it */
+export function measureTorso(mesh: THREE.SkinnedMesh, toModel: THREE.Matrix4, lo: number, hi: number, n = 8): Torso {
+  // (toModel: the mesh's frame to the model's; the bones' world matrices must be current, in the same world)
+  const pos = mesh.geometry.getAttribute('position'), si = mesh.geometry.getAttribute('skinIndex'), sw = mesh.geometry.getAttribute('skinWeight');
+  const torsoBone = mesh.skeleton.bones.map((b) => /^(hips|spine|chest)$/.test(b.name));
+  const xs: number[][] = [], fs: number[][] = [], bs: number[][] = [];
+  for (let i = 0; i < n; i++) { xs.push([]); fs.push([]); bs.push([]); }
+  // the bind pose: the hips' bone times its inverse bind matrix (a quantized mesh keeps its scale and offset there)
+  const hi0 = Math.max(0, mesh.skeleton.bones.findIndex((b) => b.name === 'hips'));
+  const D = new THREE.Matrix4().multiplyMatrices(mesh.skeleton.bones[hi0].matrixWorld, mesh.skeleton.boneInverses[hi0]);
+  const M = new THREE.Matrix4().multiplyMatrices(toModel, mesh.bindMatrixInverse).multiply(D).multiply(mesh.bindMatrix);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    let w = 0;
+    for (let j = 0; j < 4; j++) if (torsoBone[si.getComponent(i, j)]) w += sw.getComponent(i, j);
+    if (w < 0.6) continue;
+    v.fromBufferAttribute(pos, i).applyMatrix4(M);
+    const k = Math.floor((v.y - lo) / (hi - lo) * n);
+    if (k < 0 || k >= n) continue;
+    xs[k].push(Math.abs(v.x)); fs[k].push(v.z); bs[k].push(-v.z);
+  }
+  const pct = (a: number[], q: number) => { a.sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * q))]; };
+  const T: Torso = { y: [], w: [], f: [], b: [] };
+  for (let k = 0; k < n; k++) {
+    if (xs[k].length < 8) continue;
+    T.y.push(lo + (k + 0.5) / n * (hi - lo)); T.w.push(pct(xs[k], 0.97)); T.f.push(pct(fs[k], 0.97)); T.b.push(-pct(bs[k], 0.97));
+  }
+  return T;
+}
+
+const TORSO_MARGIN = 0.05; // the wrist joint to the skin of a fist or a forearm, and a little air
+const _iq = new THREE.Quaternion(), _l = new THREE.Vector3(), _wc = [new THREE.Vector3(), new THREE.Vector3()];
+
 export class Rig {
   bones = new Map<string, THREE.Bone>();
   restQ = new Map<string, THREE.Quaternion>(); // model space
@@ -93,6 +131,8 @@ export class Rig {
   P: Record<string, THREE.Vector3> = {};
   private Q = new Map<string, THREE.Quaternion>();
 
+  /** the torso's girth (measureTorso): the hands are kept out of it */
+  torso: Torso | null = null;
   constructor(root: THREE.Object3D, data: RigData) {
     for (const [k, v] of Object.entries(data.joints)) this.J[k] = new THREE.Vector3(v[0], v[1], v[2]);
     for (const k of Object.keys(this.J)) this.P[k] = this.J[k].clone();
@@ -135,6 +175,33 @@ export class Rig {
     this.bones.get(end)!.position.copy(this.restPos.get(end)!).multiplyScalar(s);
   }
 
+  /** a hand's target pushed out of the torso, if it is in it: through the chest's frame above the waist, the hips'
+   *  below, out along its own direction from the spine to the surface (an ellipse each band), plus the margin. The
+   *  poses were written for a slim body; on a broad one a hand drawn back to the hip or tucked at the chest would sink
+   *  into it, and the arm vanish. */
+  private clearTorso(w: V3, side: number, dq: Record<string, THREE.Quaternion>, out: V3): V3 {
+    const T = this.torso!, J = this.J, P = this.P, n = T.y.length;
+    if (n < 2) return w;
+    let fromJ = J.chest, fromP = P.chest, q = dq.chest;
+    _l.copy(w).sub(fromP).applyQuaternion(_iq.copy(q).invert()).add(fromJ);
+    if (_l.y < J.spine.y) {
+      fromJ = J.root; fromP = P.root; q = dq.hips;
+      _l.copy(w).sub(fromP).applyQuaternion(_iq.copy(q).invert()).add(fromJ);
+    }
+    if (_l.y < T.y[0] - 0.04 || _l.y > T.y[n - 1] + 0.04) return w;
+    const t = THREE.MathUtils.clamp((_l.y - T.y[0]) / (T.y[n - 1] - T.y[0]), 0, 1) * (n - 1);
+    const i = Math.min(n - 2, Math.floor(t)), u = t - i;
+    const hw = T.w[i] + (T.w[i + 1] - T.w[i]) * u + TORSO_MARGIN;
+    const f = T.f[i] + (T.f[i + 1] - T.f[i]) * u + TORSO_MARGIN, b = T.b[i] + (T.b[i + 1] - T.b[i]) * u - TORSO_MARGIN;
+    const cz = (f + b) / 2, hd = (f - b) / 2;
+    let ex = _l.x / hw, ez = (_l.z - cz) / hd;
+    let r = Math.hypot(ex, ez);
+    if (r >= 1) return w;
+    if (r < 1e-4) { ex = side; ez = 0; r = 1; }
+    _l.x = ex / r * hw; _l.z = cz + ez / r * hd;
+    return out.copy(_l).sub(fromJ).applyQuaternion(q).add(fromP);
+  }
+
   /** Solve a pose onto the bones. */
   apply(p: Pose): void {
     const J = this.J, P = this.P, Q = this.Q, R = this.restQ;
@@ -159,6 +226,7 @@ export class Rig {
       P[`hip.${s}`].copy(P.root).add(off(`hip.${s}`, 'root', dq.hips, _c));
       // arm
       let wT = s === 'L' ? p.wristL : p.wristR;
+      if (this.torso) wT = this.clearTorso(wT, s === 'L' ? 1 : -1, dq, _wc[s === 'L' ? 0 : 1]);
       const eP = s === 'L' ? p.elbowL : p.elbowR;
       const rch = s === 'L' ? p.reach.armL : p.reach.armR;
       if (rch < 0.999) {

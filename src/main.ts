@@ -271,7 +271,7 @@ async function load(): Promise<void> {
   const ghosts = tier.tier === 'lite' ? 2 : 3;
   allViews = [0, 1].map((slot) => ROSTER.map((def) => {
     const body = bodies[def.art.model];
-    return new FighterView({ ...body, art: def.art }, slot, new THREE.Color(...def.hue), normal, masks, tier.ribbon && def.art.ribbon);
+    return new FighterView({ ...body, art: def.art }, slot, new THREE.Color(...def.hue), normal, masks, tier.ribbon && def.art.ribbon, tier.tier !== 'lite');
   }));
   allPowers = allViews.map((row) => row.map((v) => new PowerView(v, bodies[v.art.model].scene, ghosts)));
   for (const row of allViews) for (const v of row) scene.add(...v.objects());
@@ -692,7 +692,7 @@ function onEvent(ev: SimEvent): void {
         juice.aberration = Math.max(juice.aberration, 0.01);
         slowT = 0.22;
       }
-      views[ev.d].hit(p, ev.level, false);
+      views[ev.d].hit(p, ev.level, false, false, ev.kd);
       cam.impact(at, p * (live ? 1 : 0.5) + (read ? 0.2 : 0) + (ev.crumple ? 0.3 : 0));
       {
         // the jolt goes the way the blow does: down for an overhead, up for an uppercut or a launch, else along it
@@ -878,6 +878,36 @@ function onEvent(ev: SimEvent): void {
       juice.zoom = Math.max(juice.zoom, 0.03);
       if (sfx()) audio.stormStrike(screenX(ev.x, ev.z));
       if (live) touch.haptic(you(ev.p) ? [20, 20, 40] : [40, 30, 80]);
+      break;
+    }
+    case 'burst': {
+      // the Light gathers in them: a hard white core, motes drawn in
+      const v = views[ev.p];
+      const col = tmpC.copy(v.hue).lerp(WHITE, 0.6);
+      fx.motes(tmpV.copy(v.chestWorld), col, 36);
+      fx.ring(tmpV2.copy(v.chestWorld), col, 0.9, 0.22, false, 0.05);
+      stage.flash(v.chestWorld.x, v.chestWorld.y, v.chestWorld.z, col, 3, 2.5, 6);
+      juice.zoom = Math.max(juice.zoom, 0.025);
+      if (sfx()) audio.burstGather(screenX(match.f[ev.p].px, match.f[ev.p].pz));
+      if (live) { hud.callout(ev.p, 'BURST', 'storm'); touch.haptic(you(ev.p) ? [15, 25, 15] : [10]); }
+      break;
+    }
+    case 'burstWave': {
+      // and it breaks out: two rings on the roof, one standing, a flare at the core
+      const v = views[ev.p];
+      const col = tmpC.copy(v.hue).lerp(WHITE, 0.5);
+      const at = tmpV.copy(v.chestWorld);
+      fx.ring(tmpV2.set(ev.x, 0.04, ev.z), col, 4.2, 0.5, true, 0.06);
+      fx.ring(tmpV2.set(ev.x, 0.04, ev.z), col, 2.4, 0.32, true, 0.1);
+      fx.ring(at, col, 2.6, 0.35, false, 0.07);
+      fx.sparkBurst(at, col, true);
+      fx.splash(tmpV2.set(ev.x, 0.05, ev.z), 1.2);
+      stage.flash(at.x, at.y, at.z, col, 8, 6, 4);
+      cam.impact(at, ev.hit ? 0.9 : 0.5);
+      juice.flash.setRGB(0.06, 0.05, 0.04);
+      juice.aberration = Math.max(juice.aberration, 0.012);
+      if (sfx()) audio.burstWave(ev.hit ? 1 : 0.7, screenX(ev.x, ev.z));
+      if (live) touch.haptic(you(ev.p) ? [30, 20, 50] : [50, 30, 60]);
       break;
     }
     case 'whiff': break;

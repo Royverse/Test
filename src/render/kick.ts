@@ -49,6 +49,8 @@ export interface KickOut {
   tip: THREE.Vector3; // the ankle in model space (predicted)
   phase: 'startup' | 'active' | 'recovery';
   glow: number; smear: number;
+  /** leanF/leanS are in the body's own frame (forward over its own knee as it turns), not the model's */
+  local: boolean;
 }
 
 // ------------------------------------------------------------------ the leg in angles
@@ -137,7 +139,7 @@ export function newKickOut(): KickOut {
   const v = () => new THREE.Vector3();
   return {
     style: 'snap', ankle: v(), pole: v(), foot: v(), hipYaw: 0, twist: 0, leanF: 0, leanS: 0, spin: 0, shift: v(), pivot: 0, heel: 0,
-    slide: v(), handL: v(), handR: v(), elbowSame: null, stretch: 1, restW: 1, tip: v(), phase: 'startup', glow: 0, smear: 0,
+    slide: v(), handL: v(), handR: v(), elbowSame: null, stretch: 1, restW: 1, tip: v(), phase: 'startup', glow: 0, smear: 0, local: false,
   };
 }
 
@@ -145,6 +147,8 @@ export function kick(k: KickIn, o: KickOut): KickOut {
   const { mv, t } = k;
   const style = kickStyle(mv);
   o.style = style;
+  o.local = false;
+  if (style === 'sweep') return sweep(k, o);
   const lead = mv.limb === 'footL';
   const side = lead ? 1 : -1; // +X is the lead side
   const heavy = mv.weight === 'heavy';
@@ -152,7 +156,7 @@ export function kick(k: KickIn, o: KickOut): KickOut {
   const tS = S - 1;
   // the eight beats: rest, weight on the standing leg, chamber, first active frame, full extension, hold, re-chamber, down
   const chamberAt = style === 'axe' ? 0.62 : heavy ? 0.6 : 0.62;
-  const loadAt = style === 'sweep' || style === 'spin' ? 0.12 : 0.22;
+  const loadAt = style === 'spin' ? 0.12 : 0.22;
   const T = [0, tS * loadAt, tS * chamberAt, tS, tS + Math.max(1, A * 0.7), tS + A + R * (heavy ? 0.2 : 0.14), tS + A + R * 0.55, tS + A + R];
   const air = style === 'air' || style === 'airAxe';
 
@@ -166,7 +170,7 @@ export function kick(k: KickIn, o: KickOut): KickOut {
   let spin = 0, spinAtExt = 0;
   if (turns) {
     const total = Math.ceil(turns); // a half turn finishes the circle in the recovery
-    const atContact = style === 'sweep' ? 0.7 : 0.8;
+    const atContact = 0.8;
     const sp = (tt: number) => {
       const a = tt <= T[3] ? atContact * smooth(clamp01((tt - T[1] * 0.5) / (T[3] - T[1] * 0.5))) : lerp(atContact, 1, easeOut(clamp01((tt - T[3]) / (T[6] - T[3]))));
       return -total * TAU * a;
@@ -209,11 +213,11 @@ export function kick(k: KickIn, o: KickOut): KickOut {
     const high = flat.clone().multiplyScalar(0.35).addScaledVector(up, 1).addScaledVector(outward, 0.25).normalize();
     ch = chamber(high, flat.clone().multiplyScalar(-1).addScaledVector(up, 0.2), 0.3, 0.7);
     rech = chamber(flat.clone().addScaledVector(up, -0.6), flat.clone().addScaledVector(up, 0.6), 1.6, 0.9);
-  } else if (style === 'sweep' || style === 'spin') {
-    // spinning: the leg rides the turn, long and low for a sweep, straight out at the body for the heel
-    const cap = style === 'sweep' ? up.clone().addScaledVector(flat, -0.3) : up.clone().addScaledVector(flat, 0.2);
-    ext = solve(ankleE, cap, style === 'sweep' ? 0.9 : 0.25);
-    ch = chamber(flat.clone().addScaledVector(up, style === 'sweep' ? -0.5 : 0.3).addScaledVector(outward, 0.3), up, 2.0, 1.0);
+  } else if (style === 'spin') {
+    // spinning: the leg rides the turn, straight out at the body for the heel (sweeps have their own solver, below)
+    const cap = up.clone().addScaledVector(flat, 0.2);
+    ext = solve(ankleE, cap, 0.25);
+    ch = chamber(flat.clone().addScaledVector(up, 0.3).addScaledVector(outward, 0.3), up, 2.0, 1.0);
     rech = chamber(flat.clone().addScaledVector(up, -0.4), flat, 1.7, 0.9);
   } else {
     // snap and push: the knee rises toward the tip, the shin hangs folded under it
@@ -276,7 +280,6 @@ export function kick(k: KickIn, o: KickOut): KickOut {
   o.leanF = -rise(leanBack);
   o.leanS = -side * rise(leanSide); // toward the standing leg
   if (style === 'axe') o.leanF = track(T, [0, 0.04, -0.34, -0.3, 0.22, 0.24, 0.08, 0], t); // back as the leg rises, over it as the heel drops
-  if (style === 'sweep') o.leanF = track(T, [0, 0.1, 0.32, 0.38, 0.38, 0.36, 0.2, 0], t); // down over the knee
   // the weight: a small dip, onto the standing leg, then the hips travel with the kick
   o.shift.set(
     -side * track(T, [0, 0.07, 0.07, 0.05, 0.04, 0.04, 0.05, 0], t),
@@ -286,7 +289,7 @@ export function kick(k: KickIn, o: KickOut): KickOut {
   // the standing foot turns on its ball as the hips go over, the heel lifts for anything above the waist
   const pivotPeak = { snap: lead ? -0.25 : 0.55, push: lead ? -0.2 : 0.45, round: lead ? -1.2 : 1.45, axe: 0.3, sweep: 0, spin: 0, air: 0, airAxe: 0 }[style];
   o.pivot = track(T, scaled(pivotPeak, style === 'round' ? [0, 0.25, 0.8, 1, 1, 1, 0.6, 0] : RISE), t);
-  o.heel = rise(style === 'sweep' ? 0.2 : Math.min(1, 0.25 + high * 0.9 + (style === 'round' ? 0.3 : 0)));
+  o.heel = rise(Math.min(1, 0.25 + high * 0.9 + (style === 'round' ? 0.3 : 0)));
   o.slide.set(0, 0, track(T, [0, 0, travel * 0.15, travel * 0.45, travel * 0.55, travel * 0.55, travel * 0.3, 0], t));
   o.stretch = o.phase === 'active' ? 1.04 : 1;
   o.restW = restW;
@@ -306,8 +309,7 @@ export function kick(k: KickIn, o: KickOut): KickOut {
   same.copy(sameG).lerp(swingTo, swing);
   // the guarding hand tightens to the chin as the leg goes up
   const chin = new THREE.Vector3(-side * 0.05, 1.42, 0.2);
-  other.copy(otherG).lerp(chin, rise(style === 'sweep' ? 0.2 : 0.6));
-  if (style === 'sweep') other.lerp(new THREE.Vector3(-side * 0.25, 0.55, 0.35), rise(1)); // a hand down for balance
+  other.copy(otherG).lerp(chin, rise(0.6));
   if (style === 'spin') other.lerp(new THREE.Vector3(-side * 0.08, 1.3, 0.15), rise(1));
   // both ride the torso's turn
   rotY(same, torso * 0.85);
@@ -317,5 +319,100 @@ export function kick(k: KickIn, o: KickOut): KickOut {
   o.elbowSame = swing > 0.2 ? rotY(new THREE.Vector3(side * 0.7, -0.4, -0.6).normalize(), torso * 0.85) : null;
 
   o.tip.copy(hipAt(o.hipYaw, spin, o.shift)).add(o.ankle);
+  return o;
+}
+
+// ------------------------------------------------------------------ the sweep: down to the floor, and round
+// A spinning sweep as the martial arts teach it (wushu's hou sao, karate's ushiro ashi barai): the body drops into a
+// deep squat on the standing leg, both hands go down to the floor beside it for balance, and the sweeping leg slides
+// out straight, the ankle a hand's width off the floor. The head and shoulders lead the turn; the leg comes round last
+// and fastest, so it is at full speed when it reaches their ankles, and slows as it takes them. The turn carries
+// through, the leg draws in under the body and the body comes up into its stance. The arms stay out from the body the
+// whole way (a hand tucked in against the chest vanishes into it, worst of all on a broad body like Roy's).
+const ANK_FLOOR = 0.1; // the sweeping ankle's height off the floor
+const SWEEP_HIP = 0.4; // the hips joint at the bottom of the drop
+
+function sweep(k: KickIn, o: KickOut): KickOut {
+  const { mv, t } = k;
+  const lead = mv.limb === 'footL';
+  const side = lead ? 1 : -1;
+  const S = mv.startup, A = mv.active, R = mv.recovery, tS = S - 1;
+  const D = tS * 0.42; // down: the drop is done, the hands are on the floor
+  const T5 = tS + A + R * 0.25; // the leg starts home
+  const T6 = tS + A + R * 0.6; // the turn is done
+  const T7 = tS + A + R; // back in the stance
+  const total = Math.max(1, Math.ceil(mv.spin ?? 1));
+  const atContact = 0.62;
+  // the turn: it starts as the body drops, speeds up into contact, and slows once the leg has taken them
+  const turnAt = (tt: number) => tt <= D * 0.35 ? 0
+    : tt <= tS ? atContact * easeIn(clamp01((tt - D * 0.35) / (tS - D * 0.35)))
+      : lerp(atContact, 1, easeOut(clamp01((tt - tS) / (T6 - tS))));
+  const spin = -total * TAU * turnAt(t);
+  const spinC = -total * TAU * atContact;
+  const speed = Math.abs(turnAt(t + 0.5) - turnAt(t - 0.5)) * total * TAU; // radians a frame
+
+  // down and back up: the hips to a deep squat, then up again as the leg comes home
+  const dropAmt = Math.min(0, SWEEP_HIP - k.rootY);
+  const down = t < D ? easeOut(clamp01(t / D)) : t < T5 ? 1 : 1 - smooth(clamp01((t - T5) / (T7 - T5)));
+  // how far the hips must travel for the straight leg to reach the tip at contact
+  const L = (LEG.thigh + LEG.shin) * 0.97;
+  const target = new THREE.Vector3(side * 0.04, mv.to[1], mv.to[0]);
+  const hipC = rotY(new THREE.Vector3(side * HIP_W, HIP_DY, 0), STANCE_HIP_YAW + spinC).add(new THREE.Vector3(0, k.rootY + dropAmt, 0));
+  const dyC = ANK_FLOOR - hipC.y;
+  const rC = Math.sqrt(Math.max(0.04, L * L - dyC * dyC));
+  const travel = Math.min(0.34, Math.max(0, Math.hypot(target.x - hipC.x, target.z - hipC.z) - rC - 0.02));
+  o.shift.set(0, dropAmt * down, travel * down);
+  hipC.z += travel;
+  const legYawC = Math.atan2(target.x - hipC.x, target.z - hipC.z);
+
+  // the leg: out along the floor at the turn's angle, slid out from the stance and drawn back in
+  const hip = rotY(new THREE.Vector3(side * HIP_W, HIP_DY, 0), STANCE_HIP_YAW + spin).add(new THREE.Vector3(o.shift.x, k.rootY + o.shift.y + k.py, o.shift.z));
+  const legYaw = legYawC + (spin - spinC);
+  const dy = ANK_FLOOR - hip.y;
+  const r = Math.sqrt(Math.max(0.04, L * L - dy * dy));
+  const ext = new THREE.Vector3(Math.sin(legYaw) * r, dy, Math.cos(legYaw) * r);
+  const home = k.restAnkle.clone().sub(hip);
+  const out = t < D ? smooth(clamp01(t / (D * 0.9))) : t < T5 ? 1 : 1 - smooth(clamp01((t - T5) / (T6 - T5)));
+  o.ankle.copy(home).lerp(ext, out);
+  if (o.ankle.length() < 0.36) o.ankle.setLength(0.36); // never folded flat against the hip
+  // the tangent the leg travels along (the turn is negative about +Y)
+  const tangent = new THREE.Vector3(-Math.cos(legYaw), 0, Math.sin(legYaw));
+  const flat = new THREE.Vector3(Math.sin(legYaw), 0, Math.cos(legYaw));
+  // the kneecap up while the leg is bent (it folds like a squat's), turned toward the floor once it is straight
+  o.pole.copy(Y).multiplyScalar(1 - out * 0.6).addScaledVector(tangent, 0.35).addScaledVector(flat, 0.1).normalize();
+  // the foot: along the floor, toes turned up a little and leading the turn
+  o.foot.copy(flat).multiplyScalar(0.55).addScaledVector(tangent, 0.65).addScaledVector(Y, 0.3).normalize();
+  o.restW = 1 - out;
+
+  // the body: shoulders and head lead the turn, the torso folds forward over the knee in its own frame
+  const lead1 = t < tS ? smooth(clamp01((t - D * 0.3) / (tS - D * 0.3))) : 1 - smooth(clamp01((t - tS) / (T6 - tS)));
+  o.hipYaw = 0;
+  o.twist = -0.42 * lead1;
+  o.spin = spin;
+  o.local = true;
+  o.leanF = 0.72 * down;
+  o.leanS = -side * 0.14 * down; // over the standing leg, away from the sweeping one
+  o.pivot = 0;
+  o.heel = 0.55 * down; // up on the ball of the standing foot in the squat
+  o.slide.set(0, 0, travel * down * 0.55);
+  o.stretch = t >= tS && t < tS + A ? 1.04 : 1;
+
+  // the hands: down to the floor beside the standing leg, out from the body, riding the turn; back to the guard after
+  const torso = spin + o.twist * 0.7;
+  const plant = t < D ? smooth(clamp01((t - D * 0.15) / (D * 0.85))) : t < T5 ? 1 : 1 - smooth(clamp01((t - T5) / ((T7 - T5) * 0.7)));
+  const base = new THREE.Vector3(o.shift.x, 0, o.shift.z);
+  const floorSame = rotY(new THREE.Vector3(side * 0.3, 0.07, 0.36), torso).add(base); // the sweeping side's hand
+  const floorOther = rotY(new THREE.Vector3(-side * 0.12, 0.07, 0.46), torso).add(base);
+  const sameG = lead ? k.guardL : k.guardR, otherG = lead ? k.guardR : k.guardL;
+  const same = lead ? o.handL : o.handR, other = lead ? o.handR : o.handL;
+  same.copy(sameG).add(new THREE.Vector3(0, o.shift.y, 0)).lerp(floorSame, plant);
+  other.copy(otherG).add(new THREE.Vector3(0, o.shift.y, 0)).lerp(floorOther, plant);
+  o.elbowSame = plant > 0.1 ? rotY(new THREE.Vector3(side * 0.85, 0.1, -0.5).normalize(), torso) : null;
+
+  // phase, and the light along the leg
+  o.phase = t < tS ? 'startup' : t < tS + A ? 'active' : 'recovery';
+  o.glow = o.phase === 'startup' ? 0.35 + 0.65 * smooth(clamp01(t / Math.max(1, tS))) : o.phase === 'active' ? 1 : Math.max(0, 1 - (t - tS - A) / Math.max(1, R) * 2.5);
+  o.smear = clamp01(speed / 0.35) * (o.phase === 'recovery' ? Math.max(0, 1 - (t - tS - A) / 8) : 1);
+  o.tip.copy(hip).add(o.ankle);
   return o;
 }

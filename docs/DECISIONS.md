@@ -336,3 +336,21 @@ The results screen keeps the verdict and the match's numbers on the left. On the
 - records set.
 
 The title screen shows your level, the bar to the next, your fighter's next colourway and today's three challenges, with how far along each is.
+
+### D45. Sweeps drop and turn; hands stay out of bodies
+A sweep is its own solver (`kick.ts`, `sweep()`). The hips drop to a fixed height, the leg is solved straight with the ankle skimming the floor, the body turns whole turns, and both hands plant on the floor in the torso's frame. Its lean is in the body's own frame, so it can't flip backward mid-spin. A low knockdown is a trip, not a launch: about 12 frames off the floor, the feet going out first and the hands reaching down. Every hand target is kept outside the fighter's own torso, which is measured off its mesh at load (`rig.ts`). This is a general fix for poses written for Vela's slim body sinking into Roy's broad one, not a per-move patch. Research: docs/RESEARCH_CONTACT.md §1.
+
+### D46. Inertialization at every hand-over
+When what drives the pose switches (a strike starts, a strike is cancelled into another, a string reuses the same fist), the old pose's offset and velocity decay on Bollo's quintic. The decay always ends before the new strike's first active frame, so timing and contact don't change.
+
+### D47. About twice the Light, and it gathers on its own
+Light gain from hits, hurts and blocks is about doubled. A trickle adds a cell about every 25 s (faster walking in), and every round opens with a cell lit. Powers become a choice every exchange instead of once a round.
+
+### D48. BURST
+Two cells, spent by tapping a power while in hitstun, blockstun, a juggle or a crumple. You are untouchable throughout, and a shockwave on frame 7 throws anyone within 1.75 m off. Both fighters are free at about the same moment, so it buys back neutral rather than a punish. The power buttons turn into a pulsing BURST when it is available. Bots use it about once per combo, scaled by level.
+
+### D49. Sound in four layers
+Every hit has a transient, a body, a saturated sub and a tail, sent to a short room and a long dark hall. The master goes through a warm low shelf, a softened top, a glue compressor and a limiter. The thin high "glass" partials are gone, and counters ring as dark metal around 196 Hz.
+
+### D50. Smoother bodies, finer edges
+On medium and high devices, each fighter's skinned body gets one level of Phong-tessellated subdivision at load. Silhouettes round off while every original vertex, including all of Roy's face, stays where it was. Multisampling (4×) is on for every tier except software renderers, and the lite tier's pixel ratio cap rises to 1.5.

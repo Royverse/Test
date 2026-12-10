@@ -18,14 +18,27 @@ import type { Stage } from './stage';
 const WHITE = new THREE.Color(1, 1, 1);
 
 // ---------------------------------------------------------------- the Spark's orb: a white core, her colour around it, rays that turn
+// Inside, the Light churns: a plasma (layered noise, swirled round the core) with bright filaments where it folds,
+// a rim that ripples, rays at three speeds, and a flicker so it never sits still.
 const ORB_FRAG = /* glsl */ `uniform vec3 uColor; uniform float uAmt; uniform float uTime; varying vec2 vUv;
+  float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
+  float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * n2(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
   void main(){
     vec2 p = vUv * 2.0 - 1.0; float d = length(p); float a = atan(p.y, p.x);
-    float rays = pow(max(0.0, sin(a * 5.0 + uTime * 9.0)), 6.0) + pow(max(0.0, sin(a * 3.0 - uTime * 6.0 + 1.3)), 8.0) * 0.8;
+    float sw = uTime * 3.0;
+    vec2 q = vec2(cos(a + d * 4.0 - sw), sin(a + d * 4.0 - sw)) * d;
+    float plasma = fbm(q * 3.5 + vec2(uTime * 1.3, -uTime * 0.9));
+    float fil = pow(abs(sin((plasma * 6.0 + d * 3.0) * 3.14159)), 10.0) * smoothstep(0.75, 0.12, d);
+    float rays = pow(max(0.0, sin(a * 5.0 + uTime * 9.0)), 6.0) + pow(max(0.0, sin(a * 3.0 - uTime * 6.0 + 1.3)), 8.0) * 0.8
+      + pow(max(0.0, sin(a * 11.0 + uTime * 17.0)), 18.0) * 0.6;
+    float flick = 0.85 + 0.15 * sin(uTime * 47.0) * sin(uTime * 29.0 + 1.0);
     float halo = exp(-d * d * 7.0);
-    float core = smoothstep(0.26, 0.0, d);
-    vec3 c = uColor * (halo * 1.3 + rays * exp(-d * 3.2) * 0.9) + vec3(1.0) * core * 3.0;
-    gl_FragColor = vec4(c * uAmt, 1.0);
+    float rim = smoothstep(0.06, 0.0, abs(d - (0.42 + 0.03 * sin(a * 6.0 + uTime * 12.0)))) * 0.55;
+    float core = smoothstep(0.28, 0.0, d);
+    vec3 c = uColor * (halo * 1.2 + rays * exp(-d * 3.0) * 0.9 * flick + fil * 1.4 + rim) + vec3(1.0) * core * 3.0 * flick;
+    gl_FragColor = vec4(c * uAmt * step(d, 1.0), 1.0);
   }`;
 
 // ---------------------------------------------------------------- the Stormcall's ring, flat on the roof
@@ -185,6 +198,9 @@ export class PowerView {
   private bolt: Strip;
   private boltPts: THREE.Vector3[] = [];
   private shaft: Strip;
+  /** two ribbons winding round the Spark's tail */
+  private helix: Strip[] = [];
+  private helixPts: THREE.Vector3[][] = [[], []];
   private shotKind: 'orb' | 'bolt' | 'arrow' = 'orb';
   rune: THREE.Mesh;
   pillar: THREE.Mesh;
@@ -224,6 +240,11 @@ export class PowerView {
     for (let i = 0; i < 10; i++) this.boltPts.push(new THREE.Vector3());
     this.shaft = new Strip(3, this.hot.clone().multiplyScalar(3.2), 2.6);
     this.bolt.mesh.visible = this.shaft.mesh.visible = false;
+    for (let k = 0; k < 2; k++) {
+      const h = new Strip(12, this.hot.clone().multiplyScalar(2.2), 1.6);
+      h.mesh.visible = false; this.helix.push(h);
+      for (let i = 0; i < 12; i++) this.helixPts[k].push(new THREE.Vector3());
+    }
   }
 
   /** a new colourway (a mirror match) */
@@ -236,6 +257,7 @@ export class PowerView {
     ((this.pillar.material as THREE.ShaderMaterial).uniforms.uColor.value as THREE.Color).copy(this.hot);
     (this.bolt.mat.uniforms.uColor.value as THREE.Color).copy(this.hot).multiplyScalar(3);
     (this.shaft.mat.uniforms.uColor.value as THREE.Color).copy(this.hot).multiplyScalar(3.2);
+    for (const h of this.helix) (h.mat.uniforms.uColor.value as THREE.Color).copy(this.hot).multiplyScalar(2.2);
     this.after.setHue(c);
   }
 
@@ -244,11 +266,11 @@ export class PowerView {
 
   /** show everything once so the renderer compiles its shaders before the fight, not at the first Spark */
   warm(on: boolean): void {
-    for (const o of [this.orb, this.orbTail.mesh, this.rune, this.pillar, this.bolt.mesh, this.shaft.mesh]) o.visible = on;
+    for (const o of [this.orb, this.orbTail.mesh, this.rune, this.pillar, this.bolt.mesh, this.shaft.mesh, ...this.helix.map((h) => h.mesh)]) o.visible = on;
     this.after.warm(on);
   }
 
-  objects(): THREE.Object3D[] { return [this.orb, this.orbTail.mesh, this.bolt.mesh, this.shaft.mesh, this.rune, this.pillar, this.after.group]; }
+  objects(): THREE.Object3D[] { return [this.orb, this.orbTail.mesh, this.bolt.mesh, this.shaft.mesh, ...this.helix.map((h) => h.mesh), this.rune, this.pillar, this.after.group]; }
 
   update(dt: number, time: number, m: Match, f: Fighter, alpha: number, cam: THREE.Camera, fx: FX, stage: Pick<Stage, 'lamp'>): void {
     const camPos = (cam as THREE.PerspectiveCamera).position;
@@ -290,6 +312,28 @@ export class PowerView {
       this.orbTail.mat.uniforms.uAlpha.value = this.orbAmt * (kind === 'orb' ? 1 : 0.8);
       this.orbTail.mesh.visible = true;
     } else this.orbTail.mesh.visible = false;
+    // the helix: two threads of it winding round the tail, the turn running back along it
+    if (this.tailPts.length >= 4 && this.orbAmt > 0.01 && kind !== 'arrow') {
+      const n = Math.min(12, this.tailPts.length), dx = f.sparkDX, dz = f.sparkDZ;
+      const R = kind === 'orb' ? 0.13 : 0.08;
+      for (let k = 0; k < 2; k++) {
+        const pts = this.helixPts[k].slice(0, n);
+        for (let i = 0; i < n; i++) {
+          const ph = time * 22 + i * 0.75 + k * Math.PI, r = R * (1 - i / n * 0.7);
+          const q = this.tailPts[i].p;
+          pts[i].set(q.x - dz * Math.cos(ph) * r, q.y + Math.sin(ph) * r, q.z + dx * Math.cos(ph) * r);
+        }
+        this.helix[k].build(pts, (i) => 0.022 * (1 - i / n), camPos);
+        this.helix[k].mat.uniforms.uAlpha.value = this.orbAmt * 0.9;
+        this.helix[k].mesh.visible = true;
+      }
+    } else for (const h of this.helix) h.mesh.visible = false;
+    // arcs: the Light crackles off it, short forks to nowhere
+    if (this.orbAmt > 0.5 && dt > 0 && kind !== 'arrow' && Math.random() < (kind === 'orb' ? 0.3 : 0.4)) {
+      const an = Math.random() * Math.PI * 2, el = (Math.random() - 0.5) * 2, r = 0.28 + Math.random() * 0.3;
+      fx.bolt(this.orbPos, new THREE.Vector3(this.orbPos.x + Math.cos(an) * r, this.orbPos.y + el * r * 0.6, this.orbPos.z + Math.sin(an) * r),
+        this.hot, 0.05 + Math.random() * 0.04, 0.012);
+    }
     // the Arc Bolt: a jagged line of lightning behind its head, re-struck every couple of frames
     if (kind === 'bolt' && this.orbAmt > 0.01) {
       const n = this.boltPts.length, dx = f.sparkDX, dz = f.sparkDZ, len = 0.85;
@@ -301,6 +345,12 @@ export class PowerView {
         this.boltPts[i].set(this.orbPos.x - dx * len * t - dz * k, this.orbPos.y + j, this.orbPos.z - dz * len * t + dx * k);
       }
       this.bolt.build(this.boltPts, (i) => 0.05 * (1 - (i / n) * 0.6), camPos);
+      // a branch forks off it now and then
+      if (dt > 0 && Math.random() < 0.35) {
+        const b = this.boltPts[2 + Math.floor(Math.random() * (n - 4))];
+        const side = Math.random() < 0.5 ? 1 : -1;
+        fx.bolt(b, new THREE.Vector3(b.x - dx * 0.25 - dz * side * 0.22, b.y + (Math.random() - 0.4) * 0.3, b.z - dz * 0.25 + dx * side * 0.22), this.hot, 0.07, 0.015);
+      }
       this.bolt.mat.uniforms.uAlpha.value = this.orbAmt;
       this.bolt.mesh.visible = true;
     } else this.bolt.mesh.visible = false;

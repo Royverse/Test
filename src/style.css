@@ -79,6 +79,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .hud-pw svg { width: 58%; height: 58%; fill: #fff; filter: drop-shadow(0 0 5px #b9a6ff); }
 .hud-pw span { position: absolute; top: 100%; margin-top: 3px; font-size: 8px; letter-spacing: .28em; font-weight: 700; color: #efeaff; white-space: nowrap; text-shadow: 0 0 8px #a58cff; }
 .hud-pw.on { opacity: 1; transform: scale(1); pointer-events: auto; }
+.hud-pw.burst { background: radial-gradient(circle, rgba(255,240,200,.55), rgba(255,170,60,.25) 60%, transparent 72%); animation: burstPulse .45s ease-in-out infinite alternate; }
+.hud-pw.burst span { color: #fff3d6; text-shadow: 0 0 8px #ffb347; }
+@keyframes burstPulse { from { box-shadow: 0 0 0 0 rgba(255,190,90,.7); } to { box-shadow: 0 0 0 7px rgba(255,190,90,0); } }
 .hud-pw:active { transform: scale(.88); }
 .hud-coach { position: absolute; top: calc(var(--safe-t) + 20vh); left: 50%; transform: translate(-50%, 8px); max-width: 78vw; padding: 1.1vh 1.6vw; font-size: clamp(11px, 3.4vh, 16px); letter-spacing: .04em; text-align: center; white-space: nowrap; opacity: 0; transition: opacity .35s, transform .35s;
   background: linear-gradient(90deg, transparent, rgba(8,12,26,.82) 12%, rgba(8,12,26,.82) 88%, transparent); color: var(--ink); }

@@ -60,7 +60,8 @@ describe('kicks', () => {
       const tip = new THREE.Vector3(0, m.to[1] + py, m.to[0]);
       // along the strike (u) and in height: within a hand's width of the hitbox's end (a little more in the air,
       // where nothing to push off limits how far the hips can travel)
-      const tol = py ? 0.3 : 0.2;
+      // (a sweep's leg swings across the line on the floor: its foot is on the hitbox's swath, not its end point)
+      const tol = py ? 0.3 : m.id.endsWith('_low_h') ? 0.35 : 0.2;
       expect(Math.abs(ball.z - tip.z), `${m.id} u`).toBeLessThan(tol);
       expect(Math.abs(ball.y - tip.y), `${m.id} y`).toBeLessThan(tol);
     }

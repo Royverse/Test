@@ -16,7 +16,7 @@ export interface TierCfg {
 }
 
 export const TIERS: Record<Tier, Omit<TierCfg, 'tier' | 'pixelRatio'> & { maxDpr: number }> = {
-  lite: { maxDpr: 1.25, msaa: 0, bloomMips: 4, reflection: 0, rain: 260, particles: 260, ribbon: true, shards: false },
+  lite: { maxDpr: 1.5, msaa: 4, bloomMips: 4, reflection: 0, rain: 260, particles: 260, ribbon: true, shards: false },
   medium: { maxDpr: 1.75, msaa: 4, bloomMips: 5, reflection: 0.35, rain: 700, particles: 600, ribbon: true, shards: true },
   high: { maxDpr: 2, msaa: 4, bloomMips: 6, reflection: 0.5, rain: 1400, particles: 1200, ribbon: true, shards: true },
 };
@@ -66,6 +66,8 @@ export function chooseTier(d: Device, forced?: string | null): TierCfg {
   else tier = d.score >= 2.5 ? 'high' : 'medium';
   const t = TIERS[tier];
   const dpr = window.devicePixelRatio || 1;
-  return { tier, pixelRatio: Math.min(dpr, t.maxDpr), msaa: t.msaa, bloomMips: t.bloomMips, reflection: t.reflection,
+  // (multisampling is close to free on a phone's tiled GPU, so even the lite tier keeps its edges clean; only a software
+  // renderer, which pays for every sample, goes without)
+  return { tier, pixelRatio: Math.min(dpr, t.maxDpr), msaa: d.software ? 0 : t.msaa, bloomMips: t.bloomMips, reflection: t.reflection,
     rain: t.rain, particles: t.particles, ribbon: t.ribbon, shards: t.shards };
 }

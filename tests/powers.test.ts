@@ -34,7 +34,8 @@ describe('Flashstep and Fade', () => {
     expect(ev).toContain('appear');
     expect(m.f[0].px).toBeGreaterThan(m.f[1].px); // crossed over
     expect(m.f[0].facing).toBe(-1); // and turned to face them
-    expect(m.f[0].meter).toBeCloseTo(300 - TUNE.flashCost, 0);
+    // (spent, and a few points back from the Light's own trickle since)
+    expect(Math.abs(m.f[0].meter - (300 - TUNE.flashCost))).toBeLessThan(8);
   });
 
   it('without Light it is just a dash', () => {
@@ -99,11 +100,12 @@ describe('STRIKELIGHT', () => {
   const superStrike = strike(SK.SUPER);
 
   it('needs full Light', () => {
-    const m = fightReady(1.2, 299);
+    // (well short of full: the Light trickles in on its own, so 299 would fill within the test)
+    const m = fightReady(1.2, 250);
     const ev: string[] = [];
     for (let i = 0; i < 80; i++) { step(m, { ...NO_INPUT, strike: i === 0 ? superStrike : 0 }, NO_INPUT); for (const e of m.events) ev.push(e.t); }
     expect(ev).not.toContain('super');
-    expect(m.f[0].meter).toBeGreaterThan(290);
+    expect(m.f[0].meter).toBeGreaterThan(245);
   });
 
   it('freezes the screen, strikes through, spends the Light and throws them back the way she came', () => {
@@ -118,7 +120,7 @@ describe('STRIKELIGHT', () => {
     expect(ev).toContain('super');
     expect(ev).toContain('hit');
     expect(freezeFrames).toBeGreaterThanOrEqual(25);
-    expect(m.f[0].meter).toBeLessThan(5);
+    expect(m.f[0].meter).toBeLessThan(15); // spent (and the trickle since)
     expect(m.f[1].hp).toBeLessThan(ROSTER[0].hp - 200);
     // she went through: now on the far side, and they went the other way
     expect(m.f[0].px).toBeGreaterThan(m.f[1].px);

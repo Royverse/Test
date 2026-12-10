@@ -5,7 +5,7 @@
 // bottom of the screen (tap it, or draw a bolt). The first time each power is in reach a one-line coach mark says how
 // to use it, once per device. It reads the sim's numbers each frame; it never writes to the sim.
 import type { Match } from '../sim/types';
-import { PH } from '../sim/types';
+import { PH, ST } from '../sim/types';
 import { ROSTER } from '../fighters';
 import { TUNE } from '../sim/match';
 
@@ -32,6 +32,11 @@ const COACH: Record<string, Record<InputDevice, string>> = {
     touch: '<b>LIGHT</b> Tap ' + SPARK_SVG + ' to throw a <em>SPARK</em>. With two cells, ' + STORM_SVG + ' calls the <em>STORM</em> down on them.',
     keys: '<b>LIGHT</b> <kbd>G</kbd>: throw a <em>SPARK</em>. With two cells, <kbd>R</kbd>: call the <em>STORM</em> down on them.',
     pad: '<b>LIGHT</b> <kbd>LT</kbd>: throw a <em>SPARK</em>. With two cells, <kbd>RT</kbd>: call the <em>STORM</em> down on them.',
+  },
+  burst: {
+    touch: '<b>BURST</b> Caught in a combo with two cells: tap ' + SPARK_SVG + ' to break out.',
+    keys: '<b>BURST</b> Caught in a combo with two cells: <kbd>G</kbd> to break out.',
+    pad: '<b>BURST</b> Caught in a combo with two cells: <kbd>LT</kbd> to break out.',
   },
   super: {
     touch: '<b>FULL LIGHT</b> Draw a bolt, or tap ' + BOLT_SVG + ': <em>STRIKELIGHT</em>.',
@@ -61,6 +66,7 @@ export class Hud {
   onSuper: () => void = () => {};
   /** the Spark and Stormcall buttons: tap with one and two cells of Light */
   sparkBtn: HTMLButtonElement;
+  private burstShown = false;
   stormBtn: HTMLButtonElement;
   onPower: (which: number) => void = () => {};
   /** coach marks show only in a real fight, never in the attract loop */
@@ -263,8 +269,18 @@ export class Hud {
       if (i === 0) {
         this.boltBtn.classList.toggle('on', full && m.phase === PH.FIGHT);
         this.boltBtn.classList.toggle('armed', full && f.supF > 0 && m.phase === PH.FIGHT);
-        this.sparkBtn.classList.toggle('on', f.meter >= 100 && f.sparkF === 0 && m.phase === PH.FIGHT);
-        this.stormBtn.classList.toggle('on', f.meter >= 200 && f.stormF === 0 && m.phase === PH.FIGHT);
+        // under a combo or a guard with two cells lit, both buttons are a Burst
+        const burst = m.phase === PH.FIGHT && f.meter >= TUNE.burstCost && f.hp > 0 &&
+          (f.st === ST.HITSTUN || f.st === ST.BLOCKSTUN || f.st === ST.AIR || f.st === ST.CRUMPLE);
+        if (burst !== this.burstShown) {
+          this.burstShown = burst;
+          for (const [b, l] of [[this.sparkBtn, 'SPARK'], [this.stormBtn, 'STORM']] as const) {
+            b.classList.toggle('burst', burst); b.querySelector('span')!.textContent = burst ? 'BURST' : l;
+          }
+        }
+        this.sparkBtn.classList.toggle('on', burst || (f.meter >= 100 && f.sparkF === 0 && m.phase === PH.FIGHT));
+        this.stormBtn.classList.toggle('on', burst || (f.meter >= 200 && f.stormF === 0 && m.phase === PH.FIGHT));
+        if (burst && this.coaching) this.coach('burst');
         if (this.coaching && m.phase === PH.FIGHT) {
           if (full) this.coach('super');
           else if (f.meter >= 200) this.coach('power');

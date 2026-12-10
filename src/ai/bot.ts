@@ -41,6 +41,8 @@ export class Bot {
   private rng: { s: number };
   private seen: Seen[] = [];
   private nextDecision = 0;
+  /** the combo hit count the Burst roll was made at (-1: not yet this combo) */
+  private burstRolled = -1;
   private walkHold = 0;
   private guardUntil = 0;
   private guardCrouch = false;
@@ -157,6 +159,16 @@ export class Bot {
         }
       }
     } else if (op.sparkF <= 0) this.sawSpark = -1;
+    // caught in a combo with two cells lit: Burst out of it (once a combo, decided as the second hit lands)
+    if ((me.st === ST.HITSTUN || me.st === ST.AIR || me.st === ST.CRUMPLE) && me.comboHits >= 2 && me.hp > 0 && me.meter >= TUNE.burstCost && this.burstRolled !== me.comboHits) {
+      const first = this.burstRolled < 0;
+      this.burstRolled = me.comboHits;
+      if (first && this.r() < this.lv.power * 0.45) {
+        this.strike(SK.SUPER, BAND.MID, fwd, POWER.SPARK, 'burst');
+        return this.input.take();
+      }
+    }
+    if (me.comboHits === 0) this.burstRolled = -1;
     // a Stormcall's ring around it: get out (forward, at the caller, or back), or guard it
     if (op.stormF > 0 && this.sawStorm !== op.stormX * 1000 + op.stormZ) {
       const ring = ringOf(moveOf(op.char, op.stormMove));

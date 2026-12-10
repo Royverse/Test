@@ -11,6 +11,7 @@ export const ST = {
   THROW: 15, GRABBED: 16, TECH: 17, GUARDBREAK: 18, KO: 19, WIN: 20,
   FLASH: 21, // Flashstep / Fade: vanished into light, then reappearing
   CRUMPLE: 22, // a heavy that landed as a counter or a punish: they stagger, sink to their knees and fold to the floor
+  BURST: 23, // two cells of Light spent while being hit or blocking: untouchable, a shockwave throws the attacker off
 } as const;
 export type State = (typeof ST)[keyof typeof ST];
 export const STATE_NAME = Object.keys(ST) as (keyof typeof ST)[];
@@ -111,6 +112,9 @@ export type SimEvent =
   | { t: 'sparkEnd'; p: number; x: number; z: number; how: 'hit' | 'block' | 'fizzle' | 'clash' }
   | { t: 'storm'; p: number; x: number; z: number; move: number }
   | { t: 'stormStrike'; p: number; x: number; z: number; hit: boolean }
+  /** a Burst: the Light gathers (start), then breaks out as a shockwave (wave), throwing off whoever is close */
+  | { t: 'burst'; p: number; x: number; z: number }
+  | { t: 'burstWave'; p: number; x: number; z: number; hit: boolean }
   | { t: 'block'; a: number; d: number; move: number; level: number; x: number; y: number; z: number; power: number;
       /** guarded within TUNE.perfectWindow of the guard going up: no chip, no drain, and the turn is theirs */
       perfect: boolean }

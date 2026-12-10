@@ -6,9 +6,10 @@ import { LV, ST, type Fighter, type Match } from '../sim/types';
 import { ROSTER, moveOf } from '../fighters';
 import type { FighterArt } from '../fighters/types';
 import { TUNE } from '../sim/match';
-import { Rig, newPose, type Pose, type RigData } from './rig';
+import { measureTorso, Rig, newPose, type Pose, type RigData } from './rig';
 import { Animator } from './anim';
 import { Retarget } from './retarget';
+import { subdivideSkinned } from './subdivide';
 import { bakedMaterial } from './baked';
 import { royEyeMaterial } from './roy_eye';
 
@@ -253,7 +254,7 @@ export class FighterView {
   /** 0 normal .. 1 unmade into light */
   ghost = 0;
 
-  constructor(assets: FighterAssets, public id: number, hue: THREE.Color, normal: THREE.Texture | null, masks: THREE.Texture | null, ribbon: boolean) {
+  constructor(assets: FighterAssets, public id: number, hue: THREE.Color, normal: THREE.Texture | null, masks: THREE.Texture | null, ribbon: boolean, smooth = false) {
     this.hue = hue.clone();
     this.art = assets.art ?? GLASS;
     this.body = cloneSkinned(assets.scene);
@@ -261,6 +262,8 @@ export class FighterView {
     this.body.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) sk = o as THREE.SkinnedMesh; });
     if (!sk) throw new Error('fighter: no skinned mesh');
     this.skinned = sk;
+    // a device with the headroom gets the body subdivided once (subdivide.ts): rounder silhouettes, the same likeness
+    if (smooth) (sk as THREE.SkinnedMesh).geometry = subdivideSkinned((sk as THREE.SkinnedMesh).geometry);
     if (this.art.skin === 'baked') {
       // the atlas, with the tell, the flash, the unmaking and the circuit traces of his Light on top; his own eyes
       const J = assets.rig.joints, j = (k: string) => new THREE.Vector3(...J[k]);
@@ -290,6 +293,13 @@ export class FighterView {
     if (assets.srcRig) { this.retarget = new Retarget(assets.srcRig, assets.rig); this.anim.legK = this.retarget.kLeg; }
     this.root.add(this.body);
     this.rig = new Rig(this.body, assets.rig);
+    {
+      // the torso's girth, off this body's own mesh, from the bottom of the pelvis to the base of the neck
+      const J = assets.rig.joints;
+      this.body.updateMatrixWorld(true);
+      const toModel = new THREE.Matrix4().copy(this.body.matrixWorld).invert().multiply(this.skinned.matrixWorld);
+      this.rig.torso = measureTorso(this.skinned as THREE.SkinnedMesh, toModel, J['hip.L'][1] - 0.1, J.neck[1]);
+    }
     if (ribbon) {
       this.ribbon = new Strip(16, hue.clone().multiplyScalar(1.6), 0.35);
       for (let i = 0; i < 16; i++) { this.ribbonPts.push(new THREE.Vector3()); this.ribbonPrev.push(new THREE.Vector3()); }
@@ -443,8 +453,8 @@ export class FighterView {
   beforeStep(f: Fighter): void { this.prevX = f.px; this.prevZ = f.pz; }
   afterStep(f: Fighter): void { this.curX = f.px; this.curZ = f.pz; }
 
-  hit(power: number, level: number, blocked: boolean, perfect = false): void {
-    this.anim.impact(power, level, blocked, perfect);
+  hit(power: number, level: number, blocked: boolean, perfect = false, kd = false): void {
+    this.anim.impact(power, level, blocked, perfect, kd);
     if (!blocked) this.flash = Math.max(this.flash, 0.3 + power * 0.45);
   }
 

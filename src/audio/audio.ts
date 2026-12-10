@@ -1,7 +1,13 @@
 // Every sound is synthesised: no samples to download, and each one is shaped by what caused it (how heavy the hit,
-// which height, a counter, a block). A rooftop in the rain: the bus runs through a short plate reverb and a soft
-// compressor; rain and the city's hum sit under everything; the music is a slow pulse that leans in as the fight
-// gets close and drops away for a knockout.
+// which height, a counter, a block). A rooftop in the rain: rain and the city's hum sit under everything; the music is
+// a slow pulse that leans in as the fight gets close and drops away for a knockout.
+//
+// Depth (docs/RESEARCH_CONTACT.md, "Sound with depth"): a hit is built the way impact sounds are layered for film and games, a
+// transient (the click of contact, a few milliseconds), a body (the thwack, a band of noise and a pitched knock that
+// drops fast), a sub (a sine falling from ~90 Hz, pushed through a saturator so its overtones carry on a phone's
+// speaker, which can't play the fundamental itself) and a tail (a short dense room for weight and a long dark hall).
+// The bus is warmed below and softened above, glued by a slow compressor that lets the transients through, and
+// caught by a limiter. Nothing rings high and thin any more: the Light's shimmer sits an octave or two lower.
 type Bus = 'sfx' | 'music' | 'amb';
 
 export class Audio {
@@ -10,6 +16,9 @@ export class Audio {
   private buses!: Record<Bus, GainNode>;
   private verb!: ConvolverNode;
   private verbSend!: GainNode;
+  private room!: ConvolverNode;
+  private roomSend!: GainNode;
+  private curves = new Map<number, Float32Array>();
   private noise!: AudioBuffer;
   private duck!: GainNode;
   private musicOn = false;
@@ -29,11 +38,17 @@ export class Audio {
     if (!AC) return;
     const ctx = new AC({ latencyHint: 'interactive' });
     this.ctx = ctx;
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.002; comp.release.value = 0.18;
+    // the master: warmth under (a low shelf), the harsh top softened, a slow glue compressor that lets each transient
+    // through before it acts, then a limiter so a pile of hits can't clip
+    const warm = ctx.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 150; warm.gain.value = 3.5;
+    const soft = ctx.createBiquadFilter(); soft.type = 'highshelf'; soft.frequency.value = 6500; soft.gain.value = -3;
+    const glue = ctx.createDynamicsCompressor();
+    glue.threshold.value = -18; glue.knee.value = 8; glue.ratio.value = 3; glue.attack.value = 0.012; glue.release.value = 0.22;
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -2.5; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.08;
     this.master = ctx.createGain();
     this.master.gain.value = this.enabled ? this.volume : 0;
-    this.master.connect(comp).connect(ctx.destination);
+    this.master.connect(warm).connect(soft).connect(glue).connect(limit).connect(ctx.destination);
     this.duck = ctx.createGain();
     this.duck.connect(this.master);
     this.buses = { sfx: ctx.createGain(), music: ctx.createGain(), amb: ctx.createGain() };
@@ -43,12 +58,18 @@ export class Audio {
     this.buses.sfx.connect(this.master);
     this.buses.music.connect(this.duck);
     this.buses.amb.connect(this.duck);
-    // reverb: an impulse of decaying filtered noise, a little brighter on one side (open sky to the left)
+    // the hall: a long, dark tail (open sky and the towers round the roof); the room: short and dense, the weight
+    // that makes a hit sound like it happened somewhere
     this.verb = ctx.createConvolver();
-    this.verb.buffer = this.impulse(2.2, 2.8);
+    this.verb.buffer = this.impulse(2.8, 3.2, 0.022, 0.42);
     this.verbSend = ctx.createGain();
-    this.verbSend.gain.value = 0.3;
+    this.verbSend.gain.value = 0.32;
     this.verbSend.connect(this.verb).connect(this.master);
+    this.room = ctx.createConvolver();
+    this.room.buffer = this.impulse(0.42, 2.2, 0.004, 0.7);
+    this.roomSend = ctx.createGain();
+    this.roomSend.gain.value = 0.5;
+    this.roomSend.connect(this.room).connect(this.master);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -64,20 +85,51 @@ export class Audio {
     if (this.ctx) this.master.gain.setTargetAtTime(on ? this.volume : 0, this.ctx.currentTime, 0.05);
   }
 
-  private impulse(sec: number, decay: number): AudioBuffer {
+  /** a reverb's impulse: decaying noise, darker as it dies (the air takes the highs first), each side its own (width),
+   *  after a pre-delay so the dry hit stays clear in front of it. bright: how open the start is (0..1) */
+  private impulse(sec: number, decay: number, pre = 0, bright = 0.5): AudioBuffer {
     const ctx = this.ctx!;
-    const n = Math.floor(ctx.sampleRate * sec);
-    const b = ctx.createBuffer(2, n, ctx.sampleRate);
+    const n = Math.floor(ctx.sampleRate * sec), p0 = Math.floor(ctx.sampleRate * pre);
+    const b = ctx.createBuffer(2, n + p0, ctx.sampleRate);
     for (let c = 0; c < 2; c++) {
       const d = b.getChannelData(c);
       let lp = 0;
       for (let i = 0; i < n; i++) {
         const t = i / n;
-        lp += ((Math.random() * 2 - 1) - lp) * (0.5 - t * 0.35);
-        d[i] = lp * Math.pow(1 - t, decay) * (c ? 1 : 0.9);
+        lp += ((Math.random() * 2 - 1) - lp) * Math.max(0.04, bright - t * bright * 0.85);
+        d[p0 + i] = lp * Math.pow(1 - t, decay) * (c ? 1 : 0.92);
       }
     }
     return b;
+  }
+
+  /** a soft saturator (tanh): gives a low sine the overtones a small speaker can play */
+  private shaper(drive: number, out: AudioNode): WaveShaperNode {
+    const ctx = this.ctx!;
+    const k = Math.round(drive * 10);
+    let c = this.curves.get(k);
+    if (!c) {
+      c = new Float32Array(1024);
+      const norm = Math.tanh(drive);
+      for (let i = 0; i < c.length; i++) { const x = (i / (c.length - 1)) * 2 - 1; c[i] = Math.tanh(x * drive) / norm; }
+      this.curves.set(k, c);
+    }
+    const w = ctx.createWaveShaper();
+    w.curve = c as Float32Array<ArrayBuffer>; w.oversample = '2x';
+    w.connect(out);
+    return w;
+  }
+
+  /** the sub: a sine falling f0 to f1, driven, under an envelope; into the room so it has a space round it */
+  private sub(t: number, f0: number, f1: number, dur: number, peak: number, out: AudioNode, drive = 2.4, room = 0.25, verb = 0.15): void {
+    const g = this.env(peak, t, 0.003, dur, out, verb);
+    if (room > 0) { const r = this.ctx!.createGain(); r.gain.value = room; g.connect(r).connect(this.roomSend); }
+    this.osc('sine', f0, f1, t, dur + 0.05, this.shaper(drive, g));
+  }
+
+  /** a send to the short room */
+  private toRoom(g: AudioNode, amt: number): void {
+    const r = this.ctx!.createGain(); r.gain.value = amt; g.connect(r).connect(this.roomSend);
   }
 
   private get t(): number { return this.ctx ? this.ctx.currentTime : 0; }
@@ -141,14 +193,21 @@ export class Audio {
   whoosh(power: number, x = 0, delay = 0): void {
     if (!this.ctx) return;
     const t = this.t + delay;
-    const dur = 0.12 + power * 0.14;
+    const dur = 0.13 + power * 0.16;
     const out = this.pan(x, this.buses.sfx);
-    const g = this.env(0.22 + power * 0.25, t, dur * 0.45, dur * 0.7, out, 0.15);
-    const bp = this.filter('bandpass', 600, 1.4, g);
-    bp.frequency.setValueAtTime(500 + power * 200, t);
-    bp.frequency.exponentialRampToValueAtTime(2400 + power * 1800, t + dur * 0.45);
-    bp.frequency.exponentialRampToValueAtTime(700, t + dur * 1.1);
+    // the cut: a band of noise that sweeps up as the limb comes through and falls away behind it (lower than it was:
+    // a body moving, not a whistle)
+    const g = this.env(0.2 + power * 0.22, t, dur * 0.5, dur * 0.65, out, 0.12);
+    const bp = this.filter('bandpass', 500, 1.1, g);
+    bp.frequency.setValueAtTime(260 + power * 120, t);
+    bp.frequency.exponentialRampToValueAtTime(1300 + power * 900, t + dur * 0.5);
+    bp.frequency.exponentialRampToValueAtTime(380, t + dur * 1.1);
     this.noiseSrc(t, dur * 1.3, bp);
+    // and the air it shoves: a low push under a heavy
+    if (power > 0.3) {
+      const g2 = this.env(0.16 + power * 0.22, t + dur * 0.2, dur * 0.3, dur * 0.6, out);
+      this.noiseSrc(t, dur * 1.2, this.filter('lowpass', 260 + power * 120, 0.9, g2), 0.6);
+    }
   }
 
   /** a strike lands: the body's thump, the crack of the contact, and obsidian ringing like struck glass */
@@ -156,28 +215,37 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    // thump: a falling sine
-    const g1 = this.env(0.9 * (0.55 + power * 0.6), t, 0.003, 0.16 + power * 0.22, out, 0.25);
-    this.osc('sine', 150 + power * 40 - level * 15, 42, t, 0.22 + power * 0.2, g1);
-    // crack: bright noise, very short
-    const g2 = this.env(0.5 + power * 0.35, t, 0.001, 0.05 + power * 0.04, out, 0.3);
-    this.noiseSrc(t, 0.12, this.filter('highpass', 1800 - power * 600, 0.7, g2), 1.2);
-    // body: mid noise with a little resonance
-    const g3 = this.env(0.35 + power * 0.3, t, 0.002, 0.09 + power * 0.06, out, 0.2);
-    this.noiseSrc(t, 0.2, this.filter('bandpass', 420 + level * 120, 1.2, g3), 0.8);
-    // the glass: inharmonic partials that ring past the hit
-    const base = 1250 + (2 - Math.min(2, level)) * 260 + Math.random() * 60;
-    const parts = counter ? [1, 2.76, 5.4, 8.93] : [1, 2.76, 5.4];
-    for (let i = 0; i < parts.length; i++) {
-      const g = this.env((0.07 + power * 0.06) / (i + 1) * (counter ? 1.6 : 1), t + 0.004, 0.002, 0.35 + power * 0.5 - i * 0.06, out, 0.6);
-      this.osc('sine', base * parts[i], base * parts[i] * 0.995, t, 1, g);
+    const P = 0.55 + power * 0.6;
+    // 1. the transient: the click of contact, a few milliseconds
+    const g1 = this.env(0.28 + power * 0.18, t, 0.0008, 0.018 + power * 0.01, out);
+    this.noiseSrc(t, 0.05, this.filter('bandpass', 3000 - power * 900, 0.8, g1), 1.1);
+    // 2. the body: the thwack, a band of noise falling through the mids, and a pitched knock that drops fast (a low
+    //    hit, to the legs, knocks lower)
+    const g2 = this.env(0.5 * P, t, 0.0015, 0.07 + power * 0.09, out, 0.18);
+    this.toRoom(g2, 0.45);
+    const bp = this.filter('bandpass', 900, 0.9, g2);
+    bp.frequency.setValueAtTime(1100 - level * 120, t);
+    bp.frequency.exponentialRampToValueAtTime(260, t + 0.09 + power * 0.08);
+    this.noiseSrc(t, 0.25, bp, 0.85);
+    const g3 = this.env(0.55 * P, t, 0.002, 0.085 + power * 0.07, out, 0.1);
+    this.toRoom(g3, 0.3);
+    this.osc('triangle', 230 + power * 50 - level * 25, 75, t, 0.12 + power * 0.08, this.filter('lowpass', 1400, 0.7, g3));
+    // 3. the sub: felt more than heard; its overtones are what the phone plays
+    this.sub(t, 95 - level * 8 + power * 10, 36, 0.26 + power * 0.32, 0.85 * P, out, 2.2 + power * 1.4, 0.3, 0.2);
+    // 4. the tail: a heavy's weight settling, low noise into the room and the hall
+    if (power > 0.45) {
+      const g4 = this.env(0.3 * power, t + 0.01, 0.01, 0.3 + power * 0.25, out, 0.6);
+      this.toRoom(g4, 0.6);
+      this.noiseSrc(t, 0.6, this.filter('lowpass', 320, 0.8, g4), 0.5);
     }
     if (counter) {
-      // a counter: a high, bright ping over a sub drop
-      const g = this.env(0.22, t + 0.01, 0.002, 0.6, out, 0.8);
-      this.osc('triangle', 2640, 2600, t, 0.8, g);
-      const s = this.env(0.7, t, 0.005, 0.5, this.buses.sfx);
-      this.osc('sine', 80, 30, t, 0.55, s);
+      // a counter: the Light cracks in them, a dark struck metal (low, inharmonic, short) and a deeper drop
+      const base = 196 + Math.random() * 8;
+      for (const [r, a, d] of [[1, 0.16, 0.7], [2.76, 0.07, 0.45], [5.4, 0.03, 0.3]] as const) {
+        const g = this.env(a, t + 0.006, 0.002, d, out, 0.7);
+        this.osc('sine', base * r, base * r * 0.996, t, d + 0.1, g);
+      }
+      this.sub(t + 0.015, 70, 26, 0.6, 0.7, out, 3, 0.35, 0.4);
     }
     if (power > 0.6) this.duckFor(0.12 + power * 0.1, 0.35);
   }
@@ -187,27 +255,29 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    const g = this.env(0.35 + power * 0.25, t, 0.001, 0.08, out, 0.35);
-    this.noiseSrc(t, 0.1, this.filter('bandpass', 2600, 3, g), 1.4);
-    const g2 = this.env(0.16 + power * 0.08, t, 0.001, 0.18, out, 0.4);
-    this.osc('square', 920, 880, t, 0.2, this.filter('lowpass', 3000, 0.7, g2));
-    const g3 = this.env(0.14, t, 0.001, 0.12, out);
-    this.osc('triangle', 1840, 1790, t, 0.15, g3);
+    // forearms taking it: a dull clack (no ring), the thud through them into the stance, a little of the room
+    const g = this.env(0.34 + power * 0.22, t, 0.001, 0.05 + power * 0.03, out, 0.2);
+    this.toRoom(g, 0.5);
+    this.noiseSrc(t, 0.1, this.filter('bandpass', 1500, 1.6, g), 1.1);
+    const g2 = this.env(0.4 + power * 0.25, t, 0.002, 0.09 + power * 0.06, out, 0.1);
+    this.osc('triangle', 180 + power * 30, 80, t, 0.14, this.filter('lowpass', 900, 0.7, g2));
+    this.sub(t, 85, 45, 0.14 + power * 0.12, 0.45 + power * 0.3, out, 1.8, 0.2, 0.05);
   }
 
   guardBreak(x = 0): void {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    for (let i = 0; i < 9; i++) {
-      const tt = t + i * 0.018 + Math.random() * 0.02;
-      const g = this.env(0.12, tt, 0.001, 0.25 + Math.random() * 0.3, out, 0.7);
-      this.osc('sine', 1800 + Math.random() * 3200, 1700 + Math.random() * 2600, tt, 0.6, g);
+    // the guard shatters: shards, lower and darker than glass, over a heavy drop
+    for (let i = 0; i < 7; i++) {
+      const tt = t + i * 0.02 + Math.random() * 0.02;
+      const g = this.env(0.08, tt, 0.001, 0.2 + Math.random() * 0.25, out, 0.6);
+      this.osc('triangle', 700 + Math.random() * 1600, 600 + Math.random() * 1200, tt, 0.5, this.filter('lowpass', 2600, 0.7, g));
     }
-    const g = this.env(0.6, t, 0.002, 0.35, out, 0.4);
-    this.noiseSrc(t, 0.4, this.filter('highpass', 900, 0.7, g));
-    const s = this.env(0.7, t, 0.003, 0.4, out);
-    this.osc('sine', 110, 38, t, 0.45, s);
+    const g = this.env(0.55, t, 0.002, 0.3, out, 0.4);
+    this.toRoom(g, 0.5);
+    this.noiseSrc(t, 0.4, this.filter('bandpass', 1100, 0.7, g));
+    this.sub(t, 100, 30, 0.55, 0.95, out, 3, 0.4, 0.3);
     this.duckFor(0.3, 0.6);
   }
 
@@ -215,24 +285,28 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    const g = this.env(0.45, t, 0.002, 0.12, out, 0.2);
+    const g = this.env(0.45, t, 0.002, 0.12, out, 0.15);
+    this.toRoom(g, 0.4);
     this.noiseSrc(t, 0.15, this.filter('lowpass', 700, 1, g));
-    const g2 = this.env(0.4, t, 0.002, 0.14, out);
-    this.osc('sine', 180, 90, t, 0.16, g2);
+    this.sub(t, 150, 70, 0.16, 0.5, out, 2, 0.2, 0);
   }
 
   land(hard: boolean, x = 0): void {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    // wet: a splash of filtered noise, then the thud
-    const g = this.env(hard ? 0.5 : 0.2, t, 0.004, hard ? 0.35 : 0.18, out, 0.25);
+    // wet: a splash of filtered noise, then the body meeting the roof
+    const g = this.env(hard ? 0.45 : 0.18, t, 0.004, hard ? 0.32 : 0.16, out, 0.2);
     const f = this.filter('bandpass', 1500, 0.8, g);
-    f.frequency.setValueAtTime(2600, t);
-    f.frequency.exponentialRampToValueAtTime(700, t + 0.3);
+    f.frequency.setValueAtTime(2200, t);
+    f.frequency.exponentialRampToValueAtTime(500, t + 0.3);
     this.noiseSrc(t, 0.4, f);
-    const g2 = this.env(hard ? 0.9 : 0.35, t, 0.003, hard ? 0.3 : 0.12, out, 0.2);
-    this.osc('sine', hard ? 110 : 140, 40, t, hard ? 0.32 : 0.14, g2);
+    if (hard) {
+      const g3 = this.env(0.35, t, 0.003, 0.2, out, 0.3);
+      this.toRoom(g3, 0.6);
+      this.noiseSrc(t, 0.3, this.filter('lowpass', 380, 0.8, g3), 0.6);
+    }
+    this.sub(t, hard ? 90 : 120, hard ? 30 : 45, hard ? 0.38 : 0.14, hard ? 1.0 : 0.4, out, hard ? 3 : 2, hard ? 0.45 : 0.15, 0.15);
   }
 
   step(x = 0): void {
@@ -247,14 +321,16 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    const g = this.env(1.0, t, 0.004, 1.6, out, 0.9);
-    this.osc('sine', 120, 24, t, 1.7, g);
-    const g2 = this.env(0.6, t, 0.002, 0.5, out, 1);
-    this.noiseSrc(t, 0.6, this.filter('lowpass', 2200, 0.7, g2));
-    for (let i = 0; i < 6; i++) {
+    this.sub(t, 85, 22, 1.8, 1.1, out, 3.2, 0.5, 0.9);
+    const g2 = this.env(0.55, t, 0.002, 0.5, out, 1);
+    this.toRoom(g2, 0.5);
+    this.noiseSrc(t, 0.6, this.filter('lowpass', 1400, 0.7, g2));
+    // the Light going out of them: a low struck chord, long into the hall
+    for (let i = 0; i < 5; i++) {
       const tt = t + 0.02 + i * 0.05;
-      const ge = this.env(0.08, tt, 0.002, 1.2, out, 1);
-      this.osc('sine', 880 * [1, 1.5, 2, 2.76, 3, 4.1][i], 870 * [1, 1.5, 2, 2.76, 3, 4.1][i], tt, 1.4, ge);
+      const r = [1, 1.5, 2, 2.76, 3][i];
+      const ge = this.env(0.07, tt, 0.002, 1.4, out, 1);
+      this.osc('sine', 220 * r, 218 * r, tt, 1.5, ge);
     }
     this.duckFor(1.6, 0.15);
     if (this.musicFilter) {
@@ -346,12 +422,12 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    const g = this.env(0.55 * power + 0.2, t, 0.001, 0.25, out, 0.8);
-    this.noiseSrc(t, 0.3, this.filter('highpass', 1600, 0.7, g), 1.4);
-    const g2 = this.env(0.5 * power + 0.2, t, 0.002, 0.3, out, 0.5);
-    this.osc('sine', 220, 50, t, 0.3, g2);
-    const g3 = this.env(0.1, t + 0.01, 0.002, 0.6, out, 1);
-    this.osc('triangle', 2400, 1200, t, 0.6, g3);
+    const g = this.env(0.45 * power + 0.2, t, 0.001, 0.22, out, 0.7);
+    this.toRoom(g, 0.4);
+    this.noiseSrc(t, 0.3, this.filter('bandpass', 1400, 0.6, g), 1.2);
+    this.sub(t, 110, 34, 0.35 + power * 0.2, 0.6 * power + 0.3, out, 2.8, 0.35, 0.4);
+    const g3 = this.env(0.09, t + 0.01, 0.002, 0.6, out, 1);
+    this.osc('triangle', 1200, 600, t, 0.6, this.filter('lowpass', 2200, 0.7, g3));
   }
 
   sparkFizzle(x = 0): void {
@@ -383,10 +459,10 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    const g = this.env(1.0, t, 0.001, 0.3, out, 1);
-    this.noiseSrc(t, 0.35, this.filter('highpass', 700, 0.5, g), 1.7);
-    const g2 = this.env(0.9, t, 0.002, 0.7, out, 0.7);
-    this.osc('sine', 95, 30, t, 0.8, g2);
+    const g = this.env(0.9, t, 0.001, 0.28, out, 1);
+    this.toRoom(g, 0.5);
+    this.noiseSrc(t, 0.35, this.filter('highpass', 500, 0.5, g), 1.5);
+    this.sub(t, 90, 26, 0.9, 1.1, out, 3.4, 0.45, 0.7);
     this.thunder(1, 0.05);
     this.duckFor(0.35, 0.35);
   }
@@ -418,15 +494,51 @@ export class Audio {
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
     const g = this.env(1.0, t, 0.001, 0.22, out, 1);
-    this.noiseSrc(t, 0.3, this.filter('highpass', 900, 0.5, g), 1.8);
-    const g2 = this.env(1.0, t, 0.002, 0.9, out, 0.7);
-    this.osc('sine', 110, 28, t, 1, g2);
+    this.toRoom(g, 0.5);
+    this.noiseSrc(t, 0.3, this.filter('highpass', 700, 0.5, g), 1.6);
+    this.sub(t, 95, 22, 1.1, 1.2, out, 3.6, 0.5, 0.8);
+    // the bolt's ring: struck dark metal, not glass
     for (let i = 0; i < 4; i++) {
-      const ge = this.env(0.1 / (i + 1), t + 0.01, 0.002, 1.2, out, 1);
-      this.osc('sine', 1760 * [1, 2.76, 5.4, 8.93][i], 1700 * [1, 2.76, 5.4, 8.93][i], t, 1.3, ge);
+      const r = [1, 2.76, 5.4, 8.93][i];
+      const ge = this.env(0.12 / (i + 1), t + 0.01, 0.002, 1.2, out, 1);
+      this.osc('sine', 330 * r, 322 * r, t, 1.3, ge);
     }
     this.thunder(1, 0.05);
     this.duckFor(0.8, 0.25);
+  }
+
+  /** a Burst gathers: the air pulled in (a reversed swell), a low drone rising under it */
+  burstGather(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.4, t, 0.1, 0.03, out, 0.5);
+    const bp = this.filter('bandpass', 600, 1.2, g);
+    bp.frequency.setValueAtTime(300, t);
+    bp.frequency.exponentialRampToValueAtTime(2600, t + 0.12);
+    this.noiseSrc(t, 0.16, bp, 1.2);
+    const g2 = this.env(0.35, t, 0.1, 0.05, out, 0.4);
+    this.osc('sawtooth', 48, 96, t, 0.16, this.filter('lowpass', 420, 3, this.shaper(2, g2)));
+    this.duckFor(0.25, 0.4);
+  }
+
+  /** ...and breaks out: the biggest boom in the game that isn't a knockout, the blast through the room and the hall */
+  burstWave(power: number, x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.75 * power + 0.2, t, 0.001, 0.4, out, 0.9);
+    this.toRoom(g, 0.6);
+    const bp = this.filter('bandpass', 2000, 0.6, g);
+    bp.frequency.setValueAtTime(2600, t);
+    bp.frequency.exponentialRampToValueAtTime(240, t + 0.45);
+    this.noiseSrc(t, 0.5, bp, 1);
+    this.sub(t, 80, 24, 1.0, 1.15, out, 3.4, 0.5, 0.8);
+    for (const [f, a] of [[146.8, 0.1], [220, 0.07], [293.7, 0.05]] as const) {
+      const ge = this.env(a, t + 0.01, 0.004, 1.1, out, 1);
+      this.osc('triangle', f, f * 0.98, t, 1.2, this.filter('lowpass', 1600, 0.7, ge));
+    }
+    this.duckFor(0.5, 0.3);
   }
 
   /** announcer stingers: no voice, a chord that says it */

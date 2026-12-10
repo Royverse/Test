@@ -28,10 +28,18 @@ export const TUNE = {
   superBuffer: 30, // STRIKELIGHT, drawn while it can't go yet (stunned, down, mid-dash), waits this long for its moment
   lateralTol: 0.36, trackingTol: 1.1,
   knockdownFrames: 30, getupFrames: 18, getupInvul: 18,
+  sweptVy: 0.042, sweptVu: 0.022, // a sweep's knockdown: about 12 frames off the floor, hardly any travel
   guardMax: 100, guardRegen: 0.3, guardRegenDelay: 45, guardBreakFrames: 46, guardAfterBreak: 45,
   meterMax: 300,
   // Light: what fills it (per point of damage dealt / taken, per point of guard drained) and what it buys
-  meterHit: 0.16, meterHurt: 0.12, meterBlockA: 0.8, meterBlockD: 0.5,
+  // (twice what it was: a round now fills two or three cells, so a power is a choice every exchange, not once a round)
+  meterHit: 0.3, meterHurt: 0.22, meterBlockA: 1.4, meterBlockD: 0.9,
+  // and it gathers on its own while the fight is on (a cell in about 25 seconds), faster walking in; a round opens with
+  // a cell already lit
+  meterTrickle: 0.065, meterWalk: 0.05, meterStart: 100,
+  // Burst: two cells while being hit or blocking (in a combo, in the air, under pressure). Untouchable for all of it;
+  // the shockwave breaks out on frame burstWave and throws anyone within burstR off; it ends level (both free at once)
+  burstCost: 200, burstFrames: 30, burstWave: 7, burstR: 1.75, burstPush: 0.16, burstStun: 24,
   flashCost: 100, flashWindow: 20, flashVanish: 14, flashRecover: 8, flashStrikeFrom: 3, flashBehind: 0.7, fadeDist: 2.6,
   sparkV: 0.105, sparkLife: 44, sparkR: 0.2, // the Lantern Spark: metres a frame, frames in flight, its radius
   stormDelay: 28, stormR: 0.62, // the Stormcall: frames from the ring to the lightning, the ring's radius
@@ -97,7 +105,7 @@ function resetRound(m: Match): void {
   for (const f of m.f) {
     const keepMeter = f.meter;
     Object.assign(f, newFighter(f.id, f.char));
-    f.meter = keepMeter;
+    f.meter = Math.max(keepMeter, TUNE.meterStart);
     f.px = f.id === 0 ? -TUNE.startGap / 2 : TUNE.startGap / 2;
     f.facing = f.id === 0 ? 1 : -1;
   }
@@ -195,6 +203,9 @@ function think(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
   if (inp.strike) { f.buf = inp.strike; f.bufF = TUNE.buffer; f.bufRefine = 0; }
   if (hadRefine && !applyRefine(f, hadRefine) && f.bufF > 0) f.bufRefine = hadRefine;
   armStrikelight(f, inp);
+  if (canBurst(m, f)) startBurst(m, f);
+  // the Light gathers on its own while the fight is on
+  if (m.phase === PH.FIGHT && f.st !== ST.BURST) f.meter = Math.min(TUNE.meterMax, f.meter + TUNE.meterTrickle);
   f.sinceBlock++;
   if (f.sinceBlock > TUNE.guardRegenDelay && f.guard < TUNE.guardMax) f.guard = Math.min(TUNE.guardMax, f.guard + TUNE.guardRegen);
 
@@ -289,6 +300,13 @@ function think(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
     case ST.WIN:
       f.vu = 0;
       break;
+    case ST.BURST:
+      // the Light breaks out of them: they hang where they are (in the air, they drift down), then are free
+      f.vu = 0; f.vw = 0;
+      if (f.py > 0) f.vy -= TUNE.gravity;
+      if (f.stF === TUNE.burstWave) burstWave(m, f, o);
+      if (f.stF >= TUNE.burstFrames && f.py <= 0) neutral(m, f, o, inp);
+      break;
     case ST.CRUMPLE:
       // they stagger, sink to their knees and fold to the floor; if nothing else lands, it ends as a knockdown
       f.vu *= TUNE.stunDecay;
@@ -319,6 +337,43 @@ function dashWay(act: number, facing: number): number {
   if (act === ACT.DASH_R) return facing > 0 ? 1 : -1;
   if (act === ACT.DASH_L) return facing < 0 ? 1 : -1;
   return 0;
+}
+
+/** A Burst: a power drawn (Spark or Stormcall) while being hit, juggled, crumpled or blocking, with two cells lit. */
+function canBurst(m: Match, f: Fighter): boolean {
+  if (m.phase !== PH.FIGHT || f.bufF <= 0 || f.meter < TUNE.burstCost || f.hp <= 0) return false;
+  const st = f.st;
+  if (st !== ST.HITSTUN && st !== ST.BLOCKSTUN && st !== ST.AIR && st !== ST.CRUMPLE) return false;
+  const c = decodeStrike(f.buf);
+  return c.kind === SK.SUPER && (c.speed === POWER.SPARK || c.speed === POWER.STORM);
+}
+
+function startBurst(m: Match, f: Fighter): void {
+  f.meter -= TUNE.burstCost;
+  endCombo(f);
+  setState(f, ST.BURST);
+  f.vu = 0; f.vw = 0; f.vy = f.py > 0.01 ? 0.03 : 0; f.crouch = 0; f.guarding = 0; f.stun = 0;
+  f.buf = 0; f.bufF = 0; f.supF = 0; f.bufRefine = 0;
+  f.invul = TUNE.burstFrames + 2;
+  m.events.push({ t: 'burst', p: f.id, x: f.px, z: f.pz });
+  m.hitstop = Math.max(m.hitstop, 6);
+}
+
+/** the shockwave: whoever is close (and can be touched) is thrown off, out of whatever they were doing */
+function burstWave(m: Match, f: Fighter, o: Fighter): void {
+  const d = du(m, f, o), away = d >= 0 ? 1 : -1;
+  const nx = m.az, nz = -m.ax;
+  const lateral = abs((o.px - f.px) * nx + (o.pz - f.pz) * nz);
+  const touchable = o.invul === 0 && !ghost(o) && o.st !== ST.KO && o.st !== ST.WIN && o.st !== ST.KNOCKDOWN &&
+    o.st !== ST.GETUP && o.st !== ST.GRABBED && o.st !== ST.THROW && o.st !== ST.BURST;
+  const hit = touchable && abs(d) < TUNE.burstR && lateral < 1;
+  if (hit) {
+    if (o.py > 0.01) { setState(o, ST.AIR); o.vy = Math.max(o.vy, 0.05); o.vu = away * 0.06; o.juggle = Math.max(o.juggle, 3); }
+    else { setState(o, ST.HITSTUN); o.stun = TUNE.burstStun; o.vu = away * TUNE.burstPush; }
+    o.crouch = 0; o.guarding = 0; o.buf = 0; o.bufF = 0; o.chargeF = 0;
+  }
+  m.events.push({ t: 'burstWave', p: f.id, x: f.px, z: f.pz, hit });
+  m.hitstop = Math.max(m.hitstop, hit ? 10 : 4);
 }
 
 /** Vanish into light: invulnerable while gone, back a moment later behind them (or, for a Fade, well away). */
@@ -408,7 +463,7 @@ function neutral(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
     if (f.st !== ST.WALK) setState(f, ST.WALK);
     f.walk = intent * f.facing; // + = forward
     f.guarding = inp.hold && !toward ? 1 : 0;
-    if (toward) f.meter = Math.min(TUNE.meterMax, f.meter + 0.02);
+    if (toward) f.meter = Math.min(TUNE.meterMax, f.meter + TUNE.meterWalk);
   } else {
     f.vu = 0; f.walk = 0;
     if (f.st !== ST.IDLE) setState(f, ST.IDLE);
@@ -822,7 +877,9 @@ function applyHit(m: Match, h: PendingHit): void {
     launch = true;
   } else if (mv.knockdown) {
     setState(d, ST.AIR);
-    d.vy = 0.062; d.vu = away * 0.045; d.py = 0.01; d.juggle = 2;
+    // a sweep takes the legs from under them: a short, low drop where they stood, not a launch
+    const swept = lvl === LV.LOW;
+    d.vy = swept ? TUNE.sweptVy : 0.062; d.vu = away * (swept ? TUNE.sweptVu : 0.045); d.py = 0.01; d.juggle = 2;
     kd = true;
   } else if ((counter || punish) && heavy && mv.kind !== 'super') {
     // a heavy read: they stagger and fold, hittable all the way down (once a combo: they were attacking, so it's a

@@ -102,7 +102,7 @@ describe('Roy', () => {
     expect(ev).toContain('hit');
     expect(ev).toContain('knockdown');
     expect(freeze).toBeGreaterThanOrEqual(30);
-    expect(m.f[0].meter).toBeLessThan(5);
+    expect(m.f[0].meter).toBeLessThan(15); // spent (and the trickle since)
     expect(m.f[1].hp).toBeLessThan(ROSTER[0].hp - 200);
     // he stays where he stood: it is the arrow that travels
     expect(m.f[0].px).toBeLessThan(-2.0);
