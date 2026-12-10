@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-09",
+  "built": "2026-12-10",
   "quick": false,
   "ranges": {
     "lightmap": 6,
@@ -55,16 +55,16 @@
       "bytes": 53592
     },
     "roy.glb": {
-      "tris": 14834,
+      "tris": 14835,
       "meshes": {
         "torso.001": 13325,
         "RoyEyeLLow": 396,
         "RoyEyeRLow": 396,
-        "rim1.001": 599,
+        "rim1.001": 600,
         "lens1.001": 118
       },
-      "bytes": 3055180
+      "bytes": 3046872
     }
   },
-  "totalBytes": 9168862
+  "totalBytes": 9160554
 }
