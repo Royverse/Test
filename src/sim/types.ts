@@ -10,6 +10,7 @@ export const ST = {
   ATTACK: 9, HITSTUN: 10, BLOCKSTUN: 11, AIR: 12, KNOCKDOWN: 13, GETUP: 14,
   THROW: 15, GRABBED: 16, TECH: 17, GUARDBREAK: 18, KO: 19, WIN: 20,
   FLASH: 21, // Flashstep / Fade: vanished into light, then reappearing
+  CRUMPLE: 22, // a heavy that landed as a counter or a punish: they stagger, sink to their knees and fold to the floor
 } as const;
 export type State = (typeof ST)[keyof typeof ST];
 export const STATE_NAME = Object.keys(ST) as (keyof typeof ST)[];
@@ -39,6 +40,9 @@ export interface Fighter {
   atkX: number; atkZ: number; // the attack's direction in the world (set at startup; tracking moves re-aim)
   crouch: number; // 1 while crouching
   guarding: number; // 0 none, 1 standing guard, 2 crouch guard
+  guardF: number; // frames since the guard was last set (pressed, or switched to this height): under TUNE.perfectWindow, a Perfect Guard
+  guardV: number; // the guard that guardF counts from
+  held: number; // 1 while the guard (a body thumb, back, a stick) was held last frame: a fresh press restarts guardF
   juggle: number; // juggle hits taken in the current combo
   comboHits: number; comboDmg: number;
   buf: number; bufF: number; // buffered strike command and frames it stays alive
@@ -94,7 +98,11 @@ export interface MatchConfig {
 export type SimEvent =
   | { t: 'start'; p: number; move: number }
   | { t: 'refine'; p: number; move: number; how: 'heavy' | 'hook' }
-  | { t: 'hit'; a: number; d: number; move: number; level: number; dmg: number; counter: boolean; back: boolean; x: number; y: number; z: number; power: number; launch: boolean; kd: boolean; ko: boolean; combo: number }
+  | { t: 'hit'; a: number; d: number; move: number; level: number; dmg: number; counter: boolean; back: boolean; x: number; y: number; z: number; power: number; launch: boolean; kd: boolean; ko: boolean; combo: number;
+      /** it caught them recovering from a strike (a whiff, or one they had blocked) */
+      punish: boolean;
+      /** a heavy counter or punish: they crumple */
+      crumple: boolean }
   | { t: 'flash'; p: number; dir: number; x: number; z: number; tx: number; tz: number }
   | { t: 'appear'; p: number; x: number; z: number }
   | { t: 'super'; p: number }
@@ -103,7 +111,9 @@ export type SimEvent =
   | { t: 'sparkEnd'; p: number; x: number; z: number; how: 'hit' | 'block' | 'fizzle' | 'clash' }
   | { t: 'storm'; p: number; x: number; z: number; move: number }
   | { t: 'stormStrike'; p: number; x: number; z: number; hit: boolean }
-  | { t: 'block'; a: number; d: number; move: number; level: number; x: number; y: number; z: number; power: number }
+  | { t: 'block'; a: number; d: number; move: number; level: number; x: number; y: number; z: number; power: number;
+      /** guarded within TUNE.perfectWindow of the guard going up: no chip, no drain, and the turn is theirs */
+      perfect: boolean }
   | { t: 'guardbreak'; p: number; x: number; y: number; z: number }
   | { t: 'whiff'; p: number; move: number }
   | { t: 'jump'; p: number } | { t: 'land'; p: number; hard: boolean }

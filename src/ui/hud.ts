@@ -1,6 +1,7 @@
 // The fight HUD, in the DOM over the canvas: two health bars with a chip trail that drains after the hit, a guard
-// shield under each, round pips, the clock, combo counters on each side, callouts (COUNTER, GUARD BREAK) and the
-// announcer. Under each guard shield, three cells of Light; when the player's Light is full a bolt button rises at the
+// shield under each, round pips, the clock, combo counters on each side with the grade each combo earned, callouts
+// (COUNTER, PUNISH, CRUMPLE, PERFECT GUARD, GUARD BREAK) and the announcer. In training, the trial under way and the
+// frame advantage of the last strike. Under each guard shield, three cells of Light; when the player's Light is full a bolt button rises at the
 // bottom of the screen (tap it, or draw a bolt). The first time each power is in reach a one-line coach mark says how
 // to use it, once per device. It reads the sim's numbers each frame; it never writes to the sim.
 import type { Match } from '../sim/types';
@@ -42,7 +43,7 @@ const COACH: Record<string, Record<InputDevice, string>> = {
 interface Side {
   root: HTMLElement; fill: HTMLElement; chip: HTMLElement; guard: HTMLElement; pips: HTMLElement[]; name: HTMLElement;
   light: HTMLElement; cells: HTMLElement[]; lightShown: number;
-  combo: HTMLElement; comboN: HTMLElement; comboD: HTMLElement; callout: HTMLElement;
+  combo: HTMLElement; comboN: HTMLElement; comboD: HTMLElement; callout: HTMLElement; grade: HTMLElement; gradeT: number;
   shown: number; chipV: number; chipHold: number; comboT: number; lastHp: number; shake: number;
 }
 
@@ -96,8 +97,9 @@ export class Hud {
       const comboD = h('em');
       combo.append(comboN, h('span', '', 'HITS'), comboD);
       const callout = h('div', `hud-callout p${i + 1}`);
-      this.root.append(combo, callout);
-      this.sides.push({ root, fill, chip, guard, pips, name, light, cells, lightShown: 0, combo, comboN, comboD, callout, shown: 1, chipV: 1, chipHold: 0, comboT: 0, lastHp: -1, shake: 0 });
+      const grade = h('div', `hud-grade p${i + 1}`);
+      this.root.append(combo, callout, grade);
+      this.sides.push({ root, fill, chip, guard, pips, name, light, cells, lightShown: 0, combo, comboN, comboD, callout, grade, gradeT: 0, shown: 1, chipV: 1, chipHold: 0, comboT: 0, lastHp: -1, shake: 0 });
       if (i === 0) {
         this.timer = h('div', 'hud-timer', '60');
         top.append(this.timer);
@@ -122,8 +124,56 @@ export class Hud {
     };
     this.sparkBtn = pw('spark', SPARK_SVG, 'SPARK', 1);
     this.stormBtn = pw('storm', STORM_SVG, 'STORM', 2);
-    this.root.append(top, this.pauseBtn, annWrap, this.boltBtn, this.sparkBtn, this.stormBtn, this.coachEl);
+    this.trialEl = h('div', 'hud-trial');
+    this.trialEl.innerHTML = `<div class="hud-trial-head"><b></b><span></span></div><ol></ol><p></p>
+      <div class="hud-trial-btns"><button data-t="show">SHOW ME</button><button data-t="reset">RESET</button><button data-t="next">NEXT</button></div>`;
+    this.trialEl.addEventListener('pointerdown', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      this.onTrial(b.dataset.t as 'show' | 'reset' | 'next');
+    });
+    this.advEl = h('div', 'hud-adv');
+    this.root.append(top, this.pauseBtn, annWrap, this.boltBtn, this.sparkBtn, this.stormBtn, this.coachEl, this.trialEl, this.advEl);
     parent.append(this.root);
+  }
+
+  // ---------------------------------------------------------------- training: trials and frame advantage
+  private trialEl: HTMLElement;
+  private advEl: HTMLElement;
+  onTrial: (what: 'show' | 'reset' | 'next') => void = () => {};
+
+  /** the trial under way: its name, its steps (how each is drawn) with the ones done ticked, and its state */
+  trial(t: { name: string; index: string; note: string; steps: string[]; done: number; state: 'try' | 'demo' | 'clear'; cleared: boolean } | null): void {
+    this.trialEl.classList.toggle('on', !!t);
+    if (!t) return;
+    (this.trialEl.querySelector('.hud-trial-head b') as HTMLElement).textContent = t.name;
+    (this.trialEl.querySelector('.hud-trial-head span') as HTMLElement).textContent = t.index + (t.cleared ? ' · ✓' : '');
+    const ol = this.trialEl.querySelector('ol') as HTMLElement;
+    const html = t.steps.map((st, i) => `<li class="${i < t.done ? 'done' : i === t.done ? 'next' : ''}">${st}</li>`).join('');
+    if (ol.innerHTML !== html) ol.innerHTML = html;
+    (this.trialEl.querySelector('p') as HTMLElement).textContent = t.state === 'demo' ? 'Watch: this is the timing.' : t.state === 'clear' ? 'Clear! Again, or NEXT.' : t.note;
+    this.trialEl.classList.toggle('demo', t.state === 'demo');
+    this.trialEl.classList.toggle('clear', t.state === 'clear');
+  }
+
+  /** how far ahead (+) or behind (−) your last strike left you, in frames, once you both can act again */
+  advantage(kind: 'hit' | 'block' | null, frames = 0): void {
+    if (!kind) { this.advEl.classList.remove('on'); return; }
+    this.advEl.innerHTML = `<span>ON ${kind.toUpperCase()}</span><b class="${frames > 0 ? 'plus' : frames < 0 ? 'minus' : ''}">${frames > 0 ? '+' : frames < 0 ? '−' : '±'}${Math.abs(frames)}</b>`;
+    this.advEl.classList.add('on');
+  }
+
+  /** a finished combo's grade beside its counter: NICE, SHARP, SURGE, OVERLOAD, STRIKELIGHT */
+  grade(p: number, tier: number, word: string, dmg: number): void {
+    const s = this.sides[p];
+    s.grade.innerHTML = `<b>${word}</b><span>${Math.round(dmg)} dmg</span>`;
+    s.grade.className = `hud-grade p${p + 1} t${tier}`;
+    void s.grade.offsetWidth;
+    s.grade.classList.add('in');
+    s.gradeT = 1.6 + tier * 0.15;
+    // the counter stays up while its grade is read
+    s.comboT = Math.max(s.comboT, 1.2);
   }
 
   setNames(a: string, b: string): void {
@@ -153,6 +203,12 @@ export class Hud {
     void this.coachEl.offsetWidth;
     this.coachEl.classList.add('in');
     this.coachT = 5.5;
+  }
+
+  /** take down a tip still showing from the last fight (a new fight, or a trial, starts clean) */
+  clearCoach(): void {
+    this.coachT = 0;
+    this.coachEl.classList.remove('in');
   }
 
   callout(p: number, text: string, kind = ''): void {
@@ -218,6 +274,7 @@ export class Hud {
       s.shake = Math.max(0, s.shake - dt * 6);
       s.root.style.setProperty('--shake', s.shake.toFixed(3));
       if (s.comboT > 0) { s.comboT -= dt; if (s.comboT <= 0) s.combo.classList.remove('in'); }
+      if (s.gradeT > 0) { s.gradeT -= dt; if (s.gradeT <= 0) s.grade.classList.remove('in'); }
     }
     const secs = m.cfg.training ? -1 : Math.ceil(m.timer / 60);
     if (secs !== this.lastTimer) {

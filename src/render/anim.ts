@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { ST, LV, PH, type Fighter, type Match } from '../sim/types';
 import { moveOf } from '../fighters';
+import { TUNE } from '../sim/match';
 import type { MoveDef, MotionStyle } from '../fighters/types';
 import { newPose, type Pose, type Euler3 } from './rig';
 import { kick, newKickOut, type KickOut } from './kick';
@@ -115,6 +116,8 @@ export class Animator {
   private lieBlend = new Sp();
   private lastHitDir = 1;
   private shakeT = 0;
+  /** a Perfect Guard: the guard snaps out to meet the blow, then settles (1 → 0 over a quarter second) */
+  private deflectT = 0;
   private walkPhase = 0;
   private koFade = 0;
   private kickOut = newKickOut();
@@ -150,8 +153,9 @@ export class Animator {
     return { tip: null, limb: null, yaw: 0, lean: 0, roll: 0, shift: new THREE.Vector3(), spin: 0, other: null, stretch: 1, glow: 0, phase: null, level: 0, smear: 0, heavy: false, hook: false, kind: null, kick: null, clip: null };
   }
 
-  /** a hit landed on this fighter: kick the springs (power 0..1, level 0..4) */
-  impact(power: number, level: number, blocked: boolean): void {
+  /** a hit landed on this fighter: kick the springs (power 0..1, level 0..4); a perfect guard meets it instead */
+  impact(power: number, level: number, blocked: boolean, perfect = false): void {
+    if (perfect) { this.deflectT = 1; this.chest[0].v += 3; this.root.z.v += 0.4; this.shakeT = 0.5; return; }
     const k = (blocked ? 0.35 : 1) * this.mo.impact;
     this.root.z.v -= (0.6 + power * 1.4) * k;
     if (level === LV.HIGH || level === LV.OVERHEAD) { this.head[0].v -= (6 + power * 10) * k; this.chest[0].v -= (2 + power * 3) * k; }
@@ -296,6 +300,12 @@ export class Animator {
         if (st === ST.BLOCKSTUN) {
           C[0] -= 0.07 * k; shift.z -= 0.04 * k;
           if (!crouch) { gL.copy(lv(0.22, 1.47, 0.05)); gR.copy(lv(0.14, 1.47, -0.06)); }
+          if (this.deflectT > 0) {
+            // the forearms drive out and apart, turning the blow aside, the chest leaning into it
+            const d = smooth(this.deflectT);
+            gL.add(lv(0.16 * d, 0.04 * d, 0.14 * d)); gR.add(lv(0.18 * d, 0.06 * d, -0.16 * d));
+            C[0] += 0.14 * d; shift.z += 0.05 * d; eL.set(0.9, -0.5, -0.2).normalize(); eR.set(-0.9, -0.5, -0.2).normalize();
+          }
         } else {
           const mvh = f.lastHitBy >= 0 ? moveOf(o.char, f.lastHitBy) : null;
           const lvl = mvh ? mvh.level : LV.MID;
@@ -319,6 +329,21 @@ export class Animator {
         C[0] -= 0.32 * k; H[0] -= 0.1 * k; rootY -= 0.05 * k; headPitch = -0.35 * k; C[2] += wob;
         gL.lerp(lv(0.05, 1.78, 0.42), k); gR.lerp(lv(-0.05, 1.72, -0.45), k);
         eL.set(1, 0, -0.4).normalize(); eR.set(-1, 0, -0.4).normalize();
+        break;
+      }
+      case ST.CRUMPLE: {
+        // a heavy read: the guard falls away, they stagger and sway, then fold forward onto their knees (from
+        // TUNE.crumpleKneel, when the sim's hurtbox drops: a high passes over the head from then on)
+        const s = smooth(clamp01(f.stF / 16));
+        const kneel = smooth(clamp01((f.stF - TUNE.crumpleKneel + 8) / 10));
+        const sway = Math.sin(time * 5.5 + f.id) * 0.07 * (1 - kneel) * s;
+        rootY -= 0.07 * s + 0.4 * kneel;
+        C[0] += 0.22 * s + 0.3 * kneel; S[0] += 0.1 * s + 0.12 * kneel; H[0] += 0.08 * s + 0.3 * kneel;
+        C[2] += sway; H[2] -= sway * 0.5; shift.z -= 0.05 * s * (1 - kneel);
+        headPitch = 0.3 * s + 0.25 * kneel;
+        gL.lerp(lv(0.28, 1.0 - 0.32 * kneel, 0.18), s); gR.lerp(lv(0.22, 0.96 - 0.32 * kneel, -0.14), s);
+        eL.set(0.7, -1, 0).normalize(); eR.set(-0.7, -1, 0).normalize();
+        stanceScale = 1 + 0.2 * kneel;
         break;
       }
       case ST.TECH: {
@@ -449,6 +474,7 @@ export class Animator {
     // hitstop: the one being hit shakes, the attacker holds
     if (this.shakeT > 0) {
       this.shakeT = Math.max(0, this.shakeT - dt * (frozen ? 2 : 8));
+      this.deflectT = Math.max(0, this.deflectT - dt * 4);
       if (frozen) this.out.rootOffset.set(Math.sin(time * 190) * 0.018 * this.shakeT, 0, Math.sin(time * 150) * 0.012 * this.shakeT);
     }
     this.out.strike = sk;

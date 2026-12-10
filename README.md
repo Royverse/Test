@@ -2,7 +2,7 @@
 
 *Your thumb draws the strike.* A phone-first 3D fighting game for the browser: two thumbs, landscape. The left thumb steers the body like a trackpad; the right thumb's stroke starts a strike the moment its direction is clear, and the rest of the stroke shapes it.
 
-M1, the feel slice: two fighters, Vela the Lantern Dancer and Roy the Technomancer, on the Upper Ward rooftop, against a bot that reacts on a human delay. Pick yours on the title screen.
+M2, reads and reasons to come back: two fighters, Vela the Lantern Dancer and Roy the Technomancer, on two stages, against bots that react on a human delay. On top of the fight: Perfect Guards, PUNISHes and crumples; combo grades; **The Climb** (five bouts to ECHO, your own shadow); **Combo Trials** with a frame-exact SHOW ME; and a profile with levels, fighter mastery, cosmetic unlocks and three daily challenges. Nothing is random and nothing is for sale. Why each piece is there: [docs/RESEARCH_FIGHT.md](docs/RESEARCH_FIGHT.md).
 
 ## Play
 
@@ -18,6 +18,7 @@ URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw cal
 | `src/fighters` | move data, one file per fighter |
 | `src/input` | thumbs, keys, pads → one input per frame |
 | `src/ai` | bots (same input layer) and headless self-play |
+| `src/meta` | combo grades, the profile and XP, daily challenges, the Climb, combo trials: pure, tested, no DOM |
 | `src/render` | stage, fighters, procedural animation, effects, camera, post |
 | `src/audio`, `src/ui` | synthesised sound; HUD, touch overlay, menus |
 | `tools/blender` | headless Blender scripts that build every 3D asset and the key art |
@@ -30,13 +31,13 @@ URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw cal
 | Command | Does |
 |---|---|
 | `npm run dev` / `build` / `preview` | develop, build to `dist/`, serve the build |
-| `npm test` | Vitest: sim determinism, frame data, gestures, Light powers |
+| `npm test` | Vitest: sim determinism, frame data, gestures, Light powers, reads, progression, and a solver that proves every combo trial can be done |
 | `npm run assets` | rebuild every 3D asset in Blender and render the loading screen's key art, optimise to meshopt + KTX2 + WebP, check budgets (`-- --quick` for fast previews, `-- --only vela,rooftop,keyart`) |
 | `npm run clips` | retarget the CMU motion capture takes onto Vela → `src/render/clips.gen.json` |
 | `npm run moves` | regenerate `docs/MOVES.md` from the move data |
 | `npm run balance` | 1,200+ bot matches: side balance and bot ladder → `docs/BALANCE.md` |
-| `npm run e2e` | the build in Chromium at 844×390: loads, browser/Node determinism, gestures, pause, a full match |
-| `npm run shots` | phone screenshots of title, fight, tell, hit and KO → `docs/shots/` |
+| `npm run e2e` | the build in Chromium at 844×390: loads, browser/Node determinism, gestures, pause, a full match, XP saved, trials and SHOW ME, a bout of the Climb |
+| `npm run shots` | phone screenshots of title, fight, tell, hit, KO, results, trials → `docs/shots/` |
 | `npm run report` | draw calls, triangles and download size against the budgets → `docs/PERF.md` |
 | `npm run gates` | all of the above that gate a merge |
 

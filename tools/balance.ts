@@ -80,6 +80,13 @@ for (const r of mirror) {
   const f = (k: string) => ((r.tally[k] ?? 0) / rounds).toFixed(2);
   md.push(`| ${r.label} | ${f('flashstep')} | ${f('fade')} | ${f('spark')} | ${f('sparkHit')} | ${f('storm')} | ${f('stormHit')} | ${f('super')} | ${f('superHit')} | ${f('backHit')} |`);
 }
+md.push('', '## Reads', '', 'How often the reads that pay come up in mirror matches, per round (both fighters together). Not a gate: a check that a crumple stays an event (about one a round) and that Perfect Guards grow with the bot\'s level.', '');
+md.push('| Matchup | Counters | Punishes | Crumples | Perfect Guards |', '|---|---:|---:|---:|---:|');
+for (const r of mirror) {
+  const rounds = Math.max(1, r.tally.rounds ?? 0);
+  const f = (k: string) => ((r.tally[k] ?? 0) / rounds).toFixed(2);
+  md.push(`| ${r.label} | ${f('counter')} | ${f('punish')} | ${f('crumple')} | ${f('perfect')} |`);
+}
 md.push('');
 const out = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../docs/BALANCE.md');
 fs.writeFileSync(out, md.join('\n'));

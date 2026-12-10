@@ -82,8 +82,29 @@ Every strike lights its limb during startup and shows its height above it, in co
 - Guard is a shield that drains on block and regenerates after a pause. Break it and the fighter reels.
 - Combos scale down and juggle gravity gets heavier with every hit, so every combo ends.
 - Counter hits (hitting a strike's startup) do 1.2× damage and more stun.
+- **PUNISH.** A hit on a fighter stuck in a strike's recovery (it missed, or it was blocked) is a punish: 1.2× damage and 8 extra frames of stun. A counter is out-timing them; a punish is making them pay.
+- **Crumple.** A heavy that lands as a counter or a punish crumples them: they stagger where they stand, sink to their knees and fold to the floor over a second, and can be hit the whole way. Once per combo.
+- **Perfect Guard.** Start the guard (put the thumb down, press back, or switch height) within 5 frames of a hit and it is perfect: no chip, no guard drain, a little shield back, a quarter cell of Light, and 8 frames taken off the attacker's advantage, so a "safe" string becomes your turn. Holding guard all the time never earns one; lifting the thumb to try for one leaves you open.
 - The last hit of a round plays in slow motion; the camera circles the fallen fighter.
 - Frame data lives in `src/fighters/*.ts`. Advantage is computed, never typed: see [MOVES.md](MOVES.md).
+
+## Modes
+
+On the title screen, under FIGHT:
+
+- **FIGHT.** A best of three against a bot, levels 1 to 5, on either stage.
+- **THE CLIMB.** Five bouts in a row against bots of level 1 to 5, alternating stages, ending at **ECHO**: your own fighter at full strength, in a cold pale violet that is neither fighter's colour nor any tell's. One loss ends the run. Each bout scores its level, the health you kept, perfect rounds, style and speed; a clear adds 2,500. The best run is kept per fighter.
+- **TRIALS.** Six combo routes per fighter, from the tap string to launch-and-juggle, a PUNISH that crumples into a string, a Flashstep to the back of a dummy that has just missed, and a string cashed into the super. The steps tick as they land; a wrong strike or a dropped combo starts it again. **SHOW ME** plays the route on screen from the same sim, frame for frame. Where a trial needs the dummy to miss, it misses on a script, the same every attempt. A test solves every trial, so none ships impossible.
+- **TRAINING.** The bot stands still; health and Light refill whenever the fight is quiet. After each of your hits or blocks, the frame advantage shows (+3 on hit, −6 on block), so you can see what is safe.
+
+## Progression: nothing to buy, nothing random
+
+Every match earns XP, line by line on the results screen: the match, the win (more against a stronger bot), rounds, perfect rounds, style (from the combo grades), Perfect Guards, Climb bouts and challenges. XP fills the player level and the fighter's **mastery** (to 10). The next unlock and the XP to it are always on screen.
+
+- **Unlocks** are cosmetic only: four colourways per fighter (Vela: Violet, Crimson at mastery 2, Sapphire at 4, Indigo Night at 7; Roy: Arc Blue, Hot Crimson, Ultraviolet, Deep Red at the same steps) and fourteen titles (Contender, Untouchable for 25 Perfect Guards, Merciless for 25 PUNISHes, Living Lightning for a STRIKELIGHT grade, Stormborn for clearing the Climb, Student of the String for every trial of a fighter, and more). A new player and a veteran fight on equal terms.
+- **Daily challenges.** Three a day, the same for everyone on that date (picked from the date, not at random), each with its XP shown. They count in any mode except Training and expire quietly at midnight: no streak to lose, no timer, no reminder.
+- **Records.** Best combo, best grade, best Climb run, highest bot beaten, Perfect Guards and PUNISHes in all. A record broken is called out on the results screen.
+- The profile lives on the device (`localStorage`), in one versioned record. It never leaves it.
 
 ## Fighters
 
@@ -123,6 +144,9 @@ Picked on the title screen, next to the bot level.
 - Strikes move like a fighter's: the jab, the cross, the lunging cross, the body blow and the kicks play motion capture of real boxing and martial-arts takes, fitted to the frame data (D27). Hooks keep the elbow bent and up at fist height, uppercuts keep it under the fist, and the free hand stays at the chin (D35).
 - Every fast move leaves afterimages: rim-lit copies of her pose that fade behind her on dashes, slips, Flashsteps, the Comet Spin and STRIKELIGHT. Dashes load, lean and brake; backdashes hop; water sprays from her feet.
 - A Lantern Spark lights the floor as it passes and bursts in a spray of embers; two Sparks meeting go off together. A Stormcall sends a bolt up from her hand; the runes close in round them, and the lightning lands with a flash, thunder and a ring across the roof.
+- **Combo grades.** A finished combo of three hits or more (or 200 damage) is graded beside its fighter: **NICE, SHARP, SURGE, OVERLOAD, STRIKELIGHT**, by damage, length, variety and how it started (counter, punish, crumple, the back, the super). The tap string grades SHARP; a PUNISH into a crumple combo grades SURGE.
+- A **PUNISH** has its own callout and a lower, harder crack. A **crumple** slows the screen for a breath (the renderer only; the sim keeps its 60 Hz) while they fold.
+- A **Perfect Guard** stops time for 12 frames, as long as the heaviest strike's: a ring of gold-white light where it was met, the guard snapping outward, a bell, and a callout.
 - A STRIKELIGHT is the whole storm at once: time stops, the screen drains of colour, a bolt comes down into her, thunder rolls; then a jagged streak of light through the opponent, a white flash and the biggest hit in the game.
 
 ## Rating

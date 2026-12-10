@@ -1,5 +1,5 @@
-// npm run shots: phone-landscape screenshots of the moments that matter (title, a fight, a hit, a knockout) into
-// docs/shots/, at a phone's pixel density. Uses the production build (npm run build first).
+// npm run shots: phone-landscape screenshots of the moments that matter (title, a fight, a hit, a knockout, the
+// results, the trials) into docs/shots/, at a phone's pixel density. Uses the production build (npm run build first).
 import fs from 'node:fs';
 import path from 'node:path';
 import { serve, openGame, frames, sl, ROOT } from './harness';
@@ -45,6 +45,28 @@ try {
   await sl(page, 'sl.hold(false)');
   await frames(page, 90);
   await shot('7-ko-orbit');
+  // the results: XP counted up line by line (the reveal runs on real time, so wait for it)
+  await sl(page, "sl.until('matchEnd', 60 * 60 * 10)");
+  await sl(page, 'sl.setTime(1e5)');
+  await frames(page, 3);
+  await page.waitForTimeout(4000);
+  await frames(page, 10);
+  await shot('8-results');
+  // the trials sheet, then a trial's SHOW ME mid-route (Vela's PUNISH into a crumple)
+  await page.click('.results [data-a="quit"]');
+  await frames(page, 5);
+  await page.click('[data-a="trials"]');
+  await frames(page, 10);
+  await shot('9-trials');
+  await page.click('.trial-card >> nth=3');
+  await sl(page, "sl.until('fight', 400)");
+  await sl(page, 'sl.showMe()');
+  for (let i = 0; i < 80; i++) {
+    await sl(page, 'sl.fastForward(2)');
+    if (((await sl<{ done: number } | null>(page, 'sl.trial'))?.done ?? 0) >= 2) break;
+  }
+  await frames(page, 12);
+  await shot('10-trial');
   if (errors.length) console.log('console errors:', errors.slice(0, 5));
 } finally {
   await browser.close();

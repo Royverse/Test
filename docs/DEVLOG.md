@@ -195,3 +195,33 @@ Roy asked for his model in his Cape Town game too, restyled to fit that world, a
 Cape Town takes it from there (docs/roy.md there). He walks the city in Free roam as `?as=roy`.
 
 The fighter's body, hands, rig, motion, sim, frame data and every replay are unchanged; only his face's shape and colours moved.
+
+## 2026-12-10: Reads, trials and the Climb (M2)
+
+Roy found the fight basic: the models, the movement and the actions all felt unrefined. He asked for research into what makes fighting satisfying, how combos should be taught and done, and what brings players back, then for that to be built properly and shipped. The research and its sources are in [RESEARCH_FIGHT.md](RESEARCH_FIGHT.md). The decisions are D39–D44.
+
+**What the research said was missing.** The hit feel was already strong (hit stop, sound and camera: D35). What it lacked was *contrast*: the best moments looked like every other hit. The defender had a button but no skill. Reads weren't named or paid. Combos were possible but never taught. And nothing carried from one match to the next.
+
+**The fight (sim).**
+- **Perfect Guard.** Start your guard within 5 frames of a hit. The reward: no chip, no guard drain, a little shield and Light back, and 8 frames off the attacker's advantage. Holding guard never earns it, so trying for one is a risk (D39).
+- **PUNISH** (a hit on a strike's recovery: 1.2× damage, 8 more frames of stun) and **Crumple**. A heavy counter or punish folds the opponent to the floor over 60 frames, hittable the whole way, once per combo. The first crumple pushed them half a hit's distance and no follow-up could reach; a fifth is right (D40).
+- The bots go for both by level, and the balance runner counts them.
+
+**Teaching.**
+- Twelve **Combo Trials** (six per fighter), with **SHOW ME**, which plays the route on the dummy from the same deterministic sim.
+- A test solves every trial with a search over timing, walking and dashing before each step. The test caught three kinds of impossible trial in the first draft, each in both fighters' lists: a heavy too slow to link after a jab, a Flashstep onto a dummy that had just turned round (so the dummy now misses on a script), and a punish whose follow-up couldn't reach (D41).
+- Training shows the frame advantage after each of your hits and blocks.
+
+**Coming back.**
+- A profile with levels, fighter mastery, colourways and titles. Everything is earned and shown in advance; nothing is random, nothing is bought, and nothing changes the fight.
+- Three daily challenges, picked from the date. They carry no streak and no timer.
+- **The Climb**: five bouts ending at ECHO, your own fighter in pale violet, with a run score and a best run (D42–D43).
+- The results screen counts the XP up line by line and reveals level-ups, unlocks, challenges and new records.
+
+**Feel.**
+- Combo grades (NICE to STRIKELIGHT) appear beside the fighter.
+- A Perfect Guard gets a gold-white ring, a guard that snaps outward, a bell and a 12-frame stop.
+- A crumple gets a stagger-kneel-fold pose and a breath of slow motion (render only).
+- PUNISH has its own crack (D44).
+
+All of it is in `src/meta` (pure, no DOM, 31 new tests) and wired through `src/main.ts`, `src/ui` and `src/render`.

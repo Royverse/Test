@@ -443,8 +443,8 @@ export class FighterView {
   beforeStep(f: Fighter): void { this.prevX = f.px; this.prevZ = f.pz; }
   afterStep(f: Fighter): void { this.curX = f.px; this.curZ = f.pz; }
 
-  hit(power: number, level: number, blocked: boolean): void {
-    this.anim.impact(power, level, blocked);
+  hit(power: number, level: number, blocked: boolean, perfect = false): void {
+    this.anim.impact(power, level, blocked, perfect);
     if (!blocked) this.flash = Math.max(this.flash, 0.3 + power * 0.45);
   }
 

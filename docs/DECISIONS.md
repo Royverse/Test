@@ -254,3 +254,85 @@ His game hands have no finger bones, and the 0.011 m voxel remesh fused his rela
 - the thumb wraps outside them, across the front of the index and middle fingers.
 
 A fused fist is still a fist, and the baked normal map keeps the knuckles and creases. The source model changed (`roy_body.skin_forms`), so the look-dev renders now show fists too.
+
+### D39. Perfect Guard: a timed guard, not a parry button
+Guarding is resting your thumb (D5). Starting the guard (putting the thumb down, pressing back, or switching height) within 5 frames (83 ms) of a hit is a **Perfect Guard**: no chip, no guard drain, 12 guard back, a quarter cell of Light, and the attacker's blockstun advantage cut by 8 frames. It gets a 12-frame hit stop, a gold-white ring, a bell and a deflect pose, so the best defensive moment reads as loudly as the best offensive one.
+
+Holding guard never earns one: each guard press counts once. To try for one you have to lift your thumb, and that is the risk that keeps the reward honest. The shape is Garou's Just Defend rather than SF6's parry stance.
+
+Five frames, not SF6's two, because touch has a frame more latency and jitter than a stick. Bots try for it from level 3 (12%, 25%, 40%). The sim tracks it with three new fields (`guardF`, `guardV`, `held`), which are hashed.
+
+Cost: the hash changed, so replays recorded before this don't play back. The research behind it: docs/RESEARCH_FIGHT.md §3.
+
+### D40. PUNISH and Crumple: name the reads, pay them
+A hit during a strike's recovery (it missed, or it was blocked) is a **PUNISH**: 1.2× damage, 8 more frames of hitstun (a counter keeps 6), and its own callout and sound. A heavy that lands as a counter or a punish **crumples** them. They stagger where they stand, then fold to their knees from frame 44, and go down at 60. They're hittable the whole way, so a correct read earns a free combo.
+
+They barely move back, a fifth of the hit's push, so the follow-up is in reach. A trial needed that: from half the push, the jab after a punishing Spine Kick couldn't reach. Once they're kneeling, highs pass over the head.
+
+A crumple can happen only once per combo: they can't be crumpled again until they're free, so it can't loop. The renderer slows for a breath as they fold; the sim's step doesn't change.
+
+Cost: another state (`ST.CRUMPLE`) for the animator and the bots to know, and the hash changed. Bots at level 3 and up follow a crumple with a string (standing) or a mid heavy (kneeling).
+
+### D41. Combo trials, solved by the sim
+Training has six trials per fighter: a tap string, a string from a swipe, a launch and juggle, a PUNISH into a crumple into a string, a Flashstep to the back of a dummy that has just missed, and a string cashed into the super.
+
+Each trial is written as gestures (tap, swipe high, swipe up long…), not frames. A solver (`src/meta/trials.ts`) finds the timing by running the real sim on a clone. For each step, it tries waiting, walking in or dashing in, picks the earliest frame that lands the step as the next hit of the combo, and backtracks if a later step can't follow. The solver does three jobs:
+- the tests prove every trial can be done;
+- SHOW ME plays the solved inputs through the live fight, so a demo can never drift from the game;
+- the timing shown is the timing the sim really has.
+
+Where a trial needs the dummy to make a mistake, it throws a heavy that misses on a script, the same in every attempt. The trial resets itself after a clear, a dropped combo, or a miss that came and went. A first clear is worth 100 XP. Training also shows the frame advantage of your last strike once you can both act again.
+
+Writing the trials found three that couldn't be done. A jab doesn't combo into a heavy, so that trial was replaced. A Flashstep doesn't reach the back of an idle dummy, which just turns round, so the dummy now misses on a script first. And a PUNISH's follow-up couldn't reach a crumpling opponent, who was pushed half a hit's distance away. That third one was a flaw in the game, not the trial: a crumple you can't follow up is no reward. So the crumple's push came down to a fifth (D40).
+
+Cost: up to 0.4 s of solving the first time SHOW ME is pressed on the longest trial.
+
+### D42. Progression you can see, and nothing to buy
+A player level, and a mastery level per fighter (up to 10). Mastery unlocks three colourways each, at mastery 2, 4 and 7. Fourteen titles come from levels, mastery and feats: 25 Perfect Guards, a STRIKELIGHT grade, beating a level 5 bot, clearing the Climb, every trial for a fighter. Records cover the longest and heaviest combos, the best grade, Perfect Guards, PUNISHes and Climbs.
+
+XP comes line by line from the match (played, won, rounds, perfect rounds, style, Perfect Guards), the Climb's bouts, trials and challenges. Three daily challenges come from the date itself, the same three for everyone, with no server.
+
+The rules (docs/RESEARCH_FIGHT.md §6):
+- every reward is fixed and shown before it is earned (the next colourway and the XP to the next level are on the title screen);
+- nothing is random;
+- nothing is bought;
+- nothing changes the fight: unlocks are colourways and titles only;
+- challenges carry no streak and simply end at midnight;
+- there are no timers, no energy and no nags.
+
+No colourway is a tell's colour (cyan, magenta, amber, white, green). In a mirror, the opponent wears whichever of the fighter's two own colours the player isn't wearing.
+
+The profile is one localStorage key (`strikelight.profile.v1`). It is parsed field by field, so a broken or hand-edited save falls back to defaults instead of throwing. `awardMatch` is pure: a match summary goes in, and the new profile and what to show for it come out.
+
+Cost: progress lives in one browser; clearing site data clears it. An account can come with netcode.
+
+### D43. The Climb, and ECHO
+Five bouts in a row:
+1. the other fighter at level 1, on Shallows;
+2. the other fighter at level 2, on the rooftop;
+3. a mirror at level 3, on Shallows;
+4. the other fighter at level 4, on the rooftop;
+5. **ECHO**: your own fighter at level 5, in a cold pale violet that is neither fighter's colour nor any tell's.
+
+One loss ends the run. A run is scored from each bout's level, the health kept, perfect rounds, style and speed, plus 2,500 for clearing it. The best run is kept per fighter, so a cleared Climb still has a better run in it. Between bouts the results screen pays out and offers the next bout. Nothing carries over except the score.
+
+Cost: ECHO is the level 5 bot in a new colour, not a learned copy of you. The deterministic sim and replays make a real "Echo" (a ghost trained on your inputs) possible later.
+
+### D44. Combo grades and the results screen
+A finished combo is scored from:
+- its damage;
+- its hits;
+- the different moves in it;
+- how it opened (counter +10, punish +12, crumple +20, a back hit +8);
+- a super, a launch or a KO.
+
+A combo of three hits or more, or 200 damage or more, is graded beside its counter: NICE, SHARP, SURGE, OVERLOAD or STRIKELIGHT. Each grade has its own size, light and rising arpeggio; STRIKELIGHT gets thunder. A tap string grades SHARP. The top grade needs a crumple, a long route and the super to finish. The score is pure, and tests pin the thresholds; the sim never sees it.
+
+The results screen keeps the verdict and the match's numbers on the left. On the right, it pays out what the match earned, one line at a time:
+- the XP;
+- the level and mastery bars filling;
+- challenges ticked;
+- unlocks revealed;
+- records set.
+
+The title screen shows your level, the bar to the next, your fighter's next colourway and today's three challenges, with how far along each is.

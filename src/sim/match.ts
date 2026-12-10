@@ -41,6 +41,15 @@ export const TUNE = {
   juggleGravity: 0.12, // each juggle hit makes gravity this much heavier: every combo ends
   comboScale: 0.15, comboFloor: 0.3,
   counterDamage: 1.2, counterStun: 6,
+  // a hit on a strike's recovery (a whiff, or one that was blocked): a PUNISH
+  punishDamage: 1.2, punishStun: 8,
+  // a heavy that lands as a counter or a punish crumples them: hittable for this long, standing for the first part.
+  // A heavy's own recovery is ~25 frames, so standing until 44 leaves time for any strike to follow it up; after
+  // that they're on their knees and only a mid or a low reaches them
+  crumpleFrames: 60, crumpleKneel: 44, crumplePush: 0.2,
+  // Perfect Guard: the guard set (a press, or a switch of height) within this many frames of the hit. No chip, no
+  // drain, a little shield and Light back, the attacker's advantage cut, and a long freeze so it reads
+  perfectWindow: 5, perfectStun: 8, perfectShield: 12, perfectMeter: 25, perfectStop: 12,
   koFrames: 170, roundEndFrames: 70,
 } as const;
 
@@ -65,7 +74,7 @@ function newFighter(id: number, char: number): Fighter {
     id, char, px: 0, pz: 0, py: 0, vu: 0, vw: 0, vy: 0, facing: id === 0 ? 1 : -1,
     hp: def.hp, guard: TUNE.guardMax, meter: 0,
     st: ST.IDLE, stF: 0, stun: 0, move: -1, moveF: 0, moveHit: 0, speed: 0, dmgMul: 1, windF: 0, chargeF: 0,
-    atkX: 1, atkZ: 0, crouch: 0, guarding: 0, juggle: 0, comboHits: 0, comboDmg: 0,
+    atkX: 1, atkZ: 0, crouch: 0, guarding: 0, guardF: 99, guardV: 0, held: 0, juggle: 0, comboHits: 0, comboDmg: 0,
     buf: 0, bufF: 0, supF: 0, bufRefine: 0, grabF: 0, sinceBlock: 999, invul: 0, slipDir: 0, walk: 0, wall: -1, flashDir: 0, flashX: 0, flashZ: 0,
     airAttacked: 0, knockdowns: 0, lastHitBy: -1, hitDir: 0, jdir: 0,
     sparkF: 0, sparkX: 0, sparkZ: 0, sparkDX: 0, sparkDZ: 0, stormF: 0, stormX: 0, stormZ: 0, sparkMove: -1, stormMove: -1,
@@ -280,10 +289,29 @@ function think(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
     case ST.WIN:
       f.vu = 0;
       break;
+    case ST.CRUMPLE:
+      // they stagger, sink to their knees and fold to the floor; if nothing else lands, it ends as a knockdown
+      f.vu *= TUNE.stunDecay;
+      if (--f.stun <= 0) {
+        setState(f, ST.KNOCKDOWN); f.stun = TUNE.knockdownFrames; f.knockdowns++;
+        m.events.push({ t: 'knockdown', p: f.id });
+      }
+      break;
     default:
       break; // THROW / GRABBED run in throwStep
   }
+  trackGuard(f, inp);
   void def;
+}
+
+/** How long the guard has been up as it is: a fresh press (the thumb put down, back pressed) or a switch of height
+ *  starts the count again. In blockstun the guard can't drop, so lifting and pressing again is what restarts it: a
+ *  string can be perfect-guarded hit by hit. */
+function trackGuard(f: Fighter, inp: FrameInput): void {
+  const press = inp.hold && !f.held;
+  f.held = inp.hold ? 1 : 0;
+  if (f.guarding !== f.guardV || (press && f.guarding)) { f.guardV = f.guarding; f.guardF = 0; }
+  else if (f.guardF < 99) f.guardF++;
 }
 
 /** +1 if a dash act goes toward the opponent, -1 away, 0 if it isn't a dash. */
@@ -596,9 +624,12 @@ const HURT_STAND: Cap[] = [[0, 0.1, 0.02, 0.86, 0.16], [0.02, 0.95, 0.03, 1.38, 
 const HURT_CROUCH: Cap[] = [[0, 0.1, 0.06, 0.45, 0.2], [0.1, 0.55, 0.14, 0.9, 0.22], [0.18, 1.04, 0.18, 1.06, 0.13]];
 const HURT_AIR: Cap[] = [[0, 0.3, 0.02, 0.9, 0.2], [0.02, 0.95, 0.03, 1.32, 0.2], [0.04, 1.48, 0.04, 1.5, 0.13]];
 const HURT_LYING: Cap[] = [[-0.7, 0.14, 0.6, 0.14, 0.16]];
+/** a crumple's second part: down on the knees, folding forward (a high passes over the head) */
+const HURT_KNEEL: Cap[] = [[0, 0.1, 0.06, 0.5, 0.2], [0.12, 0.6, 0.16, 0.95, 0.22], [0.2, 1.08, 0.2, 1.1, 0.13]];
 
 export function hurtboxes(f: Fighter): Cap[] {
   if (f.st === ST.KNOCKDOWN || f.st === ST.KO) return HURT_LYING;
+  if (f.st === ST.CRUMPLE) return f.stF >= TUNE.crumpleKneel ? HURT_KNEEL : HURT_STAND;
   if (f.st === ST.JUMP || f.st === ST.AIR || f.py > 0.2) return HURT_AIR;
   if (f.crouch) return HURT_CROUCH;
   const base = HURT_STAND;
@@ -647,7 +678,8 @@ function detect(m: Match, a: Fighter, d: Fighter): PendingHit | null {
   if (mv.level === LV.THROW) {
     if (along > mv.to[0] + 0.32 || along < 0) return null;
     const throwable = isGrounded(d) && !d.crouch && d.st !== ST.HITSTUN && d.st !== ST.BLOCKSTUN &&
-      d.st !== ST.AIR && d.st !== ST.KNOCKDOWN && d.st !== ST.GETUP && d.st !== ST.JUMP && d.st !== ST.PREJUMP && d.st !== ST.TECH;
+      d.st !== ST.AIR && d.st !== ST.KNOCKDOWN && d.st !== ST.GETUP && d.st !== ST.JUMP && d.st !== ST.PREJUMP && d.st !== ST.TECH &&
+      d.st !== ST.CRUMPLE;
     return throwable ? { a, d, mv, tipU: tip[0], tipY: tip[1], du: along } : null;
   }
   // highs pass over a crouching fighter
@@ -716,6 +748,20 @@ function applyHit(m: Match, h: PendingHit): void {
 
   if (blocked) {
     setHit(2);
+    if (d.guardF < TUNE.perfectWindow) {
+      // a Perfect Guard: timed, not held. Nothing gets through, the shield and the Light come back a little, and the
+      // attacker's advantage is cut short, so the turn is theirs
+      const crouched = d.guarding === 2;
+      d.guard = Math.min(TUNE.guardMax, d.guard + TUNE.perfectShield);
+      d.meter = Math.min(TUNE.meterMax, d.meter + TUNE.perfectMeter);
+      setState(d, ST.BLOCKSTUN); d.stun = Math.max(1, mv.blockstun - TUNE.perfectStun); d.crouch = crouched ? 1 : 0;
+      d.guarding = crouched ? 2 : 1;
+      d.vu = away * mv.pushBlock * (1 - TUNE.stunDecay);
+      d.guardF = TUNE.perfectWindow; // the next hit of a string needs a fresh press
+      m.hitstop = Math.max(m.hitstop, TUNE.perfectStop);
+      m.events.push({ t: 'block', a: a.id, d: d.id, move: moveIdx, level: lvl, x, y, z, power: heavy ? 0.7 : 0.35, perfect: true });
+      return;
+    }
     d.sinceBlock = 0;
     d.hp = Math.max(1, d.hp - mv.chip);
     d.guard -= mv.guardDmg + (fullCharge ? 999 : 0);
@@ -734,17 +780,20 @@ function applyHit(m: Match, h: PendingHit): void {
     d.guarding = crouched ? 2 : 1;
     d.vu = away * mv.pushBlock * (1 - TUNE.stunDecay);
     m.hitstop = Math.max(m.hitstop, Math.max(4, mv.hitstop - 3));
-    m.events.push({ t: 'block', a: a.id, d: d.id, move: moveIdx, level: lvl, x, y, z, power: heavy ? 0.7 : 0.35 });
+    m.events.push({ t: 'block', a: a.id, d: d.id, move: moveIdx, level: lvl, x, y, z, power: heavy ? 0.7 : 0.35, perfect: false });
     return;
   }
 
   // it lands
   setHit(1);
-  const counter = !h.at && d.st === ST.ATTACK && d.move >= 0 && d.moveF < moveOf(d.char, d.move).startup;
-  const comboing = d.st === ST.HITSTUN || d.st === ST.AIR || d.st === ST.GUARDBREAK;
+  // what they were doing: starting a strike (a counter), or recovering from one that whiffed or was blocked (a punish)
+  const dMv = !h.at && d.st === ST.ATTACK && d.move >= 0 ? moveOf(d.char, d.move) : null;
+  const counter = !!dMv && d.moveF < dMv.startup;
+  const punish = !!dMv && d.moveF >= dMv.startup + dMv.active;
+  const comboing = d.st === ST.HITSTUN || d.st === ST.AIR || d.st === ST.GUARDBREAK || d.st === ST.CRUMPLE;
   if (!comboing) { d.comboHits = 0; d.comboDmg = 0; d.juggle = 0; }
   const scale = d.comboHits === 0 ? 1 : Math.max(TUNE.comboFloor, 1 - TUNE.comboScale * d.comboHits);
-  let dmg = mv.damage * a.dmgMul * scale * (counter ? TUNE.counterDamage : 1) * (back ? TUNE.backHit : 1);
+  let dmg = mv.damage * a.dmgMul * scale * (counter ? TUNE.counterDamage : punish ? TUNE.punishDamage : 1) * (back ? TUNE.backHit : 1);
   dmg = Math.floor(dmg + 0.5);
   d.hp = Math.max(0, d.hp - dmg);
   d.comboHits++; d.comboDmg += dmg;
@@ -754,7 +803,7 @@ function applyHit(m: Match, h: PendingHit): void {
   d.crouch = 0; d.guarding = 0; d.buf = 0; d.bufF = 0;
   const ko = d.hp <= 0;
   const airborne = !grounded || d.st === ST.AIR;
-  let launch = false, kd = false;
+  let launch = false, kd = false, crumple = false;
   if (ko) {
     setState(d, ST.AIR);
     d.vy = Math.max(0.085, mv.launchVy ?? 0); d.vu = away * 0.07; d.py = Math.max(d.py, 0.01);
@@ -775,14 +824,22 @@ function applyHit(m: Match, h: PendingHit): void {
     setState(d, ST.AIR);
     d.vy = 0.062; d.vu = away * 0.045; d.py = 0.01; d.juggle = 2;
     kd = true;
+  } else if ((counter || punish) && heavy && mv.kind !== 'super') {
+    // a heavy read: they stagger and fold, hittable all the way down (once a combo: they were attacking, so it's a
+    // fresh combo by definition, and a crumpled fighter is never attacking)
+    setState(d, ST.CRUMPLE);
+    d.stun = TUNE.crumpleFrames;
+    d.vu = away * mv.pushHit * TUNE.crumplePush * (1 - TUNE.stunDecay); // they fold where they stand: close enough to follow up
+    crumple = true;
   } else {
     setState(d, ST.HITSTUN);
-    d.stun = mv.hitstun + (counter ? TUNE.counterStun : 0);
+    d.stun = mv.hitstun + (counter ? TUNE.counterStun : punish ? TUNE.punishStun : 0);
     d.vu = away * mv.pushHit * (1 - TUNE.stunDecay);
   }
-  const power = Math.min(1, (heavy ? 0.75 : 0.42) + (counter ? 0.15 : 0) + (launch || kd ? 0.15 : 0) + (ko ? 0.4 : 0));
-  m.hitstop = Math.max(m.hitstop, mv.hitstop + (counter ? 2 : 0) + (ko ? 6 : 0));
-  m.events.push({ t: 'hit', a: a.id, d: d.id, move: moveIdx, level: lvl, dmg, counter, back, x, y, z, power, launch, kd, ko, combo: d.comboHits });
+  const read = counter || punish;
+  const power = Math.min(1, (heavy ? 0.75 : 0.42) + (read ? 0.15 : 0) + (launch || kd || crumple ? 0.15 : 0) + (ko ? 0.4 : 0));
+  m.hitstop = Math.max(m.hitstop, mv.hitstop + (read ? 2 : 0) + (crumple ? 2 : 0) + (ko ? 6 : 0));
+  m.events.push({ t: 'hit', a: a.id, d: d.id, move: moveIdx, level: lvl, dmg, counter, back, x, y, z, power, launch, kd, ko, combo: d.comboHits, punish, crumple });
 }
 
 // ------------------------------------------------------------------ Light powers: the Spark and the storm
@@ -892,7 +949,7 @@ function throwStep(m: Match, a: Fighter, d: Fighter): void {
     a.grabF = tf; // THROW lingers in throwStep's first branch as recovery
     m.hitstop = 10;
     m.events.push({ t: 'throw', a: a.id, d: d.id, dmg, x: d.px, y: 1.1, z: d.pz });
-    if (d.hp <= 0) m.events.push({ t: 'hit', a: a.id, d: d.id, move: a.move, level: LV.THROW, dmg, counter: false, back: false, x: d.px, y: 1.1, z: d.pz, power: 1, launch: true, kd: false, ko: true, combo: 1 });
+    if (d.hp <= 0) m.events.push({ t: 'hit', a: a.id, d: d.id, move: a.move, level: LV.THROW, dmg, counter: false, back: false, x: d.px, y: 1.1, z: d.pz, power: 1, launch: true, kd: false, ko: true, combo: 1, punish: false, crumple: false });
   }
 }
 
@@ -901,7 +958,8 @@ function roundLogic(m: Match): void {
   const [a, b] = m.f;
   if (m.phase === PH.FIGHT) {
     if (m.cfg.training) {
-      for (const f of m.f) if (f.st === ST.IDLE && f.comboHits === 0 && f.hp < ROSTER[f.char].hp) f.hp = ROSTER[f.char].hp;
+      // health and Light refill whenever a fighter is standing free: practice the powers and the routes, not the grind
+      for (const f of m.f) if (f.st === ST.IDLE && f.comboHits === 0) { f.hp = ROSTER[f.char].hp; f.meter = TUNE.meterMax; }
       return;
     }
     m.timer--;

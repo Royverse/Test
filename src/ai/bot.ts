@@ -20,16 +20,17 @@ export interface BotLevel {
   combo: number; // follows up launchers and knockdown setups
   heavy: number; // share of strikes drawn long
   power: number; // chance to spend Light when a power fits: Flashstep through a heavy, STRIKELIGHT to punish or cash a hit
+  perfect: number; // chance to time a Perfect Guard (guard goes up just before the hit) instead of guarding early
 }
 
 export const LEVELS: BotLevel[] = [
   // 0 unused so levels are 1..5
-  { reaction: 18, block: 0.2, read: 0.3, punish: 0.1, aggression: 0.3, breakGrab: 0.1, slip: 0, combo: 0.15, heavy: 0.2, power: 0 },
-  { reaction: 18, block: 0.25, read: 0.3, punish: 0.15, aggression: 0.35, breakGrab: 0.15, slip: 0, combo: 0.2, heavy: 0.25, power: 0.04 },
-  { reaction: 15, block: 0.45, read: 0.5, punish: 0.35, aggression: 0.45, breakGrab: 0.3, slip: 0.04, combo: 0.4, heavy: 0.3, power: 0.15 },
-  { reaction: 13, block: 0.62, read: 0.65, punish: 0.55, aggression: 0.52, breakGrab: 0.45, slip: 0.08, combo: 0.6, heavy: 0.32, power: 0.3 },
-  { reaction: 11, block: 0.76, read: 0.78, punish: 0.72, aggression: 0.58, breakGrab: 0.6, slip: 0.12, combo: 0.8, heavy: 0.35, power: 0.45 },
-  { reaction: 9, block: 0.86, read: 0.88, punish: 0.85, aggression: 0.62, breakGrab: 0.7, slip: 0.16, combo: 0.92, heavy: 0.38, power: 0.6 },
+  { reaction: 18, block: 0.2, read: 0.3, punish: 0.1, aggression: 0.3, breakGrab: 0.1, slip: 0, combo: 0.15, heavy: 0.2, power: 0, perfect: 0 },
+  { reaction: 18, block: 0.25, read: 0.3, punish: 0.15, aggression: 0.35, breakGrab: 0.15, slip: 0, combo: 0.2, heavy: 0.25, power: 0.04, perfect: 0 },
+  { reaction: 15, block: 0.45, read: 0.5, punish: 0.35, aggression: 0.45, breakGrab: 0.3, slip: 0.04, combo: 0.4, heavy: 0.3, power: 0.15, perfect: 0 },
+  { reaction: 13, block: 0.62, read: 0.65, punish: 0.55, aggression: 0.52, breakGrab: 0.45, slip: 0.08, combo: 0.6, heavy: 0.32, power: 0.3, perfect: 0.12 },
+  { reaction: 11, block: 0.76, read: 0.78, punish: 0.72, aggression: 0.58, breakGrab: 0.6, slip: 0.12, combo: 0.8, heavy: 0.35, power: 0.45, perfect: 0.25 },
+  { reaction: 9, block: 0.86, read: 0.88, punish: 0.85, aggression: 0.62, breakGrab: 0.7, slip: 0.16, combo: 0.92, heavy: 0.38, power: 0.6, perfect: 0.4 },
 ];
 
 interface Seen { st: number; stF: number; move: number; moveF: number; u: number; py: number; crouch: number; guarding: number; frame: number }
@@ -43,6 +44,8 @@ export class Bot {
   private walkHold = 0;
   private guardUntil = 0;
   private guardCrouch = false;
+  /** a Perfect Guard being timed: the guard stays down (and the bot open) until this frame, then goes up */
+  private guardAt = 0;
   private respondedTo = -1;
   private pendingRefine: { at: number; how: number } | null = null;
   private chargeUntil = 0;
@@ -114,6 +117,13 @@ export class Bot {
       if (this.r() < this.lv.power) { this.strike(SK.SUPER, BAND.MID, fwd, SPEED.NORMAL, 'super_cancel'); return this.input.take(); }
     }
 
+    // a crumple it caused (its own hit: no delay): hit them while they fold. Early, a string; once they're on their
+    // knees, a high would pass over them, so a heavy to the body
+    if (actionable && op.st === ST.CRUMPLE && dist < 1.3 && this.r() < this.lv.combo) {
+      if (op.stF < TUNE.crumpleKneel - 12) this.strike(SK.TAP, BAND.MID, fwd, SPEED.NORMAL, 'crumple_string');
+      else this.strike(SK.HORIZ, BAND.MID, fwd, SPEED.NORMAL, 'crumple_heavy', true);
+      return this.input.take();
+    }
     // juggle and knockdown follow-ups (it saw its own hit: no delay)
     if (actionable && view && (op.st === ST.AIR) && op.py > 0.25 && dist < 1.25 && this.r() < this.lv.combo * 0.35) {
       this.strike(op.py > 0.9 ? SK.UP : SK.TAP, BAND.MID, fwd, SPEED.FAST, 'juggle');
@@ -143,7 +153,7 @@ export class Bot {
             return this.input.take();
           }
           this.guardCrouch = false;
-          this.guardUntil = now + Math.ceil(frames) + 6;
+          this.guardUntil = now + Math.ceil(frames) + 6; this.guardAt = 0;
         }
       }
     } else if (op.sparkF <= 0) this.sawSpark = -1;
@@ -159,7 +169,7 @@ export class Bot {
           this.usage.dodgeStorm = (this.usage.dodgeStorm ?? 0) + 1;
           return this.input.take();
         }
-        if (actionable || inBlockstun) { this.guardCrouch = false; this.guardUntil = now + op.stormF + 4; }
+        if (actionable || inBlockstun) { this.guardCrouch = false; this.guardUntil = now + op.stormF + 4; this.guardAt = 0; }
       }
     }
 
@@ -173,7 +183,7 @@ export class Bot {
         if (this.r() < this.lv.block && (actionable || inBlockstun)) {
           if (mv.level === LV.THROW) {
             if (this.r() < 0.6) this.strike(SK.TAP, BAND.MID, fwd, SPEED.NORMAL, 'antigrab');
-            else { this.guardUntil = now + 18; this.guardCrouch = true; }
+            else { this.guardUntil = now + 18; this.guardCrouch = true; this.guardAt = 0; }
           } else if (actionable && mv.weight === 'heavy' && startupLeft >= 4 && me.meter >= TUNE.flashCost && !this.pendingAct &&
             this.r() < this.lv.power) {
             // Flashstep through the heavy and out behind it; or, a third of the time (and saving the super's cells), Fade
@@ -193,6 +203,10 @@ export class Bot {
             const high = mv.level === LV.HIGH;
             this.guardCrouch = right ? (low || (high && this.r() < 0.35)) : this.r() < 0.4;
             this.guardUntil = now + mv.active + Math.max(0, startupLeft) + 8;
+            // a Perfect Guard: leave the guard down and put it up a couple of frames before the hit. It knows the
+            // move's timing from the tell, not the frame it's on now, so a charge or a slow stroke can catch it open
+            const left = startupLeft - this.lv.reaction;
+            this.guardAt = actionable && left > 2 && this.r() < this.lv.perfect ? now + left - 2 : 0;
           }
         }
       }
@@ -224,9 +238,10 @@ export class Bot {
       return this.input.take();
     }
 
-    // guard stance it committed to
+    // guard stance it committed to (held off until the moment, for a Perfect Guard)
     if (now < this.guardUntil) {
-      this.input.push({ k: 'body', walk: 0, hold: true, crouch: this.guardCrouch });
+      const up = now >= this.guardAt;
+      this.input.push({ k: 'body', walk: 0, hold: up, crouch: up && this.guardCrouch });
       return this.input.take();
     }
 

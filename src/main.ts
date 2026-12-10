@@ -32,6 +32,12 @@ import { Audio } from './audio/audio';
 import { Hud } from './ui/hud';
 import { TouchControls } from './ui/touch';
 import { Menus, loadSettings, saveSettings, matchup } from './ui/menu';
+import { SummaryBuilder } from './meta/summary';
+import { GRADES } from './meta/style';
+import { today } from './meta/challenges';
+import { COLOURWAYS, awardMatch, awardTrial, loadProfile, refreshDaily, saveProfile, type Award } from './meta/profile';
+import { CLIMB, ECHO_HUE, boutChars, boutName, finishBout, newRun, type ClimbRun } from './meta/climb';
+import { TRIALS, TrialTracker, dummyInput, gestureText, resetForTrial, solveTrial, trialsFor, type TrialDef } from './meta/trials';
 
 const params = new URLSearchParams(location.search);
 const settings = loadSettings();
@@ -102,6 +108,21 @@ let resultsAt = -1;
 let simHold = false; // debug: keep rendering, stop stepping (screenshots)
 let seed = Number(params.get('seed')) || ((Date.now() & 0xffff) | 1);
 const stats = { hits: [0, 0], maxCombo: [0, 0], counters: [0, 0], blocks: [0, 0], supers: [0, 0] };
+let slowT = 0; // a crumple: the world slows for a breath as they fold (presentation only: the sim's step is unchanged)
+
+// ------------------------------------------------------------------ progression (src/meta)
+const store = (() => { try { return window.localStorage; } catch { return null; } })();
+let profile = loadProfile(store, today());
+/** what player 1 is doing this match (grades combos as they end; its totals are what the match earns) */
+let summary: SummaryBuilder | null = null;
+/** a run of the Climb in progress (its bouts are ordinary fights) */
+let climb: ClimbRun | null = null;
+/** a combo trial in training: what it is, how far along, and whether SHOW ME is playing it */
+interface TrialRun { def: TrialDef; tracker: TrialTracker; base: number; demo: boolean; resetIn: number; clearShown: boolean; cleared: boolean; key: string }
+let trial: TrialRun | null = null;
+/** training's frame-advantage readout: frames until each of you can act again after your last strike connected */
+const adv = { on: false, kind: 'hit' as 'hit' | 'block', aFree: -1, dFree: -1, from: 0 };
+function setProfile(p: typeof profile): void { profile = p; saveProfile(store, p); menus.setProfile(p); }
 let superT = 0; // STRIKELIGHT's freeze: the world drained of colour while she burns
 const juice = { flash: new THREE.Color(), aberration: 0, zoom: 0, sat: 1, exposure: 1, satTarget: 1 };
 const tmpV = new THREE.Vector3();
@@ -113,8 +134,14 @@ const tmpC = new THREE.Color();
 const menus = new Menus(app, settings, {
   fight: () => startMatch(false),
   training: () => startMatch(true),
+  climb: () => startClimb(),
+  trial: (id) => startTrial(id),
+  nextBout: () => startBout(),
+  colour: (fid, i) => { const p = structuredClone(profile); if (p.fighters[fid]) p.fighters[fid].colour = i; setProfile(p); },
+  title: (id) => setProfile({ ...profile, title: id }),
+  reward: (k) => audio.reward(k),
   resume: () => resume(),
-  restart: () => startMatch(match.cfg.training === true),
+  restart: () => { if (trial) { resume(); resetTrial(); } else if (climb) startBout(); else startMatch(match.cfg.training === true); },
   quit: () => toTitle(),
   settings: (s, k) => {
     saveSettings(s);
@@ -124,7 +151,9 @@ const menus = new Menus(app, settings, {
   },
   sound: (k) => { audio.unlock(); audio.ui(k); },
 });
+menus.setProfile(profile);
 hud.pauseBtn.addEventListener('click', () => pause());
+hud.onTrial = (what) => { audio.unlock(); audio.ui('select'); if (what === 'show') showMe(); else if (what === 'reset') resetTrial(); else nextTrial(); };
 hud.onPower = (which: number) => { if (mode === 'fight' || mode === 'training') playerInput.push({ k: 'strike', cmd: { kind: SK.SUPER, band: 1, dir: 1, speed: which } }); };
 hud.onSuper = () => { if (mode === 'fight' || mode === 'training') playerInput.push({ k: 'strike', cmd: { kind: SK.SUPER, band: 1, dir: 1, speed: 0 } }); };
 
@@ -268,7 +297,7 @@ async function load(): Promise<void> {
 // ------------------------------------------------------------------ flow
 /** put these two fighters on the roof: their views and powers in, everyone else's out; a mirror match's P2 wears the
  *  fighter's alternate colours */
-function useFighters(chars: [number, number]): void {
+function useFighters(chars: [number, number], hues?: [Hue | null, Hue | null]): void {
   if (!allViews.length) return;
   views = [allViews[0][chars[0]], allViews[1][chars[1]]];
   powers = [allPowers[0][chars[0]], allPowers[1][chars[1]]];
@@ -280,15 +309,25 @@ function useFighters(chars: [number, number]): void {
   allPowers.forEach((row, slot) => row.forEach((p, c) => { if (c !== chars[slot]) p.hideAll(); }));
   for (let slot = 0; slot < 2; slot++) {
     const def = ROSTER[chars[slot]];
-    const c = new THREE.Color(...(slot === 1 && chars[0] === chars[1] ? def.altHue : def.hue));
+    const c = new THREE.Color(...(hues?.[slot] ?? (slot === 1 && chars[0] === chars[1] ? def.altHue : def.hue)));
     views[slot].setHue(c); powers[slot].setHue(c);
   }
 }
+type Hue = [number, number, number];
+/** the player's colourway (earned through mastery), and their opponent's: in a mirror, whichever of the fighter's own
+ *  colours the player isn't wearing; ECHO wears its own */
+function matchHues(chars: [number, number], echo = false): [Hue, Hue] {
+  const def = ROSTER[chars[0]];
+  const pick = profile.fighters[def.id]?.colour ?? 0;
+  const mine = COLOURWAYS[def.id]?.[pick]?.hue ?? def.hue;
+  const o = ROSTER[chars[1]];
+  return [mine, echo ? ECHO_HUE : chars[0] === chars[1] ? (pick === 0 ? o.altHue : o.hue) : o.hue];
+}
 
-function newMatch(cfgTraining: boolean, botLevels: [number, number] | null, chars: [number, number] = [0, 0]): void {
+function newMatch(cfgTraining: boolean, botLevels: [number, number] | null, chars: [number, number] = [0, 0], hues?: [Hue, Hue]): void {
   seed = (seed * 1103515245 + 12345) & 0x7fffffff;
   const cfg = defaultConfig(seed || 1, chars);
-  useFighters(chars);
+  useFighters(chars, hues);
   if (cfgTraining) { cfg.training = true; cfg.roundFrames = 99 * 60; }
   match = createMatch(cfg);
   bots = botLevels ? [botLevels[0] ? new Bot(0, botLevels[0], seed) : null, botLevels[1] ? new Bot(1, botLevels[1], seed + 1) : null] : [null, null];
@@ -306,6 +345,7 @@ function attract(): void {
   // the title's sparring partners: a different pairing each time
   const n = ROSTER.length, a = Math.floor(Math.random() * n), b = (a + 1 + Math.floor(Math.random() * Math.max(1, n - 1))) % n;
   newMatch(false, [3, 3], [a, n > 1 ? b : a]);
+  summary = null;
   match.cfg.roundFrames = 60 * 60 * 10;
   match.timer = match.cfg.roundFrames;
   cam.mode = 'title';
@@ -315,6 +355,15 @@ function attract(): void {
 }
 
 function startMatch(training: boolean, pick?: [number, number]): void {
+  climb = null; trial = null;
+  applyStage(settings.stage);
+  const chars = pick ?? matchup(settings.fighter);
+  beginFight(training, chars, training ? 0 : settings.level,
+    training ? `${ROSTER[chars[1]].name} · DUMMY` : `${ROSTER[chars[1]].name} · BOT ${settings.level}`);
+}
+
+/** onto the roof (or the water) for a fight: a bot at `level`, or the training dummy at 0 */
+function beginFight(training: boolean, chars: [number, number], level: number, p2name: string, echo = false): void {
   audio.unlock();
   if (device.handheld && document.documentElement.requestFullscreen && !document.fullscreenElement) {
     // refused inside a sandboxed frame (the claude.ai viewer) and by some browsers: playing on is fine
@@ -325,17 +374,155 @@ function startMatch(training: boolean, pick?: [number, number]): void {
       }).catch(() => { /* not allowed */ });
     } catch { /* not allowed */ }
   }
-  const chars = pick ?? matchup(settings.fighter);
-  newMatch(training, [0, training ? 0 : settings.level], chars);
+  newMatch(training, [0, level], chars, matchHues(chars, echo));
+  summary = new SummaryBuilder(match, { mode: training ? 'training' : climb ? 'climb' : 'fight', stage: stage === lake ? 'lake' : 'roof', botLevel: level }, (c, tier) => {
+    if (tier < 0 || (mode !== 'fight' && mode !== 'training')) return;
+    hud.grade(0, tier, GRADES[tier], c.dmg);
+    audio.grade(tier);
+    if (tier >= 3) touch.haptic(tier >= 4 ? [20, 30, 20, 30, 60] : [15, 25, 30]);
+  });
+  adv.on = false; hud.advantage(null);
+  hud.trial(null);
   menus.hide();
   mode = training ? 'training' : 'fight';
   cam.mode = 'intro';
-  hud.setNames(ROSTER[chars[0]].name, training ? `${ROSTER[chars[1]].name} · DUMMY` : `${ROSTER[chars[1]].name} · BOT ${settings.level}`);
-  hud.coaching = !new URLSearchParams(location.search).has('nocoach');
+  hud.setNames(ROSTER[chars[0]].name, p2name);
+  hud.coaching = !new URLSearchParams(location.search).has('nocoach') && !trial;
+  hud.clearCoach();
   hud.show(true);
   touch.enabled = true;
   touch.hints = 1;
   audio.music(true);
+}
+
+// ------------------------------------------------------------------ the Climb
+function startClimb(): void {
+  trial = null;
+  climb = newRun(settings.fighter);
+  startBout();
+}
+
+function startBout(): void {
+  if (!climb) return;
+  if (climb.over) climb = newRun(climb.fighter);
+  const b = CLIMB[climb.bout];
+  const chars = boutChars(climb.fighter, b);
+  applyStage(b.stage);
+  beginFight(false, chars, b.level, `${boutName(climb.fighter, b)} · BOT ${b.level}`, !!b.echo);
+  hud.announce(`BOUT ${climb.bout + 1}`, b.echo ? 'ECHO · YOUR OWN STORM' : `${boutName(climb.fighter, b)} · ${climb.bout + 1} of ${CLIMB.length}`, 'round', 1.4);
+}
+
+// ------------------------------------------------------------------ combo trials
+function startTrial(id: string): void {
+  const def = TRIALS.find((t) => t.id === id);
+  if (!def) return;
+  const fi = ROSTER.findIndex((d) => d.id === def.fighter);
+  if (settings.fighter !== fi) { settings.fighter = fi; saveSettings(settings); }
+  climb = null;
+  trial = { def, tracker: new TrialTracker(def), base: -1, demo: false, resetIn: 0, clearShown: false, cleared: profile.fighters[def.fighter]?.trials.includes(id) ?? false, key: '' };
+  applyStage(settings.stage);
+  const chars = matchup(fi);
+  beginFight(true, chars, 0, `${ROSTER[chars[1]].name} · DUMMY`);
+  trialHud();
+}
+
+/** both back where the trial starts, the attempt from nothing (and the dummy's script from its first frame) */
+function resetTrial(): void {
+  if (!trial || match.phase !== PH.FIGHT) return;
+  resetForTrial(match, trial.def);
+  for (const v of views) { v.beforeStep(match.f[v.id]); v.afterStep(match.f[v.id]); }
+  trial.base = match.frame;
+  trial.tracker.reset();
+  trial.demo = false; trial.resetIn = 0; trial.clearShown = false;
+  script.length = 0;
+  playerInput.take(); keyboard.clear();
+  adv.on = false; hud.advantage(null);
+  trialHud();
+}
+
+/** SHOW ME: the solver finds the timing from right here, and the fight plays it */
+function showMe(): void {
+  if (!trial || match.phase !== PH.FIGHT) return;
+  resetTrial();
+  const sol = solveTrial(match, trial.def);
+  if (!sol) return;
+  script.push(...sol);
+  trial.demo = true;
+  trialHud();
+}
+
+function nextTrial(): void {
+  if (!trial) return;
+  const list = trialsFor(trial.def.fighter);
+  const next = list[(list.findIndex((t) => t.id === trial!.def.id) + 1) % list.length];
+  trial = { def: next, tracker: new TrialTracker(next), base: -1, demo: false, resetIn: 0, clearShown: false, cleared: profile.fighters[next.fighter]?.trials.includes(next.id) ?? false, key: '' };
+  resetTrial();
+}
+
+function trialHud(): void {
+  if (!trial) { hud.trial(null); return; }
+  const list = trialsFor(trial.def.fighter);
+  const t = trial.tracker;
+  const state = trial.demo ? 'demo' : t.complete ? 'clear' : 'try';
+  const key = `${trial.def.id}|${t.done}|${state}|${trial.cleared}|${hud.device}`;
+  if (key === trial.key) return;
+  trial.key = key;
+  hud.trial({
+    name: trial.def.name, index: `TRIAL ${list.indexOf(trial.def) + 1}/${list.length}`, note: trial.def.note,
+    steps: trial.def.steps.map((s) => gestureText(s.g, hud.device) + (s.back ? ' · back' : s.punish ? ' · PUNISH' : '')),
+    done: t.done, state, cleared: trial.cleared,
+  });
+}
+
+/** after each sim step in a trial: follow the attempt, pay out a first clear, reset between attempts */
+function trialStep(): void {
+  if (!trial || match.phase !== PH.FIGHT) return;
+  if (trial.base < 0) { resetTrial(); return; }
+  const t = trial.tracker;
+  const was = t.done;
+  t.frame(match);
+  if (t.complete && !trial.clearShown) {
+    trial.clearShown = true;
+    trial.resetIn = trial.demo ? 0 : 100;
+    if (!trial.demo) {
+      const r = awardTrial(profile, trial.def.id, today());
+      if (r) { setProfile(r.profile); trial.cleared = true; }
+      hud.announce('CLEAR', r ? '+100 XP · FIRST CLEAR' : trial.def.name, 'perfect', 1.5);
+      audio.sting('perfect');
+      touch.haptic([20, 40, 20, 40, 60]);
+    }
+  }
+  const free = (st: number) => st === ST.IDLE || st === ST.WALK || st === ST.CROUCH;
+  const bothFree = free(match.f[0].st) && free(match.f[1].st);
+  if (trial.demo) {
+    // the demo has played out: back to the start, the player's turn
+    if (!script.length && bothFree && ++trial.resetIn > 40) resetTrial();
+  } else if (trial.resetIn > 0) {
+    if (--trial.resetIn === 0) resetTrial();
+  } else if (was > 0 && t.done === 0) {
+    trial.resetIn = 30; // dropped: a beat to see it, then go again
+  } else if (t.done === 0 && trial.def.dummy && bothFree && match.frame - trial.base > 200) {
+    resetTrial(); // the dummy's miss came and went: put it back so it can miss again
+  }
+  trialHud();
+}
+
+/** training: once both of you can act again after your strike connected, how many frames apart that was */
+function advStep(): void {
+  if (!match.cfg.training) return;
+  for (const e of match.events) {
+    if ((e.t === 'hit' || e.t === 'block') && e.a === 0) {
+      const big = e.t === 'hit' && (e.kd || e.launch || e.crumple || e.ko);
+      adv.on = !big; adv.kind = e.t; adv.aFree = -1; adv.dFree = -1; adv.from = match.frame;
+      if (big) hud.advantage(null);
+    }
+  }
+  if (!adv.on) return;
+  const free = (f: typeof match.f[0]) => f.st === ST.IDLE || f.st === ST.WALK || f.st === ST.CROUCH || (f.st === ST.LAND && f.stF >= 3);
+  if (adv.aFree < 0 && free(match.f[0])) adv.aFree = match.frame;
+  if (adv.dFree < 0 && free(match.f[1])) adv.dFree = match.frame;
+  if (adv.aFree >= 0 && adv.dFree >= 0) { hud.advantage(adv.kind, adv.dFree - adv.aFree); adv.on = false; }
+  else if (match.frame - adv.from > 180) adv.on = false;
 }
 
 function pause(): void {
@@ -356,6 +543,11 @@ function resume(): void {
 }
 
 function toTitle(): void {
+  climb = null; trial = null; script.length = 0;
+  hud.trial(null); hud.advantage(null);
+  applyStage(settings.stage);
+  profile = refreshDaily(profile, today());
+  menus.setProfile(profile);
   menus.showTitle();
   mode = 'title';
   attract();
@@ -430,11 +622,16 @@ function simStep(t: number): void {
   const live = mode === 'fight' || mode === 'training';
   const scripted = script.shift();
   const in0 = scripted ? { ...NO_INPUT, ...scripted } : bots[0] ? bots[0].think(match) : live ? playerFrame(t) : NO_INPUT;
-  const in1 = bots[1] ? bots[1].think(match) : NO_INPUT;
+  const in1 = bots[1] ? bots[1].think(match) : trial && trial.base >= 0 && match.phase === PH.FIGHT ? dummyInput(trial.def, match.frame - trial.base) : NO_INPUT;
   for (const v of views) v.beforeStep(match.f[v.id]);
   step(match, in0, in1);
   for (const v of views) v.afterStep(match.f[v.id]);
   for (const ev of match.events) onEvent(ev);
+  if (live) {
+    summary?.frame(match);
+    trialStep();
+    advStep();
+  }
   // the title's sparring match never ends: a knockout just starts the next round
   if (mode === 'title' && match.phase === PH.MATCH_END && match.phaseF > 120) attract();
 }
@@ -485,10 +682,18 @@ function onEvent(ev: SimEvent): void {
         if (live) { hud.combo(ev.a, ev.combo, d.comboDmg); if (you(ev.d)) touch.haptic([60, 30, 90]); else if (you(ev.a)) touch.haptic([30, 20, 50]); }
         break;
       }
-      fx.hit(at, dir, col, p, ev.counter);
-      stage.flash(ev.x, ev.y, ev.z, col, 2 + p * 4 + (ev.counter ? 2 : 0), 2.5 + p * 2.5, 6);
+      const read = ev.counter || ev.punish;
+      fx.hit(at, dir, col, p, read);
+      stage.flash(ev.x, ev.y, ev.z, col, 2 + p * 4 + (read ? 2 : 0) + (ev.crumple ? 3 : 0), 2.5 + p * 2.5, 6);
+      if (ev.crumple) {
+        // they fold: a ring of their own light knocked out of them, the world slowing for a breath
+        fx.ring(tmpV3.copy(at), tmpC.copy(views[ev.d].hue).lerp(WHITE, 0.5), 1.6, 0.45, false, 0.05);
+        fx.motes(views[ev.d].chestWorld, views[ev.d].hue, 24);
+        juice.aberration = Math.max(juice.aberration, 0.01);
+        slowT = 0.22;
+      }
       views[ev.d].hit(p, ev.level, false);
-      cam.impact(at, p * (live ? 1 : 0.5) + (ev.counter ? 0.2 : 0));
+      cam.impact(at, p * (live ? 1 : 0.5) + (read ? 0.2 : 0) + (ev.crumple ? 0.3 : 0));
       {
         // the jolt goes the way the blow does: down for an overhead, up for an uppercut or a launch, else along it
         const kind = ev.move >= 0 ? moveOf(a.char, ev.move)?.kind : undefined;
@@ -497,20 +702,26 @@ function onEvent(ev: SimEvent): void {
         if (down) tmpV3.y = -1; else if (up) tmpV3.y = 0.9;
         cam.jolt(tmpV3, (0.012 + p * 0.03 + (ev.counter ? 0.01 : 0)) * (live ? 1 : 0.5));
       }
-      juice.flash.copy(col).multiplyScalar(0.015 + p * 0.03 + (ev.counter ? 0.03 : 0));
+      juice.flash.copy(col).multiplyScalar(0.015 + p * 0.03 + (read ? 0.03 : 0));
       juice.aberration = Math.max(juice.aberration, 0.002 + p * 0.005);
-      juice.zoom = Math.max(juice.zoom, p > 0.55 || ev.counter ? 0.012 + p * 0.022 : 0);
-      if (sfx()) audio.impact(p, ev.level, ev.counter, screenX(ev.x, ev.z));
+      juice.zoom = Math.max(juice.zoom, p > 0.55 || read ? 0.012 + p * 0.022 + (ev.crumple ? 0.02 : 0) : 0);
+      if (sfx()) {
+        audio.impact(p, ev.level, read, screenX(ev.x, ev.z));
+        if (ev.crumple) audio.crumple(screenX(ev.x, ev.z));
+        else if (ev.punish) audio.punish(screenX(ev.x, ev.z));
+      }
       stats.hits[ev.a]++;
       stats.maxCombo[ev.a] = Math.max(stats.maxCombo[ev.a], ev.combo);
       if (ev.counter) stats.counters[ev.a]++;
       if (live) {
         hud.combo(ev.a, ev.combo, d.comboDmg);
-        if (ev.counter) hud.callout(ev.a, 'COUNTER', 'counter');
+        if (ev.crumple) hud.callout(ev.a, ev.punish ? 'PUNISH · CRUMPLE' : 'COUNTER · CRUMPLE', 'crumple');
+        else if (ev.punish) hud.callout(ev.a, 'PUNISH', 'punish');
+        else if (ev.counter) hud.callout(ev.a, 'COUNTER', 'counter');
         else if (ev.back) hud.callout(ev.a, 'BACK HIT', 'back');
         else if (ev.launch) hud.callout(ev.a, 'LAUNCH', 'launch');
         if (you(ev.d)) touch.haptic(Math.round(18 + p * 30));
-        else if (you(ev.a)) touch.haptic(Math.round(8 + p * 14));
+        else if (you(ev.a)) touch.haptic(ev.crumple ? [14, 30, 40] : Math.round(8 + p * 14));
       }
       break;
     }
@@ -519,12 +730,22 @@ function onEvent(ev: SimEvent): void {
       const at = tmpV.set(ev.x, ev.y, ev.z);
       const dir = tmpV2.set(d.px - a.px, 0, d.pz - a.pz).normalize();
       fx.block(at, dir, Math.min(1, ev.power));
-      stage.flash(ev.x, ev.y, ev.z, new THREE.Color(0.5, 0.7, 1), 1.5 + ev.power * 2, 2, 9);
-      views[ev.d].hit(Math.min(1, ev.power), ev.level, true);
-      cam.shake(0.08 + ev.power * 0.12);
-      if (sfx()) audio.block(ev.power, screenX(ev.x, ev.z));
+      if (ev.perfect) {
+        // a Perfect Guard: a clean ring of gold-white light where it was met, and a bell
+        const gold = tmpC.setRGB(1, 0.9, 0.62);
+        fx.ring(tmpV3.copy(at), gold, 0.9, 0.28, false, 0.035);
+        fx.sparkBurst(tmpV3.copy(at), gold, false);
+        stage.flash(ev.x, ev.y, ev.z, gold, 5, 2.5, 6);
+        juice.flash.setRGB(0.03, 0.028, 0.02);
+        juice.zoom = Math.max(juice.zoom, 0.014);
+        if (sfx()) audio.perfectGuard(screenX(ev.x, ev.z));
+        if (live) { hud.callout(ev.d, 'PERFECT GUARD', 'perfect'); if (you(ev.d)) touch.haptic([10, 24, 16]); }
+      } else stage.flash(ev.x, ev.y, ev.z, new THREE.Color(0.5, 0.7, 1), 1.5 + ev.power * 2, 2, 9);
+      views[ev.d].hit(Math.min(1, ev.power), ev.level, true, ev.perfect);
+      cam.shake((0.08 + ev.power * 0.12) * (ev.perfect ? 0.6 : 1));
+      if (sfx()) audio.block(ev.power * (ev.perfect ? 0.6 : 1), screenX(ev.x, ev.z));
       stats.blocks[ev.d]++;
-      if (live && you(ev.d)) touch.haptic(8);
+      if (live && you(ev.d) && !ev.perfect) touch.haptic(8);
       break;
     }
     case 'guardbreak': {
@@ -734,7 +955,8 @@ function onEvent(ev: SimEvent): void {
       break;
     }
     case 'fight':
-      if (live) { hud.announce('FIGHT', '', 'fight', 0.7); audio.sting('fight'); }
+      if (live) { hud.announce(trial ? 'GO' : 'FIGHT', '', 'fight', 0.7); audio.sting('fight'); }
+      if (trial) trial.base = -1; // trialStep puts them in place on the next frame
       cam.mode = mode === 'title' ? 'title' : 'fight';
       break;
     case 'timeup': if (live) { hud.announce('TIME', '', 'time', 1.6); audio.sting('time'); } break;
@@ -773,7 +995,8 @@ function draw(now: number): void {
   const running = mode !== 'paused';
   if (running && !simHold) {
     // slow motion on the last hit of a round (the sim keeps its own 60 Hz; we just feed it slower)
-    const scale = match.slowmo > 0 ? 0.28 : match.phase === PH.KO ? 0.6 : 1;
+    const scale = match.slowmo > 0 ? 0.28 : match.phase === PH.KO ? 0.6 : slowT > 0 ? 0.45 : 1;
+    if (slowT > 0) slowT -= dt;
     acc += dt * scale;
     let n = 0;
     while (acc >= SIM_DT && n < 6) {
@@ -851,10 +1074,7 @@ function draw(now: number): void {
     mode = 'results';
     touch.enabled = false;
     hud.show(false);
-    const won = m.winner === 2 ? null : m.winner === 0;
-    menus.showResults(won, won ? (settings.level < 5 ? `Try bot level ${settings.level + 1}?` : 'Champion level, beaten.') : `Bot level ${settings.level}`, [
-      ['hits landed', String(stats.hits[0])], ['best combo', stats.maxCombo[0] >= 2 ? String(stats.maxCombo[0]) : '–'], ['counters', String(stats.counters[0])], ['blocked', String(stats.blocks[0])], ['STRIKELIGHTs', String(stats.supers[0])],
-    ]);
+    results();
   }
   fpsAcc += dt; fpsN++;
   if (fpsAcc >= 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
@@ -862,6 +1082,50 @@ function draw(now: number): void {
     const i = renderer.info;
     perfEl.textContent = `${tier.tier} ${fps.toFixed(0)} fps  calls ${i.render.calls}  tris ${(i.render.triangles / 1000).toFixed(1)}k  dpr ${tier.pixelRatio}\n${device.gpu}`;
   }
+}
+
+// ------------------------------------------------------------------ results
+/** the match is over: what it earned (src/meta/profile.ts), and the results screen that pays it out */
+function results(): void {
+  const m = match;
+  const won = m.winner === 2 ? null : m.winner === 0;
+  const s = summary?.finish() ?? null;
+  let award: Award | null = null;
+  if (s && climb) {
+    climb = finishBout(climb, { won: !!won, hpLeft: won ? m.f[0].hp / ROSTER[m.f[0].char].hp : 0, perfectRounds: s.perfectRounds, style: s.style, seconds: s.seconds });
+  }
+  if (s) {
+    const r = awardMatch(profile, s, today(), climb ?? undefined);
+    setProfile(r.profile);
+    award = r.award;
+  }
+  const rows: [string, string][] = [
+    ['hits landed', String(stats.hits[0])],
+    ['best combo', s && s.maxCombo >= 2 ? String(s.maxCombo) : '–'],
+    ['best grade', s && s.bestGrade >= 0 ? GRADES[s.bestGrade] : '–'],
+    ['counters · punishes', s ? `${s.counters} · ${s.punishes}` : '–'],
+    ['perfect guards', s ? String(s.perfects) : '–'],
+  ];
+  if (climb) {
+    const fmt = (n: number) => n.toLocaleString('en-US');
+    const best = profile.fighters[ROSTER[climb.fighter].id]?.climbBest ?? 0;
+    if (!climb.over) {
+      const nb = CLIMB[climb.bout];
+      menus.showResults({ won: true, title: 'BOUT CLEARED', sub: `Next: ${boutName(climb.fighter, nb)} · bot ${nb.level}`, note: `RUN ${fmt(climb.score)}`, stats: rows, award,
+        buttons: [[`BOUT ${climb.bout + 1}`, 'next-bout', true], ['TITLE', 'quit']] });
+    } else if (climb.cleared) {
+      menus.showResults({ won: true, title: 'CLIMB CLEARED', sub: `Run ${fmt(climb.score)}${climb.score >= best ? ' · your best' : ` · best ${fmt(best)}`}`, stats: rows, award,
+        buttons: [['CLIMB AGAIN', 'climb', true], ['TITLE', 'quit']] });
+    } else {
+      menus.showResults({ won: false, title: 'RUN OVER', sub: `Fell at bout ${climb.bout + 1} of ${CLIMB.length} · run ${fmt(climb.score)}`, note: best ? `BEST ${fmt(best)}` : '', stats: rows, award,
+        buttons: [['TRY AGAIN', 'climb', true], ['TITLE', 'quit']] });
+    }
+    return;
+  }
+  menus.showResults({
+    won, sub: won ? (settings.level < 5 ? `Try bot level ${settings.level + 1}?` : 'Champion level, beaten.') : `Bot level ${settings.level}`, stats: rows, award,
+    buttons: [['REMATCH', 'restart', true], ['TITLE', 'quit']],
+  });
 }
 
 // ------------------------------------------------------------------ size
@@ -890,6 +1154,13 @@ window.__sl = {
   fastForward(n: number) { for (let i = 0; i < n; i++) simStep(performance.now()); },
   /** a match (fighters by roster index: [player 1, player 2]; the settings' pick when left out) */
   start: (training = false, chars?: [number, number]) => startMatch(training, chars),
+  /** progression: the profile, a run of the Climb, a combo trial and its SHOW ME */
+  get profile() { return profile; },
+  get climb() { return climb; },
+  get trial() { return trial ? { id: trial.def.id, done: trial.tracker.done, complete: trial.tracker.complete, demo: trial.demo, cleared: trial.cleared } : null; },
+  climbStart: () => startClimb(),
+  trialStart: (id: string) => startTrial(id),
+  showMe: () => showMe(),
   bots: (a: number, b: number) => { bots = [a ? new Bot(0, a, seed) : null, b ? new Bot(1, b, seed + 1) : null]; },
   stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, fps, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }),
   freezeCamera: () => { cam.mode = 'fight'; },

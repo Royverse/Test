@@ -8,11 +8,11 @@ Counted over the whole frame: the floor reflection, the scene, and every post pa
 
 | Tier | Draw calls | Triangles |
 |---|---:|---:|
-| lite | 24 | 31.6k |
-| medium | 43 | 63.1k |
-| high | 47 | 62.8k |
+| lite | 23 | 31.4k |
+| medium | 44 | 63.2k |
+| high | 42 | 63.1k |
 
-Budget: 150 draw calls. Worst tier: 47.
+Budget: 150 draw calls. Worst tier: 44.
 
 ## Assets
 
@@ -28,6 +28,6 @@ Budget: 15000 triangles per fighter.
 
 ## Download
 
-JavaScript 1.09 MB · whole build 10.56 MB (budget 12 MB).
+JavaScript 1.13 MB · whole build 10.61 MB (budget 12 MB).
 
 **PASS**

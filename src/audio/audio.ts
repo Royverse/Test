@@ -463,6 +463,89 @@ export class Audio {
     if (kind === 'select') this.osc('sine', f * 1.5, f * 1.5, t + 0.05, 0.25, g);
   }
 
+  // ---------------------------------------------------------------- reads and rewards
+  /** a Perfect Guard: a struck bell, clean and high, over the block's own crack. It should sound like you did it right */
+  perfectGuard(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const tick = this.env(0.3, t, 0.001, 0.05, out, 0.2);
+    this.noiseSrc(t, 0.06, this.filter('highpass', 5000, 0.7, tick), 1.6);
+    // a bell's partials are not harmonic: that is what makes it ring rather than buzz
+    for (const [f, a, d] of [[1568, 0.2, 0.9], [1568 * 2.76, 0.07, 0.5], [1568 * 5.4, 0.035, 0.3], [784, 0.08, 1.1]] as const) {
+      const g = this.env(a, t, 0.002, d, out, 0.9);
+      this.osc('sine', f, f * 0.998, t, d + 0.1, g);
+    }
+    this.duckFor(0.12, 0.75);
+  }
+
+  /** a PUNISH: a low stab under the hit, the sound of a mistake being paid for */
+  punish(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t + 0.02;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.2, t, 0.004, 0.32, out, 0.5);
+    const lp = this.filter('lowpass', 1400, 1.2, g);
+    for (const f of [98, 146.8, 196]) { this.osc('sawtooth', f, f * 0.94, t, 0.38, lp); this.osc('sawtooth', f * 1.008, f * 0.95, t, 0.38, lp); }
+    const sub = this.env(0.5, t, 0.002, 0.3, out);
+    this.osc('sine', 70, 40, t, 0.32, sub);
+  }
+
+  /** a crumple: they fold. A falling tone and a slow body thud */
+  crumple(x = 0): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    const out = this.pan(x, this.buses.sfx);
+    const g = this.env(0.16, t + 0.05, 0.03, 0.7, out, 0.7);
+    this.osc('triangle', 520, 130, t + 0.05, 0.75, this.filter('lowpass', 1800, 0.8, g));
+    const thud = this.env(0.45, t + 0.32, 0.004, 0.35, out, 0.3);
+    this.osc('sine', 95, 42, t + 0.32, 0.4, thud);
+    this.noiseSrc(t + 0.32, 0.2, this.filter('lowpass', 500, 0.7, this.env(0.25, t + 0.32, 0.003, 0.18, out)));
+  }
+
+  /** a combo's grade, NICE (0) to STRIKELIGHT (4): an arpeggio that climbs higher and longer the better it was */
+  grade(tier: number): void {
+    if (!this.ctx || tier < 0) return;
+    const t = this.t;
+    const scale = [523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7, 1318.5]; // C major pentatonic, up an octave
+    const n = 2 + tier;
+    for (let i = 0; i < n; i++) {
+      const f = scale[Math.min(scale.length - 1, i + tier)];
+      const tt = t + i * 0.055;
+      const g = this.env(0.07 + tier * 0.012, tt, 0.004, 0.35 + (i === n - 1 ? 0.5 : 0), this.buses.sfx, 0.7);
+      this.osc('triangle', f, f, tt, 0.9, g);
+      if (i === n - 1) this.osc('sine', f * 2, f * 2, tt, 0.9, g);
+    }
+    if (tier >= 4) {
+      // STRIKELIGHT: the whole chord rings out under a crack of thunder
+      for (const f of [261.6, 392, 523.3, 659.3]) {
+        const g = this.env(0.06, t + 0.25, 0.02, 1.6, this.buses.sfx, 0.9);
+        this.osc('sawtooth', f, f, t + 0.25, 1.7, this.filter('lowpass', 2400, 0.6, g));
+      }
+      this.thunder(0.5, 0.2);
+    }
+  }
+
+  /** the results screen: an XP tick, a level gained, a thing unlocked, a challenge done */
+  reward(kind: 'tick' | 'level' | 'unlock' | 'challenge'): void {
+    if (!this.ctx) return;
+    const t = this.t;
+    if (kind === 'tick') {
+      const g = this.env(0.035, t, 0.001, 0.04, this.buses.sfx);
+      this.osc('sine', 2200 + Math.random() * 300, 2200, t, 0.06, g);
+      return;
+    }
+    const chords: Record<string, number[]> = {
+      level: [392, 493.9, 587.3, 740, 880], unlock: [523.3, 659.3, 784, 1046.5, 1318.5], challenge: [587.3, 740, 880],
+    };
+    chords[kind].forEach((f, i) => {
+      const tt = t + i * (kind === 'unlock' ? 0.07 : 0.045);
+      const g = this.env(0.08, tt, 0.006, kind === 'level' ? 1.4 : 0.9, this.buses.sfx, 0.8);
+      this.osc('triangle', f, f, tt, 1.5, g);
+      this.osc('sine', f * 2.01, f * 2.01, tt, 0.8, this.env(0.02, tt, 0.004, 0.6, this.buses.sfx, 0.8));
+    });
+  }
+
   private duckFor(sec: number, to: number): void {
     const t = this.t;
     const g = this.duck.gain;
