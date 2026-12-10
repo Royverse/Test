@@ -269,9 +269,15 @@ export class FighterView {
       this.u = u;
       (this.skinned as THREE.SkinnedMesh).material = mat;
       const eye = royEyeMaterial();
+      // his lenses, clear: a coated lens scatters nothing, so it only adds its faint reflection (a few per cent
+      // face-on, more at a glancing angle) over his eyes. The exported one was a milky white at 14%, and lit by the
+      // sky it greyed his brown irises to blue.
+      const lens = new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, specularIntensity: 0.6,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
       this.body.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh && m.geometry.getAttribute('_eye')) m.material = eye;
+        if (m.isMesh && /^RoyLens/.test((m.material as THREE.Material).name)) m.material = lens;
         if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) m.frustumCulled = false;
       });
     } else {

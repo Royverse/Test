@@ -248,9 +248,10 @@ def eye_material(name):
     # the iris, out from the middle (radians from the eye's axis; the iris ends at 0.411: the head sheet's iris is
     # 0.86 of the opening's height, the pupil 0.47 of the iris)
     ramp = N.new("ShaderNodeValToRGB"); L.new(ang.outputs[0], ramp.inputs["Fac"])
-    # (a deep, warm brown: the portrait's irises are near black-brown, lit to a soft chestnut where the light catches them)
-    stops = ((0.0, "#070505"), (0.182, "#0A0606"), (0.196, "#2E1709"), (0.238, "#41220C"), (0.294, "#57310F"),
-             (0.333, "#502C0F"), (0.376, "#3B1E0B"), (0.398, "#261308"), (0.411, "#180D07"), (0.424, "#BFAEA4"),
+    # (a warm chestnut brown, the portrait's: #6A3F27 on average, #8B573A where the light catches it. The head sheet's
+    # is the same hue, more orange; drawn that saturated it read as lit from within. src/render/roy_eye.ts draws the same)
+    stops = ((0.0, "#070505"), (0.182, "#0A0606"), (0.196, "#3A2014"), (0.238, "#5E3620"), (0.294, "#8B573A"),
+             (0.333, "#82503A"), (0.376, "#5A3322"), (0.398, "#2E1A10"), (0.411, "#1C100A"), (0.424, "#BFAEA4"),
              (0.62, "#D6C8BE"), (1.1, "#A8968A"))
     els = ramp.color_ramp.elements
     while len(els) < len(stops):
@@ -274,7 +275,7 @@ def eye_material(name):
     L.new(band(0.19, 0.216, 0.0, 1.0), inside.inputs[0]); L.new(band(0.372, 0.398, 1.0, 0.0), inside.inputs[1])
     w = N.new("ShaderNodeMath"); w.operation = "MULTIPLY"; L.new(fl, w.inputs[0]); L.new(inside.outputs[0], w.inputs[1])
     gold = N.new("ShaderNodeMix"); gold.data_type = "RGBA"; gold.blend_type = "SCREEN"
-    L.new(w.outputs[0], gold.inputs["Factor"]); L.new(ramp.outputs["Color"], gold.inputs[6]); gold.inputs[7].default_value = srgb("#7A4A22")
+    L.new(w.outputs[0], gold.inputs["Factor"]); L.new(ramp.outputs["Color"], gold.inputs[6]); gold.inputs[7].default_value = srgb("#A47250")
     dk = band(0.3, 0.55, 0.78, 1.0, src=fib.outputs["Fac"])  # and darker between the streaks
     dm = N.new("ShaderNodeMath"); dm.operation = "MULTIPLY_ADD"; L.new(inside.outputs[0], dm.inputs[0])
     sub = N.new("ShaderNodeMath"); sub.operation = "SUBTRACT"; L.new(dk, sub.inputs[0]); sub.inputs[1].default_value = 1.0

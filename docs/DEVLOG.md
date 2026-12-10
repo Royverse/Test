@@ -183,7 +183,8 @@ Roy asked for his model in his Cape Town game too, restyled to fit that world, a
 - The cheeks' fullness sits high, across the cheekbones, not low in the jowls.
 - The jaw's corners are drawn in and there's less fullness under the jaw, so the face tapers to a round chin and runs into his neck in one curve.
 - The dimple is a broad, shallow crescent that catches the light (it was deep enough to read as a dent).
-- Irises a deep, natural brown (the saturated amber read as lit from within), lips a warmer rose-brown, brows a touch fuller and darker.
+- Irises the warm chestnut brown of his portrait, in the game's eye shader and the look-dev material alike (the head sheet's saturated amber read as lit from within). Lips a warmer rose-brown, brows a touch fuller and darker.
+- Clear lenses: the exported lens was a milky white at 14%, and lit by the sky it greyed his eyes to blue. The game now draws it as coated glass that only adds a faint reflection (fighter.ts), and the eye's wet coat reflects the sky less, so a bright sky no longer films over the iris (roy_eye.ts).
 
 **Cape Town's Roy** (`build_roy.py --target ct`, roy_ct.py). The same model, rebuilt for that world:
 - this world's proportions, with his head scaled as one down to a plane under the jaw, so the chin stays narrower than the mouth;
