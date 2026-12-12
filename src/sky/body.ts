@@ -190,12 +190,37 @@ export class SkyBody {
     this.speed = Math.hypot(vx, vy, vz);
     const fwd = (vx * f.fx + vz * f.fz);
     const side = (vx * -f.fz + vz * f.fx);
+    // acceleration (m/frame per second, smoothed): the body leads with it, so a start leans in before the speed
+    // builds and a stop rocks back (Swink: the motion is sold by the body's reaction as much as by the speed)
+    if (dt > 0) {
+      const k = Math.min(1, dt * 12);
+      this.accF += (((fwd - this.lastF) / dt) - this.accF) * k;
+      this.accS += (((side - this.lastS) / dt) - this.accS) * k;
+      this.accF = Math.max(-3, Math.min(3, this.accF)); this.accS = Math.max(-3, Math.min(3, this.accS));
+    }
+    this.lastF = fwd; this.lastS = side;
     // flight: lean into it (forward speed and a dive), bank round a strafe; look up or down at them
     const look = Math.atan2(dy, dh) * 0.55;
     const flying = f.st === SST.FLY || f.st === SST.DASH || (f.st === SST.ATTACK && f.moveF === 0) || f.st === SST.RECOVER;
-    const lean = flying ? -Math.min(1.15, Math.max(-0.35, fwd * 1.5 + Math.max(0, -vy) * 0.6)) : 0;
+    let lean = flying ? -Math.min(1.15, Math.max(-0.4, fwd * 1.5 + Math.max(0, -vy) * 0.6 + this.accF * 0.06)) : 0;
+    // a dash gathers before it goes: two frames leaning away from where it's headed, then it throws itself in
+    if (f.st === SST.DASH && f.stF <= 2) {
+      const dfwd = f.dashX * f.fx + f.dashZ * f.fz;
+      lean = 0.22 * Math.sign(dfwd || 1);
+    }
     let tPitch = look + lean;
-    let tRoll = flying ? Math.max(-0.55, Math.min(0.55, -side * 2.2)) : 0;
+    let tRoll = flying ? Math.max(-0.6, Math.min(0.6, -side * 2.2 - this.accS * 0.07)) : 0;
+    // a smash coils before it lands: the body winds away through the startup, then unwinds through the blow
+    // (wind-up you can read: the swipe's commitment shows a beat before it hits)
+    let tCoil = 0;
+    if (f.st === SST.ATTACK && f.move >= 0 && f.moveF > 0) {
+      const km = SKY_MOVES[f.move];
+      if (km.kind === 'smash' || km.kind === 'burst' || km.id === 'rush5') {
+        const u = f.moveF / km.startup;
+        tCoil = u < 1 ? -0.42 * smooth(u * 1.15) : 0.22 * Math.max(0, 1 - (f.moveF - km.startup) / (km.active + 6));
+        tPitch += u < 1 ? 0.12 * smooth(u) : -0.18 * Math.max(0, 1 - (f.moveF - km.startup) / (km.active + 8));
+      }
+    }
     if (f.st === SST.TUMBLE) {
       // head over heels, faster the harder they were hit, slowing as the flight dies
       this.spin += dt * (5 + this.speed * 14) * (f.vy >= 0 ? -1 : 1);
@@ -206,14 +231,21 @@ export class SkyBody {
       this.spin = w * Math.max(0, 1 - dt * 9);
     }
     if (f.st === SST.KO) { tPitch = 0; tRoll = 0; }
-    this.pitch += (tPitch - this.pitch) * Math.min(1, dt * 7);
-    this.roll += (tRoll - this.roll) * Math.min(1, dt * 6);
+    // springs, a touch under critical damping: the body settles into a lean with a small give at the end, the weight
+    // of it (critically damped would look mechanical, a first-order lerp starts too hard)
+    if (dt > 0) {
+      const h = Math.min(dt, 1 / 30);
+      const spring = (x: number, v: number, t: number, w: number, z: number) => { v += (w * w * (t - x) - 2 * z * w * v) * h; return [x + v * h, v]; };
+      [this.pitch, this.pitchV] = spring(this.pitch, this.pitchV, tPitch, 11, 0.7);
+      [this.roll, this.rollV] = spring(this.roll, this.rollV, tRoll, 9, 0.65);
+      [this.coil, this.coilV] = spring(this.coil, this.coilV, tCoil, 16, 0.8);
+    }
     // hovering: a slow bob, the body riding the air
     const hover = f.st === SST.FLY || f.st === SST.CHARGE || f.st === SST.WIN ? 1 - Math.min(1, this.speed * 5) : 0;
     this.bob += (hover - this.bob) * Math.min(1, dt * 4);
     this.holder.position.copy(this.pos);
     this.holder.position.y += Math.sin(time * 2.1 + this.slot * 1.7) * 0.05 * this.bob;
-    this.holder.rotation.set(this.roll, this.yaw, this.pitch + this.spin, 'YZX');
+    this.holder.rotation.set(this.roll, this.yaw + this.coil, this.pitch + this.spin, 'YZX');
     this.holder.updateMatrixWorld(true);
     // ---------------------------------------------------------------- the sky's own poses
     const k = f.st === SST.ATTACK && f.move >= 0 ? SKY_MOVES[f.move] : f.st === SST.CLASH && f.move >= 0 ? SKY_MOVES[f.move] : null;
@@ -241,6 +273,8 @@ export class SkyBody {
   }
 
   private bob = 0;
+  private pitchV = 0; private rollV = 0; private coil = 0; private coilV = 0;
+  private accF = 0; private accS = 0; private lastF = 0; private lastS = 0;
   private beamPhase = 0;
   private burstT = 0;
 

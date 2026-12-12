@@ -39,7 +39,7 @@ const m = (d: SkyMove): SkyMove => d;
 
 export const SKY_MOVES: SkyMove[] = [
   // ---------------------------------------------------------------- the rush: tap, keep tapping
-  m({ id: 'rush1', name: 'Rush', kind: 'rush', startup: 7, active: 3, recovery: 12, dmg: 38, hitstun: 22, blockstun: 14, hitstop: 4, reach: 2.2, edge: 6, next: 'rush2', close: 0.75, closeMax: 17,
+  m({ id: 'rush1', name: 'Rush', kind: 'rush', startup: 7, active: 3, recovery: 12, dmg: 38, hitstun: 22, blockstun: 14, hitstop: 4, reach: 2.2, edge: 6, next: 'rush2', close: 0.8, closeMax: 20,
     note: 'Tap. Out of reach, you fly in first (up to 12 m); further off, fly closer or throw Light.' }),
   m({ id: 'rush2', name: 'Rush', kind: 'rush', startup: 7, active: 3, recovery: 12, dmg: 40, hitstun: 22, blockstun: 14, hitstop: 4, reach: 2.2, edge: 6, next: 'rush3', close: 0.6, closeMax: 8,
     note: 'Tap again as the first one lands.' }),
@@ -97,10 +97,16 @@ export function skyDef(char: number): SkyFighterDef { return SKY_FIGHTERS[ROSTER
 export const SKY = {
   fly: 0.15, // m/frame at full stick (9 m/s): slow enough to steer round them, not just in or out
   climb: 0.12,
-  accel: 0.08, // how quickly the velocity reaches what the stick asks (per frame)
-  drag: 0.9,
-  dash: 0.62, dashF: 16, // a dash: speed and frames
+  // flight has weight (Swink, Game Feel): the stick's speed comes on quickly from a hover (under a fifth of a second
+  // to most of it), lets go slowly (a glide: you carry your momentum into the next choice), and turning back on
+  // yourself costs it (a reversal is slower than a start). Shares of the gap closed per frame.
+  accelUp: 0.12, accelDown: 0.05, accelTurn: 0.075,
+  dash: 0.62, dashF: 18, // a dash: peak speed and frames (a launch, a hold, an ease-out that hands over to flight)
   minRange: 1.6, // two chests never come closer than this (a broad body and a reaching arm still clear)
+  orbitMax: 0.024, // rad/frame: the fastest a strafe carries you round them (about 82 deg/s), so circling close is a
+  // readable arc you and the camera can follow, not a spin; far off, the stick's full speed is under this anyway
+  space: 2.6, spaceV: 0.035, // personal space: out of a blow's frames, two chests closer than this drift apart (m/frame)
+  strikeAt: 0.8, // a blow flies you in to this share of its reach: it lands with the arm out, not chest to chest
   arenaR: 78, ceiling: 56, waterY: 0.6, // where they can fly
   turn: 0.2, // how fast a fighter turns to face the opponent (lerp per frame)
   edgeRegen: 0.55, vanishCost: 32, vanishF: 18, vanishInvul: 14, vanishAt: 10,

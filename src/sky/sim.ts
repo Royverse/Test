@@ -4,7 +4,7 @@
 // The loop of it (docs/SKYBREAK.md):
 //  - locked on: each fighter faces the other (turning at a limited rate, so a vanish can get behind); the body thumb
 //    strafes round them and climbs or sinks, and flicks dash in, out or sideways
-//  - the rush flies in from up to 30 m and strings five hits; any swipe in a rush finishes it with a smash that blasts
+//  - the rush flies in from up to 12 m and strings five hits; any swipe in a rush finishes it with a smash that blasts
 //    them away (toward / away), up, or down into the water; a tap while they fly chases them (twice a combo)
 //  - a hit that sends someone into a spire or the water is a crash: more damage, and a bounce
 //  - a vanish slips a blow if it is timed (an Afterimage: you reappear behind them); a Perfect Guard throws them off
@@ -227,13 +227,38 @@ function think(m: SkyMatch, f: SkyFighter, o: SkyFighter, inp: SkyInput): void {
 
 // ---------------------------------------------------------------- per frame: movement and moves
 function fly(f: SkyFighter, o: SkyFighter, inp: SkyInput, speedK: number): void {
-  dirTo(f, o, _d);
-  const hl = Math.sqrt(_d[0] * _d[0] + _d[2] * _d[2]) || 1;
-  const rx = -_d[2] / hl, rz = _d[0] / hl; // screen right, round them
+  // the stick works in the lock's own frame: across is round them, up is up, and in or out only by a dash
+  const ux0 = o.x - f.x, uz0 = o.z - f.z, hl = Math.sqrt(ux0 * ux0 + uz0 * uz0) || 1e-3;
+  const ux = ux0 / hl, uz = uz0 / hl; // toward them, on the floor plane
+  const rx = -uz, rz = ux; // screen right, round them
   const def = skyDef(f.char);
   const sp = SKY.fly * def.fly * speedK;
-  const wx = rx * (inp.mx / 100) * sp, wz = rz * (inp.mx / 100) * sp, wy = (inp.my / 100) * SKY.climb * def.fly * speedK;
-  f.vx += (wx - f.vx) * SKY.accel * 2; f.vy += (wy - f.vy) * SKY.accel * 2; f.vz += (wz - f.vz) * SKY.accel * 2;
+  const d = dist(f, o);
+  // circling close is an arc you can follow: the strafe's turn round them is capped (orbitMax)
+  const wt = (inp.mx / 100) * Math.min(sp, SKY.orbitMax * hl);
+  const wy = (inp.my / 100) * SKY.climb * def.fly * speedK;
+  // two chests that end up close drift apart to give each other room
+  const wr = d < SKY.space ? -SKY.spaceV * (SKY.space - d) / (SKY.space - SKY.minRange * 0.9) : 0;
+  // the velocity in the lock's frame; a strafe's momentum turns with the bearing (it bends in by v^2/r), so
+  // circling holds the distance you chose instead of drifting off at a tangent
+  let vr = f.vx * ux + f.vz * uz, vt = f.vx * rx + f.vz * rz, vy = f.vy;
+  vr += (vt * vt) / hl;
+  // weight (Swink): quick to answer the stick, slow to let go, slower still to turn back on yourself
+  const k = (w: number, v: number) => (Math.abs(w) < 1e-4 ? SKY.accelDown : w * v < 0 ? SKY.accelTurn : Math.abs(w) >= Math.abs(v) ? SKY.accelUp : SKY.accelDown * 1.6);
+  vr += (wr - vr) * k(wr, vr);
+  vt += (wt - vt) * k(wt, vt);
+  vy += (wy - vy) * k(wy, vy);
+  f.vx = ux * vr + rx * vt; f.vz = uz * vr + rz * vt; f.vy = vy;
+}
+
+/** a dash's speed over its frames, 0..1 of the peak: a launch, a hold, then an ease-out into a glide that flight
+ * takes over from (the momentum carries into the next move instead of stopping dead) */
+export function dashCurve(stF: number): number {
+  const t = stF / SKY.dashF;
+  if (t < 0.12) return 0.55 + 0.45 * (t / 0.12);
+  if (t < 0.5) return 1;
+  const u = Math.min(1, (t - 0.5) / 0.5);
+  return 0.22 + 0.78 * (1 - u) * (1 - u);
 }
 
 function homeTo(f: SkyFighter, o: SkyFighter, speed: number, stopAt: number): boolean {
@@ -255,7 +280,10 @@ function attackStep(m: SkyMatch, f: SkyFighter, o: SkyFighter, hits: PendingHit[
     if (k.close && d > k.reach * 0.85 && f.closeF < (k.closeMax ?? 0) && o.st !== SST.VANISH) {
       if (f.closeF === 0) m.events.push({ t: 'close', p: f.id });
       f.closeF++;
-      homeTo(f, o, k.close, k.reach * 0.7);
+      // a launch that builds over a few frames, then a brake into the blow, so the arrival reads before the strike
+      const stopAt = Math.max(SKY.minRange + 0.05, k.reach * SKY.strikeAt);
+      const sp = Math.min(k.close * Math.min(1, (f.closeF + 1) / 4), 0.1 + (d - stopAt) * 0.5);
+      homeTo(f, o, sp, stopAt);
       return;
     }
     f.moveF = 1;
@@ -263,15 +291,15 @@ function attackStep(m: SkyMatch, f: SkyFighter, o: SkyFighter, hits: PendingHit[
   const mf = f.moveF, end = k.startup + k.active - 1;
   if (mf < k.startup) {
     // tracking through the startup, so a blow comes from where they are
-    if (k.kind !== 'beam' && k.kind !== 'blast' && k.id !== 'cage') homeTo(f, o, 0.22, k.reach * 0.72);
+    if (k.kind !== 'beam' && k.kind !== 'blast' && k.id !== 'cage') homeTo(f, o, 0.22, Math.max(SKY.minRange + 0.05, k.reach * SKY.strikeAt));
     else { f.vx *= 0.8; f.vy *= 0.8; f.vz *= 0.8; }
   }
   if (k.kind === 'blast' || k.id === 'cage') {
     if (mf === k.startup) spawnShot(m, f, o, k.id === 'cage' ? 1 : 0);
   } else if (k.kind === 'beam') beamStep(m, f, o, k);
   else if (mf >= k.startup && mf <= end) {
-    if (k.id === 'comet') homeTo(f, o, 0.7, 1.4);
-    else if (k.kind === 'burst') homeTo(f, o, 0.5, 1.5);
+    if (k.id === 'comet') homeTo(f, o, 0.7, SKY.minRange + 0.1);
+    else if (k.kind === 'burst') homeTo(f, o, 0.5, SKY.minRange + 0.1);
     const multi = k.every ?? 0;
     const due = multi ? (mf - k.startup) % multi === 0 : f.moveHit === 0;
     if (due && !(f.moveHit === 2 && !multi) && dist(f, o) <= k.reach + 0.25 && !untouchable(o)) {
@@ -444,8 +472,7 @@ function stateStep(m: SkyMatch, f: SkyFighter, o: SkyFighter, inp: SkyInput, hit
     case SST.FLY: fly(f, o, inp, f.guarding ? 0.45 : 1); break;
     case SST.CHARGE: f.vx *= 0.85; f.vy *= 0.85; f.vz *= 0.85; addLight(m, f, SKY.chargeRate); break;
     case SST.DASH: {
-      const k = f.stF < SKY.dashF * 0.7 ? 1 : 1 - (f.stF - SKY.dashF * 0.7) / (SKY.dashF * 0.3);
-      const sp = SKY.dash * skyDef(f.char).fly * k;
+      const sp = SKY.dash * skyDef(f.char).fly * dashCurve(f.stF);
       f.vx = f.dashX * sp; f.vy = f.dashY * sp; f.vz = f.dashZ * sp;
       // a dash in stops short of them
       if (f.dashX * (o.x - f.x) + f.dashY * (o.y - f.y) + f.dashZ * (o.z - f.z) > 0 && dist(f, o) < SKY.minRange + 0.9) { f.vx *= 0.2; f.vy *= 0.2; f.vz *= 0.2; }
@@ -462,7 +489,7 @@ function stateStep(m: SkyMatch, f: SkyFighter, o: SkyFighter, inp: SkyInput, hit
     case SST.THROWN: {
       // held in front of them, then hurled down at the water
       dirTo(o, f, _d);
-      f.x = o.x + o.fx * 1.3; f.z = o.z + o.fz * 1.3; f.y = o.y + 0.25 - (24 - f.stun) * 0.01;
+      f.x = o.x + o.fx * (SKY.minRange + 0.12); f.z = o.z + o.fz * (SKY.minRange + 0.12); f.y = o.y + 0.25 - (24 - f.stun) * 0.01;
       f.vx = 0; f.vy = 0; f.vz = 0;
       if (--f.stun <= 0) launch(m, f, o.fx * 0.3, -1, o.fz * 0.3, mv(sky('throw')).launchV!);
       break;

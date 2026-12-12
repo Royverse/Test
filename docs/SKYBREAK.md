@@ -15,7 +15,7 @@ taught us is the shape of the loop, not any game's content.
 | The genre's piece | Why it works | In SKYBREAK |
 |---|---|---|
 | Lock-on, always | In free 3D space, aiming is the first thing that breaks. A lock turns "where is he" into "what do I do" | Both fighters always face each other (turning at a limited rate, so a vanish can get behind). The camera hangs over your right shoulder and keeps them in frame; a reticle marks them and an arrow points when they're off screen |
-| A rush that closes the distance | Space is huge; walking to someone is dead time | A tap flies you in from up to 30 m and strikes. Keep tapping for five hits |
+| A rush that closes the distance | Space is huge; walking to someone is dead time | A tap flies you in from up to 12 m (a launch, then a brake into the blow) and strikes. Keep tapping for five hits |
 | Smash finishers that send people flying | The camera and the arena become part of the combo | Any swipe in a rush finishes it: toward or away **Blastaway**, up **Skyward**, down **Meteor Drop**, bent **Guard Crusher**, back toward you up close a **Sky Throw** |
 | Chase | Turns a knockback into a decision instead of an ending | A tap while they fly vanishes you into their path for another hit (twice a combo: the second spikes them into the water) |
 | The arena hits back | Crashing someone into scenery is the payoff players clip and share | Twelve stone spires stand out of the lake and the water is solid at speed: a tumble that hits either is a **Crash** for more damage and a bounce |
@@ -80,20 +80,47 @@ this builds on Shallows, the blue dawn lake. Easy to change if he meant somethin
   3D, and the sky's own poses go over it (D53).
 - `src/sky/camera.ts`, `fx.ts`, `arena.ts`, `input.ts`, `mode.ts`: the camera's moments, the beams and blasts, the
   arena, the controls and the mode's shell.
+- `tools/sky_feel.ts`: bot matches through the sim and the camera, measured: balance, spacing, clipping, jerk, how the
+  camera turns.
 
-## 7. Checked without a phone
+## 7. How flight feels, and the camera (after Roy's playtest)
+
+Roy found it either contact or none, too fast to steer, with bodies clipping. The research and numbers are in
+docs/research/sky.md; the short of it:
+
+- **Weight.** The stick's speed comes on quickly from a hover (70% in a fifth of a second), lets go slowly (a glide that
+  carries into your next choice), and turning back on yourself costs more than starting. A dash launches at once, holds,
+  then eases out into flight speed instead of stopping dead. The body leans with acceleration as well as speed, on
+  springs with a small give at the end; a dash leans away for two frames, then throws itself in; smashes coil away
+  through their startup and unwind through the blow, so the commitment reads before it lands.
+- **Room.** Across on the stick is round them, in the lock's own frame: a strafe holds the distance you chose (in and
+  out is a dash), and its turn round them is capped (about 82 deg/s), so circling close is an arc, not a spin. Out of a
+  blow, two chests closer than 2.6 m drift apart. Blows fly you to 80% of their reach and land with the arm out; no two
+  chests come within 1.6 m, a throw included. Bots hold a middle distance and pick their moment.
+- **The camera** is an orbit over your shoulder whose heading follows the line to them on a spring, with a small dead
+  zone and a cap on how fast it turns, slower and wider up close. When a vanish puts one of you on the far side it
+  cuts, rather than swinging half round through a body. Speed opens the field of view a few degrees and the camera
+  rolls a little into a strafe. Over bot matches its mean turn fell from about 115 to 34 deg/s and its 95th-percentile
+  angular acceleration from 6-7k to about 1k deg/s^2 (`npx tsx tools/sky_feel.ts`).
+- **The stick** has a round still zone (a diagonal no longer snaps to an axis) and a gentle curve: the first half of
+  the throw steers finely, the rest is speed.
+
+## 8. Checked without a phone
 
 This was built without a browser (the build machine couldn't run one). What was checked instead (D56):
 - `npm test`: the sim, the bots, the controls, the animation mapping.
 - `npm run shaders`: every custom shader, assembled the way three.js assembles it, compiled by the Khronos reference
   compiler.
 - `npm run sky:smoke`: whole bot-against-bot matches driven through the real models, views, animator, arena, camera
-  and mode on a mocked WebGL context; it fails on any exception or NaN. At most 90 draw calls and about 350k
+  and mode on a mocked WebGL context; it fails on any exception or NaN. At most about 95 draw calls (it varies with the effects a match throws up) and about 350k
   triangles a frame on the medium tier, reflection included.
 
 What it can't check is how a frame looks. That needs a phone in landscape.
 
 ## Sources
+
+The flight and camera sources (Nesky, Haigh-Hutchinson, Swink, Sutphin and others) are listed with what each changed in
+docs/research/sky.md.
 
 - Junya Motomura, *GuiltyGearXrd's Art Style: The X Factor Between 2D and 3D*, GDC 2015.
   https://www.ggxrd.com/Motomura_Junya_GuiltyGearXrd.pdf
