@@ -405,3 +405,15 @@ The sky keeps the two chests 1.6 m apart (from 1.35), strikes stop at the body t
 
 ### D64. The whole screen on a phone
 Fullscreen is asked for (and the screen held in landscape) as every fight starts, ground or sky, and again on any tap in a fight that finds it gone. iPhone Safari has no fullscreen for a page, so the game ships an install manifest (fullscreen, landscape, icons) and the title tells iPhone players, three times at most, to add it to the home screen and play from there.
+
+### D65. Drawn motion through springs, and a bend side that holds
+Following Holden's spring roll-call: each drawn wrist, ankle, the root and the torso angles pass through a double critically damped spring (20 ms half-life) before the IK solves them, and the elbow and knee pole directions ease over 45 ms and 60 ms. Two-bone IK remembers which way each limb bent, keeps that side when the pole's answer is weak, and turns the bend plane at most 0.3 rad a frame, so an elbow or knee never flips through the limb. Visual only; the sim is untouched. On the same four bot matches the frames with a jerking joint fell from 16.3% to 5.1% (`npm run poses -- pops`). Sources in docs/RESEARCH_FEEL.md.
+
+### D66. Hitstop the way Sakurai describes it
+On a hit both bodies shake through the freeze: the one hit hard, the one hitting about a quarter as hard, both scaled by the blow's power, horizontal only, fading fast once the freeze ends. A block shakes the striker too unless it's a Perfect Guard. A struck body blends into its reaction in 50 ms (Bollo's inertialization; hit reactions start from the damaged pose), other transitions keep a quarter second. Hitbox and frame data unchanged.
+
+### D67. Bots play footsies
+Neutral was contact or nothing: bots wanted 1.25 to 1.65 m, inside each other's reach (about 1.6 m). They now hold just outside the other fighter's longest quick poke, step in and back out now and then, poke from the edge of their own reach, and stuff a walk forward with a fast straight once they have seen it, after their reaction delay (Maj's Footsies Handbook, the Pokkén primer). Over 24 bot matches, time spent inside 1.4 m fell from 70% to 50% and mean distance rose from 1.23 m to 1.61 m. The line is drawn from both reaches alike (hover outside the longer, poke inside the shorter): drawn from each fighter's own, Vela's few extra centimetres took Roy vs Vela to 30% and failed the roster gate. A poke from the edge lands alone, so the match-summary test now uses seeds where a combo happens.
+
+### D68. A research doc
+docs/RESEARCH_FEEL.md lists each source read for the feel of the game and what it changed, or that nothing was built from it yet.

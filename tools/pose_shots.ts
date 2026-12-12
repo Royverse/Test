@@ -375,6 +375,66 @@ if (which === 'stats') {
   for (const k of keys) { const a = acc[k].sort((x, y) => x - y); if (a.length < 30) continue; console.log(k.padEnd(28), 'n', String(a.length).padStart(5), ' p10', a[Math.floor(a.length * 0.1)].toFixed(3), ' med', a[Math.floor(a.length / 2)].toFixed(3), ' p90', a[Math.floor(a.length * 0.9)].toFixed(3)); }
 }
 
+// ---------------------------------------------------------------- pops: where the drawn motion jerks
+// Every joint's drawn path, frame by frame through whole bot matches; a jerk is a frame where a joint's acceleration
+// (its second difference) jumps far past what a body moving that fast could do. Reports which joints, in which
+// state change, and how often: the list of what to smooth. Hitstop shakes and teleports (Flashstep) are left out.
+if (which === 'pops') {
+  const joints = ['root', 'chest', 'head', 'wrist.L', 'wrist.R', 'elbow.L', 'elbow.R', 'ankle.L', 'ankle.R', 'knee.L', 'knee.R', 'shoulder.L', 'shoulder.R'];
+  const tally = new Map<string, { n: number; worst: number }>();
+  let frames = 0, total = 0;
+  const limit = Number(process.env.POP ?? 0.035); // metres per frame per frame (126 m/s² at 60 fps)
+  for (const [chars, seed] of [[[0, 1], 3], [[1, 0], 7], [[0, 0], 11], [[1, 1], 13]] as [[number, number], number][]) {
+    const views = [0, 1].map((slot) => { const d = ROSTER[chars[slot]]; return new FighterView({ ...bodies[d.art.model], art: d.art }, slot, new THREE.Color(...d.hue), null, null, false, true); });
+    if (!process.env.NOCONTACT) { views[0].opp = views[1]; views[1].opp = views[0]; }
+    const m = createMatch(defaultConfig(seed, chars));
+    const bots = [new Bot(0, 5, seed * 7 + 1), new Bot(1, 5, seed * 13 + 5)];
+    const cam = new THREE.PerspectiveCamera();
+    const hist: THREE.Vector3[][][] = [[], []];
+    const states: string[][] = [[], []];
+    for (let i = 0; i < 60 * 45; i++) {
+      for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]);
+      step(m, bots[0].think(m), bots[1].think(m));
+      for (let k = 0; k < 2; k++) views[k].afterStep(m.f[k]);
+      for (let k = 0; k < 2; k++) views[k].update(1 / 60, i / 60, m, m.f[k], m.f[1 - k], 1, cam);
+      FighterView.separate(views[0], views[1], m, 1 / 60);
+      for (let k = 0; k < 2; k++) {
+        const v = views[k];
+        hist[k].push(joints.map((j) => v.rig.P[j].clone().applyMatrix4(v.body.matrixWorld)));
+        const f = m.f[k];
+        states[k].push(`${f.st}${m.hitstop > 0 ? 'h' : ''}${f.st === 9 ? ':' + f.move + '@' + f.moveF : ''}`);
+      }
+      m.f[0].hp = Math.max(m.f[0].hp, 300); m.f[1].hp = Math.max(m.f[1].hp, 300);
+    }
+    for (let k = 0; k < 2; k++) for (let t = 2; t < hist[k].length; t++) {
+      if (states[k][t].includes('h') || states[k][t - 1].includes('h') || states[k][t].startsWith('21')) continue;
+      frames++;
+      joints.forEach((j, ji) => {
+        const a = hist[k][t][ji], b = hist[k][t - 1][ji], c = hist[k][t - 2][ji];
+        if (a.distanceTo(b) > 0.6) return; // a teleport
+        const acc = new THREE.Vector3().copy(a).sub(b).sub(b).add(c).length();
+        total++;
+        if (acc < limit) return;
+        if (process.env.WHY && j === 'elbow.R' && acc > 0.4) {
+          const d = (jj: string, tt: number) => hist[k][tt][joints.indexOf(jj)];
+          const mv = (jj: string) => `${jj} ${d(jj, t).clone().sub(d(jj, t - 1)).length().toFixed(3)}/${d(jj, t - 1).clone().sub(d(jj, t - 2)).length().toFixed(3)}`;
+          console.log(`  why ${ROSTER[chars[k]].id} t${t} ${states[k][t - 2]} ${states[k][t - 1]} ${states[k][t]}: ${mv('elbow.R')} ${mv('wrist.R')} ${mv('shoulder.R')} ${mv('chest')} ${mv('root')} armlen ${d('wrist.R', t).distanceTo(d('shoulder.R', t)).toFixed(3)}`);
+        }
+        const detail = process.env.DETAIL && j === process.env.DETAIL;
+        const key = detail ? `${ROSTER[chars[k]].id} ${j} ${states[k][t]}` : `${ROSTER[chars[k]].id} ${j.padEnd(8)} ${states[k][t - 1].replace(/:.*/, '')}→${states[k][t].replace(/:.*/, '')}`;
+        if (process.env.DETAIL && !detail) return;
+        const e = tally.get(key) ?? { n: 0, worst: 0 };
+        e.n++; e.worst = Math.max(e.worst, acc);
+        tally.set(key, e);
+      });
+    }
+  }
+  const rows = [...tally.entries()].sort((a, b) => b[1].n - a[1].n);
+  let pops = 0; for (const [, e] of rows) pops += e.n;
+  console.log(`pops: ${pops} jerks over ${limit} m/frame² in ${frames} body-frames (${(pops / frames * 100).toFixed(2)}% of frames have one)`);
+  for (const [k, e] of rows.slice(0, Number(process.env.TOP ?? 30))) console.log(`  ${String(e.n).padStart(4)}  worst ${e.worst.toFixed(3)}  ${k}`);
+}
+
 // ---------------------------------------------------------------- the sky
 if (which === 'sky' || which === 'all') {
   const { FX } = await import('../src/render/fx');

@@ -776,6 +776,7 @@ function onEvent(ev: SimEvent): void {
         slowT = 0.22;
       }
       views[ev.d].hit(p, ev.level, false, false, ev.kd);
+      views[ev.a].struck(p);
       cam.impact(at, p * (live ? 1 : 0.5) + (read ? 0.2 : 0) + (ev.crumple ? 0.3 : 0));
       {
         // the jolt goes the way the blow does: down for an overhead, up for an uppercut or a launch, else along it
@@ -825,6 +826,7 @@ function onEvent(ev: SimEvent): void {
         if (live) { hud.callout(ev.d, 'PERFECT GUARD', 'perfect'); if (you(ev.d)) touch.haptic([10, 24, 16]); }
       } else stage.flash(ev.x, ev.y, ev.z, new THREE.Color(0.5, 0.7, 1), 1.5 + ev.power * 2, 2, 9);
       views[ev.d].hit(Math.min(1, ev.power), ev.level, true, ev.perfect);
+      if (!ev.perfect) views[ev.a].struck(Math.min(1, ev.power) * 0.6);
       cam.shake((0.08 + ev.power * 0.12) * (ev.perfect ? 0.6 : 1));
       if (sfx()) audio.block(ev.power * (ev.perfect ? 0.6 : 1), screenX(ev.x, ev.z));
       stats.blocks[ev.d]++;

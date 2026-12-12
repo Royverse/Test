@@ -44,6 +44,8 @@ export class Bot {
   /** the combo hit count the Burst roll was made at (-1: not yet this combo) */
   private burstRolled = -1;
   private walkHold = 0;
+  /** in neutral: this decision steps inside the opponent's reach instead of holding its edge */
+  private stepIn = false;
   private guardUntil = 0;
   private guardCrouch = false;
   /** a Perfect Guard being timed: the guard stays down (and the bot open) until this frame, then goes up */
@@ -268,7 +270,20 @@ export class Bot {
     // neutral decisions, a few times a second
     if (now >= this.nextDecision) {
       this.nextDecision = now + 6 + Math.floor(this.r() * 12);
-      const inRange = dist < 1.32;
+      // footsies (Maj, Footsies Handbook; the Pokken primer): the fight in neutral is over the edge of each other's
+      // reach. Hold just outside theirs, and poke the moment they walk into yours: a stride in is a commitment the
+      // other can stuff. 'Stepped in' is judged from what it has seen, so it still needs its reaction time.
+      // The line is drawn from both reaches alike: hover outside the longer, poke inside the shorter, so a few
+      // centimetres of arm don't decide the matchup.
+      const ra = reachOf(op.char), rb = reachOf(me.char);
+      const edge = Math.max(ra, rb) + 0.08, mine = Math.min(ra, rb) - 0.06;
+      const before = this.seen[Math.max(0, this.seen.length - 1 - this.lv.reaction - 8)];
+      const closing = view && before ? Math.abs(before.u) - Math.abs(view.u) : 0;
+      const inRange = dist < Math.max(1.32, mine - 0.04);
+      if (view && view.st === ST.WALK && closing > 0.12 && dist < mine && dist > 1.0 && this.r() < this.lv.punish * 0.9 + 0.1) {
+        this.strike(SK.HORIZ, BAND.MID, fwd, SPEED.FAST, 'poke_in');
+        return this.input.take();
+      }
       if (me.meter >= TUNE.meterMax && dist < 2.0 && this.r() < this.lv.power * 0.2) {
         this.strike(SK.SUPER, BAND.MID, fwd, SPEED.NORMAL, 'super_raw');
         return this.input.take();
@@ -288,7 +303,10 @@ export class Bot {
         return this.input.take();
       }
       // spacing
-      const want = 1.25 + this.r() * 0.4;
+      // hover at the edge of their reach, and now and then take a step inside it and back out (bait a whiff,
+      // or make them guard), so there is room to move and a moment to pick, not a wall of contact
+      this.stepIn = this.r() < 0.4 + this.lv.aggression * 0.35;
+      const want = this.stepIn ? mine - 0.1 - this.r() * 0.15 : edge + this.r() * 0.25;
       if (dist > 2.6 && this.r() < 0.25) { this.input.push({ k: 'act', act: fwd > 0 ? ACT.DASH_R : ACT.DASH_L }); this.usage.dash = (this.usage.dash ?? 0) + 1; }
       else if (dist > 2.2 && this.r() < 0.04) { this.input.push({ k: 'act', act: fwd > 0 ? ACT.JUMP_R : ACT.JUMP_L }); this.usage.jump = (this.usage.jump ?? 0) + 1; }
       else if (dist < 0.95 && this.r() < 0.12) {
@@ -342,6 +360,19 @@ export class Bot {
     const key = tag + (heavy ? '_h' : '');
     this.usage[key] = (this.usage[key] ?? 0) + 1;
   }
+}
+
+/** How far a fighter's longest quick poke (startup 14 or under, powers aside) reaches, centre to centre. */
+const REACH = new Map<string, number>();
+function reachOf(char: number): number {
+  const def = ROSTER[char];
+  let r = REACH.get(def.id);
+  if (r === undefined) {
+    r = 1.3;
+    for (const m of def.moves) if (m.startup <= 14 && !m.projectile && !m.call && m.to[0] < 3) r = Math.max(r, m.to[0] + 0.55 + (m.advance ?? 0));
+    REACH.set(def.id, r);
+  }
+  return r;
 }
 
 export function botRoster(): string[] { return ROSTER.map((d) => d.id); }

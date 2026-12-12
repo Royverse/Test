@@ -109,7 +109,7 @@ function hingeFrom(parent: THREE.Quaternion, dir0: V3, d1: V3, out: THREE.Quater
 }
 
 /** two-bone IK: from a toward t with lengths l1, l2, bending toward the pole. Writes the middle joint and the end. */
-export function ik2(a: V3, t: V3, l1: number, l2: number, pole: V3, mid: V3, end: V3): void {
+export function ik2(a: V3, t: V3, l1: number, l2: number, pole: V3, mid: V3, end: V3, prev?: V3): void {
   const d = _a.subVectors(t, a);
   let dist = d.length();
   const dir = dist > 1e-6 ? d.multiplyScalar(1 / dist) : d.set(0, -1, 0);
@@ -117,11 +117,39 @@ export function ik2(a: V3, t: V3, l1: number, l2: number, pole: V3, mid: V3, end
   end.copy(a).addScaledVector(dir, dist);
   const x = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
   const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  const pl = pole.length() || 1;
   const perp = _b.copy(pole).addScaledVector(dir, -pole.dot(dir));
+  // The side the joint bends to. With the pole nearly along the limb (a fist drawn in past the shoulder) its
+  // projection is tiny and swings right round as the limb sweeps past it: the elbow would flip across in a frame.
+  // There, the last frame's bend side (brought onto this frame's plane) holds the joint until the pole speaks clearly.
+  // And wherever the side does change, it turns there round the limb at a bounded rate (MAX_BEND_STEP a frame)
+  // instead of jumping: a held side meeting a pole that has spoken again would otherwise snap.
+  if (prev && prev.lengthSq() > 0.5) {
+    const w = THREE.MathUtils.smoothstep(perp.length() / pl, 0.12, 0.45);
+    const keep = _pp2.copy(prev).addScaledVector(dir, -prev.dot(dir));
+    if (keep.lengthSq() > 1e-8) {
+      keep.normalize();
+      if (perp.lengthSq() > 1e-12) perp.normalize();
+      perp.multiplyScalar(w).addScaledVector(keep, 1 - w);
+      if (perp.lengthSq() > 1e-8) {
+        perp.normalize();
+        const ang = Math.acos(THREE.MathUtils.clamp(keep.dot(perp), -1, 1));
+        if (ang > MAX_BEND_STEP) {
+          // rotate `keep` toward `perp` about the limb's axis by the step
+          const sgn = Math.sign(_pp3.crossVectors(keep, perp).dot(dir)) || 1;
+          perp.copy(keep).applyAxisAngle(dir, sgn * MAX_BEND_STEP);
+        }
+      }
+    }
+  }
   if (perp.lengthSq() < 1e-8) perp.set(0, 0, 1).addScaledVector(dir, -dir.z);
   perp.normalize();
+  if (prev) prev.copy(perp);
   mid.copy(a).addScaledVector(dir, x).addScaledVector(perp, h);
 }
+const _pp2 = new THREE.Vector3(), _pp3 = new THREE.Vector3();
+/** the most a limb's bend side may turn round it in one drawn frame (radians) */
+const MAX_BEND_STEP = 0.3;
 
 /** The torso's girth, band by band up the body (rest model space): each band's height, its half width, and how far its
  *  front and its back are (z). Measured off the mesh, so a broad body keeps its hands out of a broad chest. */
@@ -173,6 +201,8 @@ export class Rig {
   P: Record<string, THREE.Vector3> = {};
   private Q = new Map<string, THREE.Quaternion>();
 
+  /** each limb's bend side last frame (elbows L, R, knees L, R): ik2 holds it where the pole can't decide */
+  bend = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   /** the torso's girth (measureTorso): the hands are kept out of it */
   torso: Torso | null = null;
   constructor(root: THREE.Object3D, data: RigData) {
@@ -278,7 +308,7 @@ export class Rig {
       }
       const sa = this.stretchFor(P[`shoulder.${s}`], wT, this.len[`upper${s}`] + this.len[`fore${s}`], s === 'L' ? p.stretch.armL : p.stretch.armR);
       this.setStretch(`forearm.${s}`, `hand.${s}`, sa);
-      ik2(P[`shoulder.${s}`], wT, this.len[`upper${s}`] * sa, this.len[`fore${s}`] * sa, eP, P[`elbow.${s}`], P[`wrist.${s}`]);
+      ik2(P[`shoulder.${s}`], wT, this.len[`upper${s}`] * sa, this.len[`fore${s}`] * sa, eP, P[`elbow.${s}`], P[`wrist.${s}`], this.bend[s === 'L' ? 0 : 1]);
       // the upper arm turns so its rest hinge (the elbow's back, -Z) faces the way the elbow now points; the forearm is
       // the upper arm's turn and then a pure hinge at the elbow, so the two never twist against each other (a twist
       // between two bones that share skinned vertices pinches the joint to a neck: the "candy wrapper")
@@ -293,7 +323,7 @@ export class Rig {
       if (s === 'L' ? p.ankleHipL : p.ankleHipR) aT.add(P[`hip.${s}`]);
       const sl = this.stretchFor(P[`hip.${s}`], aT, this.len[`thigh${s}`] + this.len[`shin${s}`], s === 'L' ? p.stretch.legL : p.stretch.legR);
       this.setStretch(`shin.${s}`, `foot.${s}`, sl);
-      ik2(P[`hip.${s}`], aT, this.len[`thigh${s}`] * sl, this.len[`shin${s}`] * sl, kP, P[`knee.${s}`], P[`ankle.${s}`]);
+      ik2(P[`hip.${s}`], aT, this.len[`thigh${s}`] * sl, this.len[`shin${s}`] * sl, kP, P[`knee.${s}`], P[`ankle.${s}`], this.bend[s === 'L' ? 2 : 3]);
       dq[`thigh${s}`] = limbFrame(this.dir(`hip.${s}`, `knee.${s}`, new THREE.Vector3()), _REF_LEG, P[`hip.${s}`], P[`knee.${s}`], P[`ankle.${s}`], kP, new THREE.Quaternion());
       dq[`shin${s}`] = hingeFrom(dq[`thigh${s}`], this.dir(`knee.${s}`, `ankle.${s}`, new THREE.Vector3()), _wd.subVectors(P[`ankle.${s}`], P[`knee.${s}`]), new THREE.Quaternion());
       const [fy, fp] = s === 'L' ? p.footL : p.footR;

@@ -6,7 +6,7 @@ import { LV, ST, type Fighter, type Match } from '../sim/types';
 import { ROSTER, moveOf } from '../fighters';
 import type { FighterArt } from '../fighters/types';
 import { TUNE } from '../sim/match';
-import { measureTorso, Rig, newPose, tightenHinges, windOutward, type Pose, type RigData } from './rig';
+import { measureTorso, Rig, newPose, tightenHinges, windOutward, type Euler3, type Pose, type RigData } from './rig';
 import { Animator } from './anim';
 import { Retarget } from './retarget';
 import { subdivideSkinned } from './subdivide';
@@ -14,7 +14,8 @@ import { bakedMaterial } from './baked';
 import { royEyeMaterial } from './roy_eye';
 import { CEL_GLASS, CEL_PARS, addOutline, celUniforms } from './cel';
 
-const _sepV = new THREE.Vector3();
+const TAU = Math.PI * 2;
+const _sepV = new THREE.Vector3(), _pT = new THREE.Vector3(), _pS = new THREE.Vector3();
 /** a model's skin with its hinges tightened, once per model however many views wear it */
 const _hinged = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 const _cA = new THREE.Vector3(), _cB = new THREE.Vector3(), _cC = new THREE.Vector3(), _cD = new THREE.Vector3(), _cE = new THREE.Vector3(), _cF = new THREE.Vector3(), _cM = new THREE.Matrix4();
@@ -530,6 +531,70 @@ export class FighterView {
     }
   }
 
+  /** The elbows' and knees' pole directions, eased (a critically damped approach with a half-life, as in Holden's
+   *  "Spring-It-On"): the animator swaps a guard's pole for a strike's in one frame, and a pole that jumps swings the
+   *  whole elbow across in one frame. Measured with `npm run poses pops`, those swings were most of the jerks drawn. */
+  private poles: THREE.Vector3[] | null = null;
+  private smoothPoles(pose: Pose, dt: number): void {
+    const cur = [pose.elbowL, pose.elbowR, pose.kneeL, pose.kneeR];
+    if (!this.poles) { this.poles = cur.map((v) => v.clone().normalize()); return; }
+    for (let i = 0; i < 4; i++) {
+      const hl = i < 2 ? 0.045 : 0.06;
+      const k = 1 - Math.pow(0.5, dt / hl);
+      const p = this.poles[i];
+      _pT.copy(cur[i]).normalize();
+      // (a pole that flips right round would pass through zero: go round by the side instead)
+      if (p.dot(_pT) < -0.95) _pT.addScaledVector(_pS.set(0, 1, 0).cross(p), 0.3).normalize();
+      p.lerp(_pT, k).normalize();
+      cur[i].copy(p);
+    }
+  }
+
+  /** The last smoothing, on what the solver is given: the hands, the feet and the hips each go through a double
+   *  critically damped spring (Holden, "Spring-It-On": two springs in series, each at half the half-life, start and
+   *  stop gently where one alone starts with a kick). At a 20 ms half-life it costs about a frame of lag, which a
+   *  strike's hitstop covers (the fist reaches the body while the hit freezes), and it takes the single-frame jumps out
+   *  of every transition the animator doesn't blend itself. A foot measured from the hip and one placed in the
+   *  model are different spaces: when a foot switches between them its springs start again where it is. */
+  private ends: { x: Float32Array; v: Float32Array; hip: boolean[] } | null = null;
+  private smoothEnds(pose: Pose, dt: number): void {
+    // positions: the hands, the feet, the hips joint; angles: the torso's bends (which carry the shoulders, and with
+    // them the elbows: unfiltered, a torso snapping round threw the elbows further than any hand moved)
+    const ch: THREE.Vector3[] = [pose.wristL, pose.wristR, pose.ankleL, pose.ankleR, pose.root];
+    const ang: Euler3[] = [pose.hips, pose.spine, pose.chest, pose.neck, pose.head, pose.clavL, pose.clavR];
+    const hips = [false, false, pose.ankleHipL, pose.ankleHipR, false];
+    const NP = ch.length * 3, N = NP + ang.length * 3;
+    const read = (k: number): number => (k < NP ? ch[Math.floor(k / 3)].getComponent(k % 3) : ang[Math.floor((k - NP) / 3)][(k - NP) % 3]);
+    const write = (k: number, x: number): void => { if (k < NP) ch[Math.floor(k / 3)].setComponent(k % 3, x); else ang[Math.floor((k - NP) / 3)][(k - NP) % 3] = x; };
+    if (!this.ends || dt > 0.25) {
+      // two stages per channel: x[0..N) the first spring, x[N..2N) the second
+      this.ends = { x: new Float32Array(N * 2), v: new Float32Array(N * 2), hip: hips.slice() };
+      for (let k = 0; k < N; k++) this.ends.x[k] = this.ends.x[N + k] = read(k);
+      return;
+    }
+    const E = this.ends;
+    const hl = 0.02 / 2, y = (4 * Math.LN2) / hl / 2, e = Math.exp(-y * dt);
+    for (let k = 0; k < N; k++) {
+      const c = k < NP ? Math.floor(k / 3) : -1;
+      if (c >= 0 && hips[c] !== E.hip[c]) {
+        if (k % 3 === 2) E.hip[c] = hips[c];
+        E.x[k] = E.x[N + k] = read(k); E.v[k] = E.v[N + k] = 0;
+        continue;
+      }
+      let goal = read(k);
+      // an angle takes the short way round from where its spring is
+      if (k >= NP) goal = E.x[N + k] + (((goal - E.x[N + k]) % TAU) + TAU * 1.5) % TAU - TAU / 2;
+      for (const st of [0, N]) {
+        const i = st + k;
+        const j0 = E.x[i] - goal, j1 = E.v[i] + j0 * y;
+        E.x[i] = e * (j0 + j1 * dt) + goal;
+        E.v[i] = e * (E.v[i] - j1 * y * dt);
+        goal = E.x[i];
+      }
+      write(k, goal);
+    }
+  }
+
   /** if the striking limb's end is inside the other body (its spine, root to head, out by its girth; the head a
    *  ball), move the limb's target to the surface, straight out from the spine. Returns whether it moved. */
   private contact(pose: Pose, limb: string): boolean {
@@ -566,6 +631,9 @@ export class FighterView {
   /** remember where the sim had this fighter before its next step (for interpolation) */
   beforeStep(f: Fighter): void { this.prevX = f.px; this.prevZ = f.pz; }
   afterStep(f: Fighter): void { this.curX = f.px; this.curZ = f.pz; }
+
+  /** this fighter's blow landed (on a body or a guard): its share of the hitstop's shake */
+  struck(power: number): void { this.anim.struck(power); }
 
   hit(power: number, level: number, blocked: boolean, perfect = false, kd = false): void {
     this.anim.impact(power, level, blocked, perfect, kd);
@@ -626,6 +694,8 @@ export class FighterView {
     if (this.bow) this.bowPose(pose, dt, bowing, curMv, f);
     // poses of a mode's own over all of it (SKYBREAK's flight, charge, blasts and beams: src/sky/body.ts)
     if (this.poseHook) this.poseHook(pose, dt);
+    this.smoothPoles(pose, dt);
+    this.smoothEnds(pose, dt);
     this.rig.apply(pose);
     this.body.updateMatrixWorld(true);
     // a strike lands ON the body it hits: the animator aims limbs at the sim's hitboxes, which sit inside the other

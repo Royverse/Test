@@ -249,7 +249,9 @@ describe('combo trials', () => {
 describe('the match summary', () => {
   it('a bot match, summarised from its events, adds up', () => {
     const m = createMatch(defaultConfig(5, [0, 1]));
-    const bots = [new Bot(0, 4, 11), new Bot(1, 2, 12)];
+    // seeds where the level-4 side strings a combo (since D67 a bot's poke from the edge of its reach lands alone,
+    // so some matches have none, and this test is about the summary's bookkeeping, not the bot)
+    const bots = [new Bot(0, 4, 41), new Bot(1, 2, 42)];
     const graded: number[] = [];
     const sb = new SummaryBuilder(m, { mode: 'fight', stage: 'roof', botLevel: 2 }, (_c, tier) => graded.push(tier));
     for (let i = 0; i < 60 * 60 * 6 && m.phase !== PH.MATCH_END; i++) {

@@ -280,3 +280,12 @@ Roy played it live: too fast to engage, too much clipping, and it should take th
 - **Full screen** (D64): asked for at every fight and on any tap that finds it gone; an install manifest for the home screen, with a tip on iPhone.
 
 Checks: tsc, 171 tests, shaders, the sky smoke run, moves and balance, the build; sky bots even after the changes. Not seen on a phone.
+
+## 2026-12-12, evening: A researched pass on motion, hits and neutral
+
+Roy asked for the fighting, motion and feel to be built from real sources, not guesses. docs/RESEARCH_FEEL.md lists them.
+- **Motion** (D65): springs on the drawn hands, feet, hips and torso, eased elbow and knee poles, and a bend side that can't flip. Jerking frames fell from 16.3% to 5.1% on the same matches.
+- **Hits** (D66): both fighters shake through hitstop, the striker less; struck bodies snap into the reaction.
+- **Neutral** (D67): bots hold the edge of reach and walk in and out of it, so there's space between contact.
+
+Not seen on a phone.

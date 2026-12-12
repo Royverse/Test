@@ -2,7 +2,7 @@
 
 *Your thumb draws the strike.* A phone-first 3D fighting game for the browser: two thumbs, landscape. The left thumb steers the body like a trackpad; the right thumb's stroke starts a strike the moment its direction is clear, and the rest of the stroke shapes it.
 
-M2, reads and reasons to come back: two fighters, Vela the Lantern Dancer and Roy the Technomancer, on two stages, against bots that react on a human delay. On top of the fight: Perfect Guards, PUNISHes and crumples; combo grades; **The Climb** (five bouts to ECHO, your own shadow); **Combo Trials** with a frame-exact SHOW ME; and a profile with levels, fighter mastery, cosmetic unlocks and three daily challenges. Nothing is random and nothing is for sale. Why each piece is there: [docs/RESEARCH_FIGHT.md](docs/RESEARCH_FIGHT.md).
+M2, reads and reasons to come back: two fighters, Vela the Lantern Dancer and Roy the Technomancer, on two stages, against bots that react on a human delay. On top of the fight: Perfect Guards, PUNISHes and crumples; combo grades; **The Climb** (five bouts to ECHO, your own shadow); **Combo Trials** with a frame-exact SHOW ME; and a profile with levels, fighter mastery, cosmetic unlocks and three daily challenges. Nothing is random and nothing is for sale. Why each piece is there: [docs/RESEARCH_FIGHT.md](docs/RESEARCH_FIGHT.md); the sources behind the motion, hit feel and neutral: [docs/RESEARCH_FEEL.md](docs/RESEARCH_FEEL.md).
 
 ## Play
 

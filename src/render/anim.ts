@@ -164,7 +164,7 @@ export class Animator {
   private inKey = ''; private inMoveF = 0;
   private lieBlend = new Sp();
   private lastHitDir = 1;
-  private shakeT = 0;
+  private shakeT = 0; private shakeAmp = 0.018;
   /** a Perfect Guard: the guard snaps out to meet the blow, then settles (1 → 0 over a quarter second) */
   private deflectT = 0;
   private walkPhase = 0;
@@ -215,8 +215,14 @@ export class Animator {
     else if (level === LV.MID) { this.chest[0].v += (5 + power * 7) * k; this.root.y.v -= 0.4 * k; }
     else { this.root.y.v -= (0.6 + power) * k; this.hips[0].v += 2 * k; }
     this.chest[1].v += (Math.random() - 0.5) * 4 * k;
-    this.shakeT = 1;
+    // Sakurai's hitstop: the one hit shakes hard, side to side, starting big and dying over the freeze; the harder
+    // the blow, the bigger the shake
+    this.shakeT = 1; this.shakeAmp = (blocked ? 0.6 : 1) * (0.012 + power * 0.016);
   }
+
+  /** the striker's own share of the hitstop: a small shake of the body behind the blow (Sakurai: the attacker shakes
+   *  too, much less than the one hit) */
+  struck(power: number): void { if (this.shakeT < 0.5) { this.shakeT = 0.5; this.shakeAmp = 0.004 + power * 0.004; } }
 
   landed(hard: boolean): void { this.root.y.v -= hard ? 1.6 : 0.8; }
 
@@ -570,9 +576,9 @@ export class Animator {
 
     // hitstop: the one being hit shakes, the attacker holds
     if (this.shakeT > 0) {
-      this.shakeT = Math.max(0, this.shakeT - dt * (frozen ? 2 : 8));
+      this.shakeT = Math.max(0, this.shakeT - dt * (frozen ? 6 : 10));
       this.deflectT = Math.max(0, this.deflectT - dt * 4);
-      if (frozen) this.out.rootOffset.set(Math.sin(time * 190) * 0.018 * this.shakeT, 0, Math.sin(time * 150) * 0.012 * this.shakeT);
+      if (frozen) this.out.rootOffset.set(Math.sin(time * 190) * this.shakeAmp * this.shakeT, 0, Math.sin(time * 150) * this.shakeAmp * 0.66 * this.shakeT);
     }
     this.inertialize(dt, f, p);
     this.out.strike = sk;
@@ -591,7 +597,10 @@ export class Animator {
     if (this.inHave >= 2 && (key !== this.inKey || restart)) {
       // gone by the strike's first active frame, so it lands on its hitbox; a little longer for anything else
       const striking = f.st === ST.ATTACK && f.move >= 0;
-      const T = striking ? THREE.MathUtils.clamp((moveOf(f.char, f.move).startup - 1) / 60 * 0.85, 0.04, 0.14) : 0.24;
+      // and into a hit or a block almost none: a hit reaction's energy is in its first frames, and a long blend into
+      // it dilutes the blow (hit reactions start from the struck pose, with no cross-fade)
+      const stun = f.st === ST.HITSTUN || f.st === ST.BLOCKSTUN || f.st === ST.GUARDBREAK || f.st === ST.CRUMPLE;
+      const T = striking ? THREE.MathUtils.clamp((moveOf(f.char, f.move).startup - 1) / 60 * 0.85, 0.04, 0.14) : stun ? 0.05 : 0.24;
       for (let i = 0; i < INERT_N; i++) {
         let x0 = this.inPrev[i] - raw[i];
         if (i >= 9) x0 -= TAU * Math.round(x0 / TAU);
