@@ -97,8 +97,11 @@ export class SkyBot {
     out.mx = this.strafe * (40 + 12 * L);
     const dy = s.y + this.alt - me.y;
     out.my = Math.max(-100, Math.min(100, dy * 30));
+    // hold a middle distance and pick a moment: close in from far off, give ground when there's nothing to do up close
+    // (the better bots more surely), so the fight has room to fly round in rather than only contact or none
     if (d > 22 && this.r() < 0.03) out.act = SACT.DASH_IN;
-    if (d < 1.8 && this.r() < 0.02) out.act = SACT.DASH_OUT;
+    else if (d > 11 && this.r() < 0.008) out.act = SACT.DASH_IN;
+    if (d < 3 && s.st !== SST.ATTACK && this.r() < 0.012 + 0.006 * L) out.act = SACT.DASH_OUT;
     return out;
   }
 }

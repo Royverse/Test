@@ -29,6 +29,20 @@ const KEYS: Record<string, StrikeCmd> = {
   KeyF: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.STRIKELIGHT },
 };
 
+/** a thumb's offset (in stick radii) to the stick's axes, -1..1. A scaled radial dead zone (Sutphin, "Doing
+ * Thumbstick Dead Zones Right"): the still zone is a circle, not a cross, so a diagonal doesn't snap to an axis and
+ * speed starts from zero at its edge with no step. Past it, a gentle curve (power 1.4) gives the first half of the
+ * throw for fine steering round them and the rest for speed; each axis then clamps, so a full diagonal is full
+ * strafe and full climb together. */
+export function stickCurve(dx: number, dy: number, dead = 0.16): [number, number] {
+  const r = Math.hypot(dx, dy);
+  if (r <= dead) return [0, 0];
+  const t = (r - dead) / (1 - dead);
+  const mag = t >= 1 ? t : Math.pow(t, 1.4);
+  const k = mag / r;
+  return [Math.max(-1, Math.min(1, dx * k)), Math.max(-1, Math.min(1, dy * k))];
+}
+
 export class SkyControls {
   private strikes: number[] = [];
   private acts: number[] = [];
@@ -108,8 +122,8 @@ export class SkyControls {
     if (edge('rt', b(7))) st(SK.SUPER, POWER.STORM);
     if (edge('rb', b(5))) st(SK.SUPER, POWER.STRIKELIGHT);
     if (edge('rs', b(11))) this.burst = true;
-    const dz = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
-    return { mx: dz(lx) * 100, my: -dz(ly) * 100, guard: b(4), charge: b(12) };
+    const [ax, ay] = stickCurve(lx, ly, 0.18);
+    return { mx: ax * 100, my: -ay * 100, guard: b(4), charge: b(12) };
   }
 
   /** the input for the next sim frame */
@@ -121,9 +135,7 @@ export class SkyControls {
       if (last) {
         const R = this.stickR;
         const dx = (last.x - body.ox) / R, dy = (last.y - body.oy) / R;
-        const dead = 0.14;
-        const ax = Math.abs(dx) < dead ? 0 : Math.sign(dx) * Math.min(1, (Math.abs(dx) - dead) / (1 - dead));
-        const ay = Math.abs(dy) < dead ? 0 : Math.sign(dy) * Math.min(1, (Math.abs(dy) - dead) / (1 - dead));
+        const [ax, ay] = stickCurve(dx, dy);
         out.mx = ax * 100; out.my = -ay * 100;
         out.guard = Math.hypot(dx, dy) < 0.22;
       }

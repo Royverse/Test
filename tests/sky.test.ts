@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SkyBot } from '../src/sky/bot';
 import { SKY, SKY_MOVES, sky } from '../src/sky/moves';
-import { createSkyMatch, defaultSkyConfig, hashSky, stepSky } from '../src/sky/sim';
+import { createSkyMatch, dashCurve, defaultSkyConfig, hashSky, stepSky } from '../src/sky/sim';
 import { NO_SKY, SACT, SPH, SST, type SkyEvent, type SkyInput, type SkyMatch } from '../src/sky/types';
 import { POWER, SK, encodeStrike } from '../src/sim/types';
 
@@ -177,6 +177,61 @@ describe('skybreak: the sim', () => {
     expect(evs.some((e) => e.t === 'tumble' && e.p === 1)).toBe(true);
   });
 
+  it('flight has weight: quick to answer the stick, slow to let go, and a strafe circles them at the range you chose', () => {
+    const m = fight();
+    const [a, b] = m.f;
+    b.x = a.x + 9; b.y = a.y; b.z = a.z;
+    const top = SKY.fly * 0.97; // Roy (fighter 0 here) flies a little slower
+    // from a hover, most of the speed inside a fifth of a second
+    run(m, 12, () => inp({ mx: 100 }));
+    expect(Math.hypot(a.vx, a.vz)).toBeGreaterThan(top * 0.7);
+    // let go: a glide, not a stop
+    run(m, 10);
+    expect(Math.hypot(a.vx, a.vz)).toBeGreaterThan(top * 0.25);
+    // hold the strafe two seconds: round them, not away
+    const m2 = fight();
+    const [c, e] = m2.f;
+    e.x = c.x + 6; e.y = c.y; e.z = c.z;
+    let lo = 99, hi = 0;
+    run(m2, 120, (i) => { const d = Math.hypot(e.x - c.x, e.z - c.z); if (i > 20) { lo = Math.min(lo, d); hi = Math.max(hi, d); } return inp({ mx: 100 }); });
+    expect(lo).toBeGreaterThan(5.6); expect(hi).toBeLessThan(6.4);
+  });
+
+  it('circling up close is an arc you can follow, and two chests left close drift apart', () => {
+    const m = fight();
+    const [a, b] = m.f;
+    b.x = a.x + 3; b.y = a.y; b.z = a.z;
+    const ang = () => Math.atan2(a.z - b.z, a.x - b.x);
+    run(m, 30, () => inp({ mx: 100 }));
+    const a0 = ang();
+    run(m, 30, () => inp({ mx: 100 }));
+    let da = ang() - a0; da = Math.atan2(Math.sin(da), Math.cos(da));
+    expect(Math.abs(da) / 30).toBeLessThanOrEqual(SKY.orbitMax * 1.05);
+    const m2 = fight();
+    m2.f[1].x = m2.f[0].x + SKY.minRange + 0.05;
+    run(m2, 120);
+    const d = Math.hypot(m2.f[1].x - m2.f[0].x, m2.f[1].y - m2.f[0].y, m2.f[1].z - m2.f[0].z);
+    expect(d).toBeGreaterThan(SKY.space - 0.35);
+  });
+
+  it('a dash launches at once, holds, and eases out into flight speed', () => {
+    expect(dashCurve(1)).toBeGreaterThan(0.5);
+    expect(dashCurve(Math.round(SKY.dashF * 0.3))).toBe(1);
+    const end = dashCurve(SKY.dashF) * SKY.dash;
+    expect(end).toBeGreaterThan(SKY.fly * 0.7); expect(end).toBeLessThan(SKY.fly * 1.3);
+    for (let i = 1; i < SKY.dashF; i++) if (i > SKY.dashF / 2) expect(dashCurve(i + 1)).toBeLessThanOrEqual(dashCurve(i));
+  });
+
+  it('a throw holds them at arm’s length, not inside you', () => {
+    const m = fight();
+    const [a, b] = m.f;
+    b.x = a.x + 1.7;
+    let near = 99;
+    run(m, 60, (i) => { if (b.st === SST.THROWN) near = Math.min(near, Math.hypot(b.x - a.x, b.z - a.z)); return inp({ strike: i === 0 ? swipe(SK.GRAB) : 0 }); });
+    expect(near).toBeLessThan(99);
+    expect(near).toBeGreaterThanOrEqual(SKY.minRange - 0.05);
+  });
+
   it('a dash closes in, but never through them', () => {
     const m = fight();
     m.f[1].x = m.f[0].x + 12;
@@ -187,7 +242,7 @@ describe('skybreak: the sim', () => {
   });
 });
 
-import { SkyControls } from '../src/sky/input';
+import { SkyControls, stickCurve } from '../src/sky/input';
 import { animIds, mapFrames } from '../src/sky/body';
 import { ROSTER, moveIndex } from '../src/fighters';
 import { ACT } from '../src/sim/types';
@@ -210,6 +265,17 @@ describe('skybreak: the controls and the bodies', () => {
     expect(c.take(null).act).toBe(SACT.DASH_IN);
   });
 
+  it('the stick’s still zone is a circle: no snapping to an axis, no step at its edge, full speed at full throw', () => {
+    expect(stickCurve(0.1, 0.1)).toEqual([0, 0]);
+    const [x, y] = stickCurve(0.6, 0.15);
+    expect(y).toBeGreaterThan(0); // a cross-shaped zone would have zeroed it
+    expect(x / y).toBeCloseTo(4, 5); // the direction is kept
+    const [ex] = stickCurve(0.17, 0);
+    expect(ex).toBeGreaterThan(0); expect(ex).toBeLessThan(0.02);
+    expect(stickCurve(1, -1)).toEqual([1, -1]);
+    expect(stickCurve(0.5, 0)[0]).toBeLessThan(0.5); // the first half of the throw is for fine steering
+  });
+
   it('keys: double-tap W dashes in, Q vanishes, Space rushes, C charges', () => {
     const c = new SkyControls();
     c.keydown('KeyW', 0, false); c.keyup('KeyW'); c.keydown('KeyW', 100, false);
@@ -227,5 +293,51 @@ describe('skybreak: the controls and the bodies', () => {
     expect(mapFrames(1, 10, 3, 12, 20, 2, 30)).toBe(1);
     expect(mapFrames(10, 10, 3, 12, 20, 2, 30)).toBe(20);
     expect(mapFrames(13, 10, 3, 12, 20, 2, 30)).toBe(22);
+  });
+});
+
+import * as THREE from 'three';
+import { SkyCam } from '../src/sky/camera';
+
+describe('skybreak: the camera', () => {
+  const view = (cam: SkyCam, v: THREE.Vector3) => { const p = v.clone().project(cam.cam); return p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1; };
+  function settle(cam: SkyCam, me: THREE.Vector3, them: THREE.Vector3, n = 120) { for (let i = 0; i < n; i++) cam.update(1 / 60, me, them); }
+
+  it('circling up close turns the view smoothly and keeps both in frame', () => {
+    const cam = new SkyCam(844 / 390);
+    cam.mode = 'fight';
+    const me = new THREE.Vector3(0, 9, 0), them = new THREE.Vector3(2.6, 9, 0);
+    settle(cam, me, them);
+    const dir = new THREE.Vector3(), prev = cam.baseDir(new THREE.Vector3());
+    let maxW = 0, maxA = 0, lastW = 0, out = 0;
+    // you circle them as fast as a strafe allows (orbitMax a frame)
+    for (let i = 0; i < 240; i++) {
+      const a = i * SKY.orbitMax;
+      me.set(them.x - Math.cos(a) * 2.6, 9, -Math.sin(a) * 2.6);
+      cam.update(1 / 60, me, them);
+      cam.cam.updateMatrixWorld(true);
+      cam.baseDir(dir);
+      const w = prev.angleTo(dir) * 180 / Math.PI * 60;
+      if (i > 2) { maxW = Math.max(maxW, w); maxA = Math.max(maxA, Math.abs(w - lastW) * 60); }
+      lastW = w; prev.copy(dir);
+      if (!view(cam, me) || !view(cam, them)) out++;
+    }
+    expect(maxW).toBeLessThan(160); // the bearing itself turns at about 82 deg/s
+    expect(maxA).toBeLessThan(4000); // deg/s^2: no turn that starts in a frame
+    expect(out).toBe(0);
+  });
+
+  it('a vanish to the far side is a clean cut, not a swing through them', () => {
+    const cam = new SkyCam(844 / 390);
+    cam.mode = 'fight';
+    const me = new THREE.Vector3(0, 9, 0), them = new THREE.Vector3(0, 9, 3);
+    settle(cam, me, them);
+    me.set(0, 9, 5.5); // behind them now
+    cam.update(1 / 60, me, them);
+    expect(cam.cut).toBe(true);
+    cam.update(1 / 60, me, them);
+    cam.cam.updateMatrixWorld(true);
+    expect(view(cam, me) && view(cam, them)).toBe(true);
+    expect(cam.cam.position.distanceTo(them)).toBeGreaterThan(cam.cam.position.distanceTo(me));
   });
 });
