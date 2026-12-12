@@ -7,7 +7,7 @@ import { ROSTER, moveOf } from '../fighters';
 import type { FighterArt } from '../fighters/types';
 import { TUNE } from '../sim/match';
 import { measureTorso, Rig, newPose, tightenHinges, windOutward, type Euler3, type Pose, type RigData } from './rig';
-import { Animator } from './anim';
+import { Animator, type AnimOut } from './anim';
 import { Retarget } from './retarget';
 import { subdivideSkinned } from './subdivide';
 import { bakedMaterial } from './baked';
@@ -18,6 +18,7 @@ const TAU = Math.PI * 2;
 const _sepV = new THREE.Vector3(), _pT = new THREE.Vector3(), _pS = new THREE.Vector3();
 /** a model's skin with its hinges tightened, once per model however many views wear it */
 const _hinged = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+const _sx = new THREE.Vector3(), _sv = new THREE.Vector3(), _m3 = new THREE.Matrix3(), _sm3 = new THREE.Matrix3();
 const _cA = new THREE.Vector3(), _cB = new THREE.Vector3(), _cC = new THREE.Vector3(), _cD = new THREE.Vector3(), _cE = new THREE.Vector3(), _cF = new THREE.Vector3(), _cM = new THREE.Matrix4();
 
 export const LEVEL_COLOR: Record<number, THREE.Color> = {
@@ -556,41 +557,94 @@ export class FighterView {
   }
 
   /** The last smoothing, on what the solver is given: the hands, the feet and the hips each go through a double
-   *  critically damped spring (Holden, "Spring-It-On": two springs in series, each at half the half-life, start and
-   *  stop gently where one alone starts with a kick). At a 20 ms half-life it costs about a frame of lag, which a
-   *  strike's hitstop covers (the fist reaches the body while the hit freezes), and it takes the single-frame jumps out
-   *  of every transition the animator doesn't blend itself. A foot measured from the hip and one placed in the
-   *  model are different spaces: when a foot switches between them its springs start again where it is. */
+   *  critically damped spring (Holden, "Spring-It-On" and "Spring Roll Call": two springs in series, each at half the
+   *  half-life, start and stop gently where one alone starts with a kick).
+   *  How long each spring takes depends on what the limb is doing (the principles' slow in and slow out, with the snap
+   *  kept where it is meant): the striking limb through its drive (the last of the wind-up, the active frames, the
+   *  contact) stays at 20 ms, about a frame of lag, which a strike's hitstop covers; everything else (a wind-up, a
+   *  recovery, the free hand, the torso, a change of state) eases over more, so it starts and stops softly instead of
+   *  in one frame. The feet are smoothed where they stand, in the world, not in the model: a planted foot's target
+   *  is still in the world while the body walks over it, so its spring has nothing to lag and the foot stays locked
+   *  to the floor (in the model it trailed the body by the spring's lag, a visible skate as a walk started or
+   *  stopped), and a cross-up that mirrors the model doesn't throw the feet across. A foot measured from the hip
+   *  (a kick) is a different space: when a foot switches between them its springs are carried across into it. */
   private ends: { x: Float32Array; v: Float32Array; hip: boolean[] } | null = null;
-  private smoothEnds(pose: Pose, dt: number): void {
+  private endsRoot = new THREE.Vector3();
+  private smoothEnds(pose: Pose, dt: number, sk: AnimOut['strike'], st: number): void {
     // positions: the hands, the feet, the hips joint; angles: the torso's bends (which carry the shoulders, and with
     // them the elbows: unfiltered, a torso snapping round threw the elbows further than any hand moved)
     const ch: THREE.Vector3[] = [pose.wristL, pose.wristR, pose.ankleL, pose.ankleR, pose.root];
     const ang: Euler3[] = [pose.hips, pose.spine, pose.chest, pose.neck, pose.head, pose.clavL, pose.clavR];
     const hips = [false, false, pose.ankleHipL, pose.ankleHipR, false];
+    // the feet into the world (the root and body matrices are this frame's: see update)
+    const mw = this.body.matrixWorld;
+    if (!hips[2]) pose.ankleL.applyMatrix4(mw);
+    if (!hips[3]) pose.ankleR.applyMatrix4(mw);
     const NP = ch.length * 3, N = NP + ang.length * 3;
     const read = (k: number): number => (k < NP ? ch[Math.floor(k / 3)].getComponent(k % 3) : ang[Math.floor((k - NP) / 3)][(k - NP) % 3]);
     const write = (k: number, x: number): void => { if (k < NP) ch[Math.floor(k / 3)].setComponent(k % 3, x); else ang[Math.floor((k - NP) / 3)][(k - NP) % 3] = x; };
-    if (!this.ends || dt > 0.25) {
+    const back = () => {
+      if (!hips[2] || !hips[3]) _cM.copy(mw).invert();
+      if (!hips[2]) pose.ankleL.applyMatrix4(_cM);
+      if (!hips[3]) pose.ankleR.applyMatrix4(_cM);
+    };
+    // (vanished in a Flashstep the body is a streak of light: the springs follow outright, so it reappears whole
+    // instead of its feet skating in after it)
+    if (!this.ends || dt > 0.25 || st === ST.FLASH || this.ghost > 0.05) {
       // two stages per channel: x[0..N) the first spring, x[N..2N) the second
       this.ends = { x: new Float32Array(N * 2), v: new Float32Array(N * 2), hip: hips.slice() };
       for (let k = 0; k < N; k++) this.ends.x[k] = this.ends.x[N + k] = read(k);
+      this.endsRoot.copy(this.root.position);
+      back();
       return;
     }
     const E = this.ends;
-    const hl = 0.02 / 2, y = (4 * Math.LN2) / hl / 2, e = Math.exp(-y * dt);
+    // a teleport (Flashstep, a round's reset): the feet's world springs go with the body instead of skating after it
+    const rp = this.root.position;
+    if (Math.hypot(rp.x - this.endsRoot.x, rp.z - this.endsRoot.z) > 0.4) {
+      for (const c of [2, 3]) if (!hips[c]) for (let a = 0; a < 3; a += 2) {
+        const d = a === 0 ? rp.x - this.endsRoot.x : rp.z - this.endsRoot.z;
+        E.x[c * 3 + a] += d; E.x[N + c * 3 + a] += d;
+      }
+    }
+    this.endsRoot.copy(rp);
+    // half-lives (seconds) per channel group: the striking limb's end crisp in its drive, softer either side of it
+    const driving = sk.phase === 'active' || (sk.smear > 0 && sk.phase !== null);
+    const limbCh = sk.limb === 'handL' ? 0 : sk.limb === 'handR' ? 1 : sk.limb === 'footL' ? 2 : sk.limb === 'footR' ? 3 : -1;
+    // a hit reaction's first frames carry its energy (hit reactions start from the struck pose): the torso keeps it
+    const stun = st === ST.HITSTUN || st === ST.BLOCKSTUN;
+    const SOFT = 0.034, CRISP = 0.02;
+    const hlOf = (c: number): number => {
+      if (c === limbCh) return driving ? CRISP : SOFT;
+      // a foot on the floor: its steps are already eased by the animator and its target is still between them, so
+      // it is only smoothed enough to take a jump out; any more and it is still settling after it has landed
+      if ((c === 2 || c === 3) && this.anim.feet[c - 2].plant === 1 && !sk.kick && !sk.clip) return 0.012;
+      if (c >= 0 && c < 4) return limbCh >= 0 && driving ? 0.026 : SOFT; // the free hand and the feet
+      return driving || stun ? CRISP : 0.028; // the hips and the torso: they throw the blow
+    };
     for (let k = 0; k < N; k++) {
       const c = k < NP ? Math.floor(k / 3) : -1;
-      if (c >= 0 && hips[c] !== E.hip[c]) {
-        if (k % 3 === 2) E.hip[c] = hips[c];
-        E.x[k] = E.x[N + k] = read(k); E.v[k] = E.v[N + k] = 0;
-        continue;
+      if (c >= 0 && hips[c] !== E.hip[c] && k % 3 === 0) {
+        // a foot changing space (a kick takes it from the floor to the hip and gives it back): its springs carry on
+        // from where they are, brought into the new space (hip space: from last frame's hip joint, in the model)
+        // instead of starting again at the new target, which popped the foot at every kick's start and end
+        const hipP = this.rig.P[c === 2 ? 'hip.L' : 'hip.R'];
+        _m3.setFromMatrix4(mw);
+        for (const s0 of [0, N]) {
+          _sx.set(E.x[s0 + k], E.x[s0 + k + 1], E.x[s0 + k + 2]); _sv.set(E.v[s0 + k], E.v[s0 + k + 1], E.v[s0 + k + 2]);
+          if (hips[c]) { _cM.copy(mw).invert(); _sx.applyMatrix4(_cM).sub(hipP); _sv.applyMatrix3(_sm3.copy(_m3).invert()); }
+          else { _sx.add(hipP).applyMatrix4(mw); _sv.applyMatrix3(_m3); }
+          E.x[s0 + k] = _sx.x; E.x[s0 + k + 1] = _sx.y; E.x[s0 + k + 2] = _sx.z;
+          E.v[s0 + k] = _sv.x; E.v[s0 + k + 1] = _sv.y; E.v[s0 + k + 2] = _sv.z;
+        }
+        E.hip[c] = hips[c];
       }
+      const hl = hlOf(c) / 2, y = (4 * Math.LN2) / hl / 2, e = Math.exp(-y * dt);
       let goal = read(k);
       // an angle takes the short way round from where its spring is
       if (k >= NP) goal = E.x[N + k] + (((goal - E.x[N + k]) % TAU) + TAU * 1.5) % TAU - TAU / 2;
-      for (const st of [0, N]) {
-        const i = st + k;
+      for (const s of [0, N]) {
+        const i = s + k;
         const j0 = E.x[i] - goal, j1 = E.v[i] + j0 * y;
         E.x[i] = e * (j0 + j1 * dt) + goal;
         E.v[i] = e * (E.v[i] - j1 * y * dt);
@@ -598,6 +652,7 @@ export class FighterView {
       }
       write(k, goal);
     }
+    back();
   }
 
   /** if the striking limb's end is inside the other body (its spine, root to head, out by its girth; the head a
@@ -700,15 +755,17 @@ export class FighterView {
     // poses of a mode's own over all of it (SKYBREAK's flight, charge, blasts and beams: src/sky/body.ts)
     if (this.poseHook) this.poseHook(pose, dt);
     this.smoothPoles(pose, dt);
-    this.smoothEnds(pose, dt);
+    this.root.updateMatrixWorld(true);
+    this.smoothEnds(pose, dt, out.strike, f.st);
     this.rig.apply(pose);
-    this.body.updateMatrixWorld(true);
+    // (from the root down: the root's own matrix is this frame's place and facing, not the last frame drawn's)
+    this.root.updateMatrixWorld(true);
     // a strike lands ON the body it hits: the animator aims limbs at the sim's hitboxes, which sit inside the other
     // body (and deeper into a broad one), so a fist or a foot that ends up inside the other torso is drawn back out
     // to its surface, and the limb solved again
     if (this.opp && out.strike.limb && this.contact(pose, out.strike.limb)) {
       this.rig.apply(pose);
-      this.body.updateMatrixWorld(true);
+      this.root.updateMatrixWorld(true);
     }
     if (this.bow) this.bowDraw(dt, time, cam);
 

@@ -44,6 +44,8 @@ export interface KickOut {
   slide: THREE.Vector3; // the standing foot slides with the body (model space)
   handL: THREE.Vector3; handR: THREE.Vector3; // hand targets (model space)
   elbowSame: THREE.Vector3 | null; // the kicking side's elbow pole, when its arm swings
+  elbowOther: THREE.Vector3 | null; // the other elbow's pole, when that arm is placed too (a sweep's hands on the floor)
+  elbowW: number; // how far those poles take over from the guard's (0..1): eased in and out, never switched
   stretch: number;
   restW: number; // 1 while the kicking foot is still (or again) on the floor: it keeps its planted yaw
   tip: THREE.Vector3; // the ankle in model space (predicted)
@@ -139,7 +141,7 @@ export function newKickOut(): KickOut {
   const v = () => new THREE.Vector3();
   return {
     style: 'snap', ankle: v(), pole: v(), foot: v(), hipYaw: 0, twist: 0, leanF: 0, leanS: 0, spin: 0, shift: v(), pivot: 0, heel: 0,
-    slide: v(), handL: v(), handR: v(), elbowSame: null, stretch: 1, restW: 1, tip: v(), phase: 'startup', glow: 0, smear: 0, local: false,
+    slide: v(), handL: v(), handR: v(), elbowSame: null, elbowOther: null, elbowW: 0, stretch: 1, restW: 1, tip: v(), phase: 'startup', glow: 0, smear: 0, local: false,
   };
 }
 
@@ -316,7 +318,9 @@ export function kick(k: KickIn, o: KickOut): KickOut {
   rotY(other, torso * 0.85);
   same.add(new THREE.Vector3(o.shift.x, o.shift.y, o.shift.z));
   other.add(new THREE.Vector3(o.shift.x, o.shift.y, o.shift.z));
-  o.elbowSame = swing > 0.2 ? rotY(new THREE.Vector3(side * 0.7, -0.4, -0.6).normalize(), torso * 0.85) : null;
+  o.elbowSame = rotY(new THREE.Vector3(side * 0.7, -0.4, -0.6).normalize(), torso * 0.85);
+  o.elbowOther = null;
+  o.elbowW = smooth(clamp01((swing - 0.05) / 0.35));
 
   o.tip.copy(hipAt(o.hipYaw, spin, o.shift)).add(o.ankle);
   return o;
@@ -407,7 +411,11 @@ function sweep(k: KickIn, o: KickOut): KickOut {
   const same = lead ? o.handL : o.handR, other = lead ? o.handR : o.handL;
   same.copy(sameG).add(new THREE.Vector3(0, o.shift.y, 0)).lerp(floorSame, plant);
   other.copy(otherG).add(new THREE.Vector3(0, o.shift.y, 0)).lerp(floorOther, plant);
-  o.elbowSame = plant > 0.1 ? rotY(new THREE.Vector3(side * 0.85, 0.1, -0.5).normalize(), torso) : null;
+  // (both elbows out and back, away from the body, while the hands are on the floor: a guard's pole points down the
+  // arm there, which leaves the elbow free to flip from one side of the arm to the other)
+  o.elbowSame = rotY(new THREE.Vector3(side * 0.85, 0.1, -0.5).normalize(), torso);
+  o.elbowOther = rotY(new THREE.Vector3(-side * 0.85, 0.1, -0.5).normalize(), torso);
+  o.elbowW = smooth(plant);
 
   // phase, and the light along the leg
   o.phase = t < tS ? 'startup' : t < tS + A ? 'active' : 'recovery';

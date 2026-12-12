@@ -168,6 +168,8 @@ export class Animator {
   /** a Perfect Guard: the guard snaps out to meet the blow, then settles (1 → 0 over a quarter second) */
   private deflectT = 0;
   private walkPhase = 0;
+  private rootW: THREE.Vector3 | null = null;
+  private velW = new THREE.Vector3();
   private koFade = 0;
   private kickOut = newKickOut();
   private kickMove = -1; // the kick in progress (its move), and where its feet were when it began (model space)
@@ -234,6 +236,19 @@ export class Animator {
     toModel: (v: THREE.Vector3) => THREE.Vector3, toWorld: (v: THREE.Vector3) => THREE.Vector3): AnimOut {
     const p = this.pose;
     const a = frozen ? 0 : alpha;
+    // a teleport (a Flashstep's reappearance, a round's reset): the feet come with the body, instead of stepping
+    // metres across the floor after it
+    const rw = toWorld(_o.set(0, 0, 0));
+    if (this.rootW && Math.hypot(rw.x - this.rootW.x, rw.z - this.rootW.z) > 0.5) {
+      const dx = rw.x - this.rootW.x, dz = rw.z - this.rootW.z;
+      for (const ft of this.feet) for (const v of [ft.pos, ft.from, ft.to]) { v.x += dx; v.z += dz; }
+    }
+    else if (this.rootW && dt > 1e-5) {
+      // how fast the body travels over the floor (world, m/s), smoothed over a few frames: steps are planned from it
+      _v.set((rw.x - this.rootW.x) / dt, 0, (rw.z - this.rootW.z) / dt);
+      this.velW.lerp(_v, 1 - Math.exp(-dt / 0.06));
+    }
+    (this.rootW ??= new THREE.Vector3()).copy(rw);
     if (f.st !== this.lastSt) {
       if (f.st === ST.HITSTUN || f.st === ST.BLOCKSTUN || f.st === ST.GUARDBREAK) this.stunMax = Math.max(1, f.stun);
       if (f.st === ST.AIR) this.airSpin = 0;
@@ -261,6 +276,13 @@ export class Animator {
       const r = Math.sin(time * TAU * mo.rockHz + f.id * 2.1) * mo.rock;
       H[2] += r; C[2] -= r * 0.6; shift.x -= r * 0.3;
       gL.y -= Math.max(0, r) * 0.15; gR.y -= Math.max(0, -r) * 0.15;
+    }
+    // a light body at rest still settles from foot to foot now and then: a slow shift of the hips over one foot and
+    // back, much slower than the bounce, the shoulders tilting against it (contrapposto), so standing still never
+    // reads as a held frame
+    if (mo.rock === 0 && (st === ST.IDLE || st === ST.BLOCKSTUN)) {
+      const ws = Math.sin(time * TAU * 0.13 + f.id * 2.7) * 0.6 + Math.sin(time * TAU * 0.07 + f.id) * 0.4;
+      shift.x += ws * 0.014; H[2] += ws * 0.03; C[2] -= ws * 0.025;
     }
     let stanceScale = 1;
     let footLift = 0; // 1: feet follow the body (air)
@@ -407,14 +429,29 @@ export class Animator {
         } else {
           const mvh = f.lastHitBy >= 0 ? moveOf(o.char, f.lastHitBy) : null;
           const lvl = mvh ? mvh.level : LV.MID;
+          // Which way the blow travelled across the body, in this body's model space (+X its lead side; both bodies'
+          // lead sides face the same way, into the screen): a hook or a spinning blow thrown with the attacker's lead
+          // limb comes from this body's lead side and drives it toward its rear side (-X), one thrown with the rear
+          // limb the other way; a straight blow drives straight back. The reaction goes the way the blow went: the
+          // head turns away from a hook to the jaw, a hook to the body folds the trunk round the fist, a low hook
+          // buckles the near knee (hit reactions that read by height and by direction).
+          const leadLimb = mvh ? mvh.limb === 'handL' || mvh.limb === 'footL' : false;
+          const lat = mvh && (mvh.kind === 'hook' || mvh.spin) ? (leadLimb ? -1 : 1) : 0;
           if (lvl === LV.HIGH || lvl === LV.OVERHEAD) {
             headPitch = -0.45 * k - 0.05; C[0] -= 0.22 * k; H[0] -= 0.08 * k; shift.z -= 0.06 * k;
+            if (lvl === LV.OVERHEAD) { headPitch = 0.35 * k; C[0] += 0.3 * k; rootY -= 0.08 * k; } // from above: down, not back
+            else if (mvh && mvh.kind === 'rising') { headPitch = -0.7 * k; rootY += 0.03 * k; } // from under the chin: up
+            headYawExtra = lat * 0.55 * k; C[2] += lat * 0.16 * k; C[1] += lat * 0.18 * k; shift.x += lat * 0.04 * k;
             gL.copy(lv(0.12, 1.22, 0.3)).lerp(gL, 1 - k); gR.copy(lv(0.02, 1.18, -0.32)).lerp(gR, 1 - k);
           } else if (lvl === LV.MID) {
             C[0] += 0.42 * k; S[0] += 0.18 * k; rootY -= 0.07 * k; headPitch = 0.15 * k;
+            C[2] -= lat * 0.22 * k; S[2] -= lat * 0.1 * k; C[1] += lat * 0.12 * k; shift.x += lat * 0.03 * k;
             gL.copy(lv(0.22, 1.02, 0.08)).lerp(gL, 1 - k); gR.copy(lv(0.2, 1.0, -0.06)).lerp(gR, 1 - k);
+            // the arm on the side that was hit clamps down over the spot
+            if (lat > 0) gR.lerp(lv(0.12, 1.05, -0.2), k * 0.6); else if (lat < 0) gL.lerp(lv(0.14, 1.05, 0.2), k * 0.6);
           } else {
-            rootY -= 0.1 * k; H[0] += 0.2 * k; C[0] += 0.12 * k; H[2] += 0.1 * k;
+            rootY -= 0.1 * k; H[0] += 0.2 * k; C[0] += 0.12 * k; H[2] += (0.1 + lat * 0.08) * k;
+            shift.x += lat * 0.04 * k;
             gL.lerp(lv(0.3, 1.15, 0.25), k); gR.lerp(lv(0.1, 1.2, -0.3), k);
           }
           H[1] += 0.15 * k * this.lastHitDir;
@@ -449,7 +486,24 @@ export class Animator {
         gL.copy(lv(0.3, 1.32, -0.05)); gR.copy(lv(0.3, 1.36, 0.06)); C[0] -= 0.1 * k; shift.z -= 0.05 * k; break;
       }
       case ST.KNOCKDOWN: case ST.KO: lie = 1; break;
-      case ST.GETUP: lie = 1 - smooth(clamp01(f.stF / 18)); break;
+      case ST.GETUP: {
+        // up in two beats rather than one blend from lying to standing: the back comes off the floor and the body
+        // turns up onto a knee, a hand down on the floor beside it (the weight over the front foot); then the legs
+        // drive up under it into the stance, the hand leaving the floor last. (Williams: the weight has to be over
+        // the feet before the body can rise; it settles at the top instead of arriving at full height at once.)
+        const s = clamp01(f.stF / TUNE.getupFrames);
+        lie = 1 - smooth(clamp01(s / 0.5));
+        const rise = smooth(clamp01((s - 0.35) / 0.65));
+        const low = 1 - rise;
+        rootY = lerp(0.46, rootY, rise);
+        H[0] += 0.42 * low; S[0] += 0.12 * low; C[0] += 0.2 * low; headPitch = -0.1 * low - 0.05;
+        stanceScale = 1 + 0.25 * low;
+        const hand = smooth(clamp01((0.9 - s) / 0.55));
+        gR.lerp(lv(0.34, 0.2, -0.28), hand);
+        gL.lerp(lv(0.3, 0.95, 0.16), low);
+        eR.lerp(_v.set(-0.7, -0.2, -0.6).normalize(), hand).normalize();
+        break;
+      }
       case ST.WIN: {
         const k = smooth(clamp01(f.stF / 30));
         rootY = lerp(rootY, 0.92, k); C[0] -= 0.12 * k; headPitch = -0.25 * k; H[1] = lerp(H[1], -0.25, k);
@@ -485,7 +539,8 @@ export class Animator {
       H[2] += roll * 0.45; S[2] += roll * 0.25; C[2] += roll * 0.3;
       shift.x += k.shift.x; shift.z += k.shift.z; rootY += k.shift.y;
       gL.copy(k.handL); gR.copy(k.handR);
-      if (k.elbowSame) (sk.limb === 'footL' ? eL : eR).copy(k.elbowSame);
+      if (k.elbowSame && k.elbowW > 0) (sk.limb === 'footL' ? eL : eR).lerp(k.elbowSame, k.elbowW).normalize();
+      if (k.elbowOther && k.elbowW > 0) (sk.limb === 'footL' ? eR : eL).lerp(k.elbowOther, k.elbowW).normalize();
     } else if (sk.tip && !sk.clip) {
       H[1] += sk.yaw * 0.55 + sk.spin; S[1] += sk.yaw * 0.2; C[1] += sk.yaw * 0.25;
       H[0] += sk.lean * 0.5; S[0] += sk.lean * 0.25; C[0] += sk.lean * 0.25;
@@ -525,7 +580,9 @@ export class Animator {
     const hy = this.head[1].to(THREE.MathUtils.clamp(-torsoW * 0.9 + headYawExtra, -1.35, 1.35), dt, 0.06);
     const hp = this.head[0].to(headPitch - torsoPitch * 0.6 * (1 - lie), dt, 0.06);
     p.neck = [hp * 0.4, hy * 0.45, 0]; p.head = [hp * 0.6, hy * 0.55, -p.chest[2] * 0.5];
-    p.clavL = [0, 0, guarding ? 0.08 : 0.03]; p.clavR = [0, 0, guarding ? -0.08 : -0.03];
+    // breathing lifts the shoulders a little as well as the chest
+    const bc = (st === ST.IDLE || st === ST.CROUCH || st === ST.WIN) ? breath * 0.02 * (mo.breath / MOTION.breath) : 0;
+    p.clavL = [0, 0, (guarding ? 0.08 : 0.03) + bc]; p.clavR = [0, 0, (guarding ? -0.08 : -0.03) - bc];
     // hands: the striking one goes exactly where the move says; the other rides its spring
     const ht = 0.045 * (1 + (mo.settle - 1) * 0.5);
     p.reach.armL = 1; p.reach.armR = 1;
@@ -668,9 +725,14 @@ export class Animator {
         u = T[0] + (T[0] - F[0]) * 0.05 * Math.sin(k * Math.PI); y = T[1]; w = lineW;
         drive = 1; sk.smear = 1 - k;
       } else {
-        const k = easeInOut((r - hold) / (1 - hold));
+        // the way home: an arc, not a line (the fist falls a little under its own weight as it is drawn back, then
+        // rises into the guard), and the body leads it (overlapping action: the hips and shoulders turn back first,
+        // the fist trails them home)
+        const q = (r - hold) / (1 - hold);
+        const k = easeInOut(q);
         u = lerp(T[0], rest[0], k); y = lerp(T[1], rest[1], k); w = lerp(lineW, rest[2], k);
-        drive = 1 - k;
+        if (!isKick) { y -= Math.sin(k * Math.PI) * (heavy ? 0.07 : 0.05); u -= Math.sin(k * Math.PI) * 0.03; }
+        drive = 1 - easeInOut(clamp01(q * 1.3));
       }
       sk.glow = Math.max(0, 1 - r * 2.5);
     }
@@ -903,19 +965,34 @@ export class Animator {
       const yawW = idealYaw[i];
       const off = Math.hypot(iw.x - ft.pos.x, iw.z - ft.pos.z);
       const other = this.feet[1 - i];
-      const threshold = (f.st === ST.WALK ? 0.13 * this.mo.stride : 0.08) / Math.max(1, speed * 0.7);
+      // A walk's steps are planned from how fast the body is going (the stride scales with the speed, the cadence
+      // only a little): a step lasts dur; the foot lifts once the body has left it about a step's travel behind, and
+      // is put down ahead of where its place in the stance will be when it lands, by half a step's travel, so the body
+      // passes over a planted foot (Williams' contact and passing positions) instead of the feet chasing the body in
+      // short skating shuffles. Anything else (a dash, a turn, settling) steps to the stance as it did.
+      const walking = f.st === ST.WALK;
+      const vel = this.velW.length();
+      const walkDur = THREE.MathUtils.clamp(0.19 - 0.025 * vel, 0.13, 0.19) * Math.sqrt(this.mo.stride);
+      const threshold = walking ? Math.max(0.1 * this.mo.stride, vel * walkDur) : 0.08 / Math.max(1, speed * 0.7);
       if (ft.t >= 1 && other.t >= 0.6 && (off > threshold || Math.abs(yawW - ft.yaw) > 0.6)) {
-        // step: a little beyond the ideal spot in the direction of travel
         ft.from.copy(ft.pos); ft.fromYaw = ft.yaw;
-        const lead = new THREE.Vector3(iw.x - ft.pos.x, 0, iw.z - ft.pos.z).multiplyScalar(f.st === ST.WALK ? 0.35 * this.mo.stride : 0);
-        ft.to.copy(iw).add(lead); ft.to.y = ANKLE_Y; ft.toYaw = yawW;
-        ft.t = 0; ft.dur = (f.st === ST.WALK ? 0.15 * Math.sqrt(this.mo.stride) : 0.12) / speed * (Math.abs(wv) > 0.6 ? 0.85 : 1);
+        if (walking) {
+          ft.dur = walkDur;
+          ft.to.copy(iw).addScaledVector(this.velW, walkDur * 1.5);
+        } else {
+          ft.dur = 0.12 / speed;
+          ft.to.copy(iw);
+        }
+        ft.to.y = ANKLE_Y; ft.toYaw = yawW;
+        ft.t = 0;
       }
       if (ft.t < 1) {
         ft.t = Math.min(1, ft.t + dt / ft.dur);
         const k = easeInOut(ft.t);
         ft.pos.lerpVectors(ft.from, ft.to, k);
-        ft.pos.y = ANKLE_Y + Math.sin(ft.t * Math.PI) * Math.min(0.09, 0.03 + ft.from.distanceTo(ft.to) * 0.35);
+        // the lift: a bump that leaves and meets the floor with no vertical speed (sin squared), so a foot sets down
+        // instead of stamping
+        ft.pos.y = ANKLE_Y + Math.sin(ft.t * Math.PI) ** 2 * Math.min(0.09, 0.03 + ft.from.distanceTo(ft.to) * 0.35);
         ft.yaw = lerp(ft.fromYaw, ft.toYaw, k);
       }
       const mp = toModel(ft.pos.clone());
@@ -982,4 +1059,4 @@ export class Animator {
   }
 }
 
-const _o = new THREE.Vector3();
+const _o = new THREE.Vector3(), _v = new THREE.Vector3();
