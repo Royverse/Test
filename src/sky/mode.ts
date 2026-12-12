@@ -267,6 +267,8 @@ export class SkyMode {
     pf.flash.copy(j.flash); pf.aberration = j.aberration; pf.zoomBlur = j.zoom; pf.sat = j.sat; pf.exposure = 1;
     _c.copy(chests[1]).project(c);
     pf.center.set(_c.x * 0.5 + 0.5, _c.y * 0.5 + 0.5);
+    // flying low and fast throws up spray off the water
+    this.bodies.forEach((b, i) => { const p = b.pos; if (p.y < 2.2 && b.speed > 0.25 && m.f[i].st !== SST.VANISH && Math.random() < vdt * 30) { d.fx.splash(_a.set(p.x, 0.05, p.z), 0.35 + b.speed * 0.4); if (Math.random() < 0.3) lake.ripple(p.x, p.z, 0.4); } });
     // Kindled: Light arcs off anyone with all three cells
     if (m.phase === SPH.FIGHT) this.bodies.forEach((b, i) => { if (m.f[i].light >= 300 && Math.random() < vdt * 9) d.fx.arc(b.view.randomPoint(_a), _col.copy(b.view.hue)); });
     const hpMin = Math.min(f0.hp / skyDef(f0.char).hp, f1.hp / skyDef(f1.char).hp);
@@ -312,8 +314,8 @@ export class SkyMode {
         if (k.kind === 'beam') { this.stats.beams[e.p]++; this.cam.flipSide(); au.superCharge(this.pan(f.x, f.y, f.z)); this.juice.flash.setRGB(0.2, 0.2, 0.25); }
         break;
       }
-      case 'close': if (you(e.p)) this.cam.kick(0.35); break;
-      case 'dash': { const f = m.f[e.p]; au.whoosh(0.55, this.pan(f.x, f.y, f.z)); if (you(e.p)) this.cam.kick(0.5); fx.puff(_e.set(f.x, f.y - 0.4, f.z), hue(e.p), 6); break; }
+      case 'close': if (you(e.p)) { this.cam.kick(0.35); this.juice.zoom = Math.max(this.juice.zoom, 0.3); } break;
+      case 'dash': { const f = m.f[e.p]; au.whoosh(0.55, this.pan(f.x, f.y, f.z)); if (you(e.p)) { this.cam.kick(0.5); this.juice.zoom = Math.max(this.juice.zoom, 0.35); } fx.puff(_e.set(f.x, f.y - 0.4, f.z), hue(e.p), 6); break; }
       case 'whiff': break;
       case 'hit': {
         const k = SKY_MOVES[e.move];

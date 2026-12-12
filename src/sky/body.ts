@@ -153,8 +153,9 @@ export class SkyBody {
     }
     this.pm.hitstop = m.hitstop;
     this.pm.frame = m.frame;
-    this.pm.phase = m.phase === SPH.INTRO ? PH.FIGHT : m.phase === SPH.FIGHT ? PH.FIGHT : PH.KO;
-    if (m.phase === SPH.INTRO) this.pm.phase = PH.FIGHT;
+    // the intro: the ground's, stretched over the sky's (standing tall, then into the guard; Roy pushes his glasses up)
+    if (m.phase === SPH.INTRO) { this.pm.phase = PH.INTRO; this.pm.phaseF = Math.round(m.phaseF * this.pm.cfg.introFrames / m.cfg.introFrames); }
+    else this.pm.phase = m.phase === SPH.FIGHT ? PH.FIGHT : PH.KO;
   }
   private animKindOf(char: number, move: number): number {
     const k = SKY_MOVES[move];
@@ -207,7 +208,11 @@ export class SkyBody {
     if (f.st === SST.KO) { tPitch = 0; tRoll = 0; }
     this.pitch += (tPitch - this.pitch) * Math.min(1, dt * 7);
     this.roll += (tRoll - this.roll) * Math.min(1, dt * 6);
+    // hovering: a slow bob, the body riding the air
+    const hover = f.st === SST.FLY || f.st === SST.CHARGE || f.st === SST.WIN ? 1 - Math.min(1, this.speed * 5) : 0;
+    this.bob += (hover - this.bob) * Math.min(1, dt * 4);
     this.holder.position.copy(this.pos);
+    this.holder.position.y += Math.sin(time * 2.1 + this.slot * 1.7) * 0.05 * this.bob;
     this.holder.rotation.set(this.roll, this.yaw, this.pitch + this.spin, 'YZX');
     this.holder.updateMatrixWorld(true);
     // ---------------------------------------------------------------- the sky's own poses
@@ -235,6 +240,7 @@ export class SkyBody {
     void totalFrames; void skyTotal;
   }
 
+  private bob = 0;
   private beamPhase = 0;
   private burstT = 0;
 
