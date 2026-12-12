@@ -27,6 +27,7 @@ import { PowerView } from './render/powers';
 import { FighterView, LEVEL_COLOR, type FighterAssets } from './render/fighter';
 import type { RigData } from './render/rig';
 import { FightCam } from './render/camera';
+import { resizeCel, setCelLight, setCelLook } from './render/cel';
 import { FX } from './render/fx';
 import { Audio } from './audio/audio';
 import { Hud } from './ui/hud';
@@ -131,6 +132,7 @@ const tmpV3 = new THREE.Vector3();
 const tmpC = new THREE.Color();
 
 // ------------------------------------------------------------------ menus
+setCelLook(settings.look === 'cel');
 const menus = new Menus(app, settings, {
   fight: () => startMatch(false),
   training: () => startMatch(true),
@@ -148,6 +150,7 @@ const menus = new Menus(app, settings, {
     if (k === 'sound') audio.setEnabled(s.sound);
     if (k === 'haptics') touch.haptics = s.haptics;
     if (k === 'stage') applyStage(s.stage);
+    if (k === 'look') setCelLook(s.look === 'cel');
   },
   sound: (k) => { audio.unlock(); audio.ui(k); },
 });
@@ -170,6 +173,7 @@ function applyStage(id: 'roof' | 'lake'): void {
   cam.bounds = id === 'lake' ? { x: 40, z: 40, zMax: 40 } : { x: 6.1, z: 4.35, zMax: 5.4 };
   juice.exposure = 1;
   audio.setPlace(id);
+  setCelLight(id);
 }
 /** a ring on the water, where there is water */
 function ripple(x: number, z: number, power: number): void { if (stage === lake) lake!.ripple(x, z, power); }
@@ -1168,6 +1172,7 @@ function resize(): void {
   post.setSize(pw, ph);
   roof?.setSize(pw, ph); lake?.setSize(pw, ph);
   cam.setAspect(w / h);
+  resizeCel(h);
   touch.resize();
 }
 addEventListener('resize', resize);

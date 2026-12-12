@@ -12,6 +12,7 @@ import { Retarget } from './retarget';
 import { subdivideSkinned } from './subdivide';
 import { bakedMaterial } from './baked';
 import { royEyeMaterial } from './roy_eye';
+import { CEL_GLASS, CEL_PARS, addOutline, celUniforms } from './cel';
 
 export const LEVEL_COLOR: Record<number, THREE.Color> = {
   [LV.HIGH]: new THREE.Color(0.2, 0.85, 1.0),
@@ -22,7 +23,7 @@ export const LEVEL_COLOR: Record<number, THREE.Color> = {
 };
 
 // ---------------------------------------------------------------- body material
-function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null, hue: THREE.Color): { mat: THREE.MeshPhysicalMaterial; u: Record<string, THREE.IUniform> } {
+export function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null, hue: THREE.Color): { mat: THREE.MeshPhysicalMaterial; u: Record<string, THREE.IUniform> } {
   const mat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(0.006, 0.006, 0.009), roughness: 0.3, metalness: 0.0,
     clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 0.55, specularIntensity: 0.7,
@@ -36,6 +37,7 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
     uTime: { value: 0 }, uLife: { value: 1 },
     uKindle: { value: 0 }, uGhost: { value: 0 }, uEye: { value: 1 }, uCore: { value: 1 },
   };
+  celUniforms(u, 1.55);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
@@ -64,6 +66,7 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
         uniform vec3 uTellPos; uniform vec3 uTellCol; uniform float uTellAmt; uniform float uTellR;
         uniform float uCrack; uniform vec3 uCrackCol; uniform float uFlash; uniform vec3 uFlashCol; uniform float uTime; uniform float uLife;
         uniform float uKindle; uniform float uGhost; uniform float uEye; uniform float uCore;
+        ${CEL_PARS}
         float slHash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         float slNoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(slHash(i), slHash(i + vec3(1,0,0)), f.x), mix(slHash(i + vec3(0,1,0)), slHash(i + vec3(1,1,0)), f.x), f.y),
@@ -96,7 +99,8 @@ function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null,
         float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.5);
         slE += mix(uHue, vec3(1.0), 0.3) * fr * uRim * uLife * (1.0 - 0.6 * slCloth);
         slE += uFlashCol * uFlash;
-        totalEmissiveRadiance += slE;`);
+        totalEmissiveRadiance += slE;`)
+      .replace('#include <opaque_fragment>', CEL_GLASS + '\n#include <opaque_fragment>');
   };
   mat.customProgramCacheKey = () => 'sl-body';
   return { mat, u };
@@ -223,6 +227,8 @@ export class FighterView {
   /** STORMBOW: the bow of lightning in his left hand, its string, the arrow on it */
   private bow: { limbs: Strip; string: Strip; arrow: Strip; t: number; amt: number; release: number; pts: THREE.Vector3[] } | null = null;
   u: Record<string, THREE.IUniform>;
+  /** the cel look's ink line (an inverted hull: cel.ts) */
+  outline: THREE.SkinnedMesh;
   ribbon: Strip | null = null;
   private ribbonPts: THREE.Vector3[] = [];
   private ribbonPrev: THREE.Vector3[] = [];
@@ -268,7 +274,7 @@ export class FighterView {
       // the atlas, with the tell, the flash, the unmaking and the circuit traces of his Light on top; his own eyes
       const J = assets.rig.joints, j = (k: string) => new THREE.Vector3(...J[k]);
       const { mat, u } = bakedMaterial((this.skinned as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial, hue,
-        { elbowL: j('elbow.L'), tipL: j('handTip.L'), elbowR: j('elbow.R'), tipR: j('handTip.R') });
+        { elbowL: j('elbow.L'), tipL: j('handTip.L'), elbowR: j('elbow.R'), tipR: j('handTip.R') }, J.head[1] + 0.025);
       this.u = u;
       (this.skinned as THREE.SkinnedMesh).material = mat;
       const eye = royEyeMaterial();
@@ -289,6 +295,12 @@ export class FighterView {
       (this.skinned as THREE.SkinnedMesh).material = mat;
     }
     this.skinned.frustumCulled = false;
+    // the painted-cel look's ink line (cel.ts): coloured from his own atlas; a violet-black edge round her glass
+    {
+      const sk = this.skinned as THREE.SkinnedMesh;
+      const map = this.art.skin === 'baked' ? (sk.material as THREE.MeshStandardMaterial).map : null;
+      this.outline = addOutline(sk, map, this.art.skin === 'baked' ? new THREE.Color(0.2, 0.15, 0.17) : new THREE.Color(0.02, 0.012, 0.035), this.u);
+    }
     this.anim = new Animator(this.art.stance, this.art.motion);
     if (assets.srcRig) { this.retarget = new Retarget(assets.srcRig, assets.rig); this.anim.legK = this.retarget.kLeg; }
     this.root.add(this.body);

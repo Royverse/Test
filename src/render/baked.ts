@@ -6,11 +6,12 @@
 //  - his Light: circuit traces on both forearms and the backs of the hands, dark with no Light, filling as the meter
 //    does, crackling white when it is full (where Vela's veins run with it)
 import * as THREE from 'three';
+import { CEL_BAKED, CEL_PARS, celUniforms } from './cel';
 
 /** where the traces run, in the model's rest pose: elbow to the tip of the hand, each side (from roy_rig.json) */
 export interface CircuitArms { elbowL: THREE.Vector3; tipL: THREE.Vector3; elbowR: THREE.Vector3; tipR: THREE.Vector3 }
 
-export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color, arms: CircuitArms): { mat: THREE.MeshStandardMaterial; u: Record<string, THREE.IUniform> } {
+export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color, arms: CircuitArms, headY = 1.5): { mat: THREE.MeshStandardMaterial; u: Record<string, THREE.IUniform> } {
   const mat = new THREE.MeshStandardMaterial({
     map: src.map, normalMap: src.normalMap, normalScale: new THREE.Vector2(0.8, 0.8),
     roughnessMap: src.roughnessMap, roughness: 1, metalness: 0, envMapIntensity: 0.7,
@@ -23,6 +24,7 @@ export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color,
     uTime: { value: 0 }, uLife: { value: 1 }, uKindle: { value: 0 }, uGhost: { value: 0 }, uEye: { value: 1 }, uCore: { value: 1 },
     uElbowL: { value: arms.elbowL.clone() }, uTipL: { value: arms.tipL.clone() }, uElbowR: { value: arms.elbowR.clone() }, uTipR: { value: arms.tipR.clone() },
   };
+  celUniforms(u, headY);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
@@ -36,6 +38,7 @@ export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color,
         uniform float uCrack; uniform float uFlash; uniform vec3 uFlashCol; uniform float uTime; uniform float uLife;
         uniform float uKindle; uniform float uGhost;
         uniform vec3 uElbowL; uniform vec3 uTipL; uniform vec3 uElbowR; uniform vec3 uTipR;
+        ${CEL_PARS}
         float slHash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         float slNoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(slHash(i), slHash(i + vec3(1,0,0)), f.x), mix(slHash(i + vec3(0,1,0)), slHash(i + vec3(1,1,0)), f.x), f.y),
@@ -79,6 +82,7 @@ export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color,
         slE += mix(uHue, vec3(1.0), 0.35) * fr * uRim * 0.55 * uLife;
         slE += uFlashCol * uFlash;
         totalEmissiveRadiance += slE;`)
+      .replace('#include <opaque_fragment>', CEL_BAKED + '\n#include <opaque_fragment>')
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
         gl_FragColor.rgb *= mix(0.25, 1.0, uLife);`);
   };
