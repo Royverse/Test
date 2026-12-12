@@ -23,6 +23,32 @@ export const BOLT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1
 export type InputDevice = 'touch' | 'keys' | 'pad';
 
 const COACH: Record<string, Record<InputDevice, string>> = {
+  // SKYBREAK
+  sky_move: {
+    touch: '<b>FLY</b> Push your left thumb to fly round them and climb. Hold it still to guard. Flick up to dash in, down to back off; twice down to <em>VANISH</em>.',
+    keys: '<b>FLY</b> <kbd>A</kbd><kbd>D</kbd> round them, <kbd>W</kbd><kbd>S</kbd> up and down, double-tap to dash. <kbd>Shift</kbd> guards, <kbd>Q</kbd> <em>VANISHES</em>.',
+    pad: '<b>FLY</b> Left stick round them and up and down. <kbd>LB</kbd> guards, <kbd>B</kbd> <em>VANISHES</em>.',
+  },
+  sky_rush: {
+    touch: '<b>RUSH</b> Tap to fly in and strike; keep tapping. Swipe to finish it: toward them <em>BLASTAWAY</em>, up <em>SKYWARD</em>, down <em>METEOR DROP</em>. Tap as they fly to <em>CHASE</em>.',
+    keys: '<b>RUSH</b> <kbd>Space</kbd> to fly in and strike; keep tapping. <kbd>J</kbd> <em>BLASTAWAY</em>, <kbd>I</kbd> up, <kbd>K</kbd> down. <kbd>Space</kbd> as they fly to <em>CHASE</em>.',
+    pad: '<b>RUSH</b> <kbd>A</kbd> to fly in and strike; keep tapping. <kbd>X</kbd> <em>BLASTAWAY</em>, <kbd>Y</kbd> up. <kbd>A</kbd> as they fly to <em>CHASE</em>.',
+  },
+  sky_light: {
+    touch: '<b>LIGHT</b> ' + SPARK_SVG + ' throws a homing <em>BLAST</em>. With a cell, ' + STORM_SVG + ' is your special. Hold <em>CHARGE</em> to gather more.',
+    keys: '<b>LIGHT</b> <kbd>G</kbd> a homing <em>BLAST</em>, <kbd>R</kbd> your special with a cell. Hold <kbd>C</kbd> to <em>CHARGE</em>.',
+    pad: '<b>LIGHT</b> <kbd>LT</kbd> a homing <em>BLAST</em>, <kbd>RT</kbd> your special with a cell.',
+  },
+  sky_beam: {
+    touch: '<b>FULL LIGHT</b> Draw a bolt, or tap ' + BOLT_SVG + ': your <em>BEAM</em>. If theirs meets it, tap fast to win the clash.',
+    keys: '<b>FULL LIGHT</b> <kbd>F</kbd>: your <em>BEAM</em>. If theirs meets it, tap fast to win the clash.',
+    pad: '<b>FULL LIGHT</b> <kbd>RB</kbd>: your <em>BEAM</em>. If theirs meets it, tap fast to win the clash.',
+  },
+  sky_clash: {
+    touch: '<b>CLASH</b> Tap fast on the strike side. The faster thumb pushes its beam through.',
+    keys: '<b>CLASH</b> Tap <kbd>Space</kbd> fast. The faster hand pushes its beam through.',
+    pad: '<b>CLASH</b> Tap <kbd>A</kbd> fast. The faster hand pushes its beam through.',
+  },
   flash: {
     touch: '<b>LIGHT</b> Flick forward twice: <em>FLASHSTEP</em> behind them. Twice back: <em>FADE</em>.',
     keys: '<b>LIGHT</b> <kbd>D</kbd><kbd>D</kbd><kbd>D</kbd>: <em>FLASHSTEP</em> behind them. <kbd>A</kbd><kbd>A</kbd><kbd>A</kbd>: <em>FADE</em>.',

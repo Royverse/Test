@@ -47,11 +47,13 @@ export class BodyStick {
   /** for the overlay: where the thumb is, and its recent trail */
   trail: S[] = [];
   lastAct = 0; lastActT = -1e9;
+  /** where the thumb came down (or last landed a flick): SKYBREAK reads the thumb as a stick from here */
+  ox = 0; oy = 0;
 
   constructor(cfg: BodyCfg) { this.cfg = cfg; }
 
   down(x: number, y: number, t: number): GestureEvent[] {
-    this.down_ = true; this.ax = x; this.ay = y; this.s = [{ x, y, t }]; this.armed = true; this.crouching = false;
+    this.down_ = true; this.ax = x; this.ay = y; this.ox = x; this.oy = y; this.s = [{ x, y, t }]; this.armed = true; this.crouching = false;
     this.trail = [{ x, y, t }];
     return [];
   }
@@ -73,7 +75,7 @@ export class BodyStick {
     if (this.armed && d >= c.flickPx && v >= c.flickPxMs) {
       const act = flickAct(dx, dy);
       this.armed = false;
-      this.ax = x; this.ay = y; this.crouching = false;
+      this.ax = x; this.ay = y; this.ox = x; this.oy = y; this.crouching = false;
       this.s = [{ x, y, t }];
       this.lastAct = act; this.lastActT = t;
       out.push({ k: 'act', act, t });

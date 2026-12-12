@@ -17,9 +17,10 @@
     "e2e": "npm run build && tsx tools/e2e.ts",
     "shots": "tsx tools/screenshots.ts",
     "report": "tsx tools/perf_report.ts",
-    "gates": "npm run typecheck && npm test && npm run shaders && npm run moves && npm run balance && npm run e2e && npm run report",
+    "gates": "npm run typecheck && npm test && npm run shaders && npm run sky:smoke && npm run moves && npm run balance && npm run e2e && npm run report",
     "clips": "python3 tools/mocap/build_clips.py",
-    "shaders": "tsx tools/shader_check.ts"
+    "shaders": "tsx tools/shader_check.ts",
+    "sky:smoke": "tsx tools/sky_smoke.ts"
   },
   "dependencies": {
     "@fontsource/chakra-petch": "^5.3.0",

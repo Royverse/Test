@@ -83,12 +83,13 @@ export class SkyBot {
       else if (d < 2.8 && o.guarding && this.r() < 0.4) out.strike = this.swipe(this.r() < 0.5 ? SK.GRAB : SK.HOOK);
       else if (d < 2.8) out.strike = this.r() < 0.75 ? this.tap() : this.swipe(SK.HORIZ);
       else if (d < 30 && this.r() < 0.5) out.strike = this.tap();
-      else if (me.light >= 140 && this.r() < 0.35) out.strike = this.power(POWER.STORM);
-      else if (me.light >= 40) out.strike = this.power(POWER.SPARK);
+      else if (me.light >= 140 && me.light < 260 && this.r() < 0.25) out.strike = this.power(POWER.STORM);
+      else if (me.light >= 60 && me.light < 200 && this.r() < 0.6) out.strike = this.power(POWER.SPARK);
       else out.act = SACT.DASH_IN;
       if (out.strike || out.act) return out;
     }
-    if (d > 18 && me.light < 220 && this.r() < 0.02) { out.charge = true; return out; }
+    // far off: gather Light toward the beam (the better bots save for it)
+    if (d > 13 && me.light < 300 && this.r() < 0.012 * L) { out.charge = true; return out; }
     if (me.st === SST.CHARGE && me.light < 300 && d > 10) { out.charge = true; return out; }
 
     // fly: circle, change direction now and then, keep near their height, close in from far off

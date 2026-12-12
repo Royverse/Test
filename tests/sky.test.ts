@@ -184,3 +184,46 @@ describe('skybreak: the sim', () => {
     expect(d).toBeGreaterThanOrEqual(SKY.minRange - 1e-6);
   });
 });
+
+import { SkyControls } from '../src/sky/input';
+import { animIds, mapFrames } from '../src/sky/body';
+import { ROSTER, moveIndex } from '../src/fighters';
+import { ACT } from '../src/sim/types';
+
+describe('skybreak: the controls and the bodies', () => {
+  it('the left thumb is a stick from where it landed; still, it guards; two flicks down vanish', () => {
+    const c = new SkyControls();
+    c.stickR = 50;
+    const body = { down_: true, ox: 100, oy: 200, trail: [{ x: 150, y: 150, t: 0 }] } as unknown as Parameters<SkyControls['take']>[0];
+    let i = c.take(body);
+    expect(i.mx).toBe(100); expect(i.my).toBe(100); expect(i.guard).toBe(false);
+    (body as unknown as { trail: { x: number; y: number }[] }).trail = [{ x: 103, y: 202 }];
+    i = c.take(body);
+    expect(i.mx).toBe(0); expect(i.guard).toBe(true);
+    c.gestures([{ k: 'act', act: ACT.SLIP_L, t: 1000 }]);
+    c.gestures([{ k: 'act', act: ACT.SLIP_R, t: 1200 }]);
+    expect(c.take(null).act).toBe(SACT.DASH_OUT);
+    expect(c.take(null).act).toBe(SACT.VANISH);
+    c.gestures([{ k: 'act', act: ACT.JUMP_UP, t: 3000 }]);
+    expect(c.take(null).act).toBe(SACT.DASH_IN);
+  });
+
+  it('keys: double-tap W dashes in, Q vanishes, Space rushes, C charges', () => {
+    const c = new SkyControls();
+    c.keydown('KeyW', 0, false); c.keyup('KeyW'); c.keydown('KeyW', 100, false);
+    expect(c.take(null).act).toBe(SACT.DASH_IN);
+    c.keydown('Space', 500, false);
+    expect(c.take(null).strike).toBe(tap);
+    c.keydown('KeyC', 600, false);
+    expect(c.take(null).charge).toBe(true);
+  });
+
+  it('every sky move plays a real ground move of each fighter, and frames map phase to phase', () => {
+    for (let ch = 0; ch < ROSTER.length; ch++) {
+      for (const [, id] of Object.entries(animIds(ch))) expect(() => moveIndex(ROSTER[ch], id)).not.toThrow();
+    }
+    expect(mapFrames(1, 10, 3, 12, 20, 2, 30)).toBe(1);
+    expect(mapFrames(10, 10, 3, 12, 20, 2, 30)).toBe(20);
+    expect(mapFrames(13, 10, 3, 12, 20, 2, 30)).toBe(22);
+  });
+});

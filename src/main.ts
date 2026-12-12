@@ -28,6 +28,7 @@ import { FighterView, LEVEL_COLOR, type FighterAssets } from './render/fighter';
 import type { RigData } from './render/rig';
 import { FightCam } from './render/camera';
 import { resizeCel, setCelLight, setCelLook } from './render/cel';
+import { SkyMode } from './sky/mode';
 import { FX } from './render/fx';
 import { Audio } from './audio/audio';
 import { Hud } from './ui/hud';
@@ -82,7 +83,7 @@ const touch = new TouchControls(app);
 touch.haptics = settings.haptics;
 
 // ------------------------------------------------------------------ game state
-type Mode = 'loading' | 'title' | 'fight' | 'training' | 'paused' | 'results';
+type Mode = 'loading' | 'title' | 'fight' | 'training' | 'paused' | 'results' | 'sky';
 let mode: Mode = 'loading';
 let pausedFrom: Mode = 'fight';
 let match: Match = createMatch(defaultConfig(1));
@@ -102,6 +103,7 @@ let lake: LakeStage | null = null;
 const stageEnv: { roof: THREE.Texture | null; lake: THREE.Texture | null } = { roof: null, lake: null };
 const footY = [0, 0, 0, 0];
 let fx: FX | null = null;
+let skyMode: SkyMode | null = null;
 let acc = 0;
 let time = 0;
 let last = performance.now();
@@ -135,6 +137,7 @@ const tmpC = new THREE.Color();
 setCelLook(settings.look === 'cel');
 const menus = new Menus(app, settings, {
   fight: () => startMatch(false),
+  sky: () => startSky(),
   training: () => startMatch(true),
   climb: () => startClimb(),
   trial: (id) => startTrial(id),
@@ -143,7 +146,7 @@ const menus = new Menus(app, settings, {
   title: (id) => setProfile({ ...profile, title: id }),
   reward: (k) => audio.reward(k),
   resume: () => resume(),
-  restart: () => { if (trial) { resume(); resetTrial(); } else if (climb) startBout(); else startMatch(match.cfg.training === true); },
+  restart: () => { if (pausedFrom === 'sky' && skyMode?.active) { resume(); skyMode.restart(); } else if (trial) { resume(); resetTrial(); } else if (climb) startBout(); else startMatch(match.cfg.training === true); },
   quit: () => toTitle(),
   settings: (s, k) => {
     saveSettings(s);
@@ -292,6 +295,24 @@ async function load(): Promise<void> {
   await renderer.compileAsync(scene, cam.cam);
   for (const row of allPowers) for (const p of row) p.warm(false);
   useFighters([0, 1]);
+  skyMode = new SkyMode({
+    renderer, scene, post, audio, fx, hud, touch, tier,
+    views: () => allViews,
+    hideGround: () => {
+      if (roof) roof.group.visible = false;
+      if (lake) lake.group.visible = false;
+      for (const row of allViews) for (const v of row) for (const o of v.objects()) o.visible = false;
+      for (const row of allPowers) for (const p of row) p.hideAll();
+    },
+    restoreGround: () => { applyStage(settings.stage); useFighters(match.cfg.chars); },
+    hues: (chars) => matchHues(chars).map((h) => new THREE.Color(...h)) as [THREE.Color, THREE.Color],
+    results: (o) => {
+      mode = 'results';
+      menus.showResults({ ...o, buttons: [['REMATCH', 'sky-rematch', true], ['TITLE', 'quit']] });
+    },
+    haptic: (ms) => touch.haptic(ms),
+  });
+  skyMode.resize(innerWidth, innerHeight);
   attract();
   menus.doneLoading();
   menus.showTitle();
@@ -397,6 +418,18 @@ function beginFight(training: boolean, chars: [number, number], level: number, p
   touch.enabled = true;
   touch.hints = 1;
   audio.music(true);
+}
+
+// ------------------------------------------------------------------ SKYBREAK
+function startSky(): void {
+  if (!skyMode) return;
+  climb = null; trial = null;
+  audio.unlock();
+  const chars = matchup(settings.fighter);
+  hud.trial(null); hud.advantage(null);
+  menus.hide();
+  skyMode.start(chars, settings.level);
+  mode = 'sky';
 }
 
 // ------------------------------------------------------------------ the Climb
@@ -530,7 +563,7 @@ function advStep(): void {
 }
 
 function pause(): void {
-  if (mode !== 'fight' && mode !== 'training') return;
+  if (mode !== 'fight' && mode !== 'training' && mode !== 'sky') return;
   pausedFrom = mode;
   mode = 'paused';
   touch.reset();
@@ -547,6 +580,7 @@ function resume(): void {
 }
 
 function toTitle(): void {
+  skyMode?.stop();
   climb = null; trial = null; script.length = 0;
   hud.trial(null); hud.advantage(null);
   applyStage(settings.stage);
@@ -593,6 +627,7 @@ addEventListener('keydown', (e) => {
     if (mode === 'paused') { menus.hide(); resume(); } else pause();
     return;
   }
+  if (mode === 'sky' && skyMode) { if (skyMode.keydown(e.code, e.timeStamp, e.repeat)) { e.preventDefault(); hud.device = 'keys'; } return; }
   if (mode !== 'fight' && mode !== 'training') return;
   if (!keyboard.handles(e.code)) return;
   e.preventDefault();
@@ -600,9 +635,10 @@ addEventListener('keydown', (e) => {
   for (const ev of keyboard.keydown(e.code, e.timeStamp, e.repeat)) playerInput.push(ev);
 });
 addEventListener('keyup', (e) => {
+  skyMode?.keyup(e.code);
   for (const ev of keyboard.keyup(e.code, e.timeStamp)) playerInput.push(ev);
 });
-addEventListener('blur', () => { keyboard.clear(); touch.reset(); });
+addEventListener('blur', () => { keyboard.clear(); touch.reset(); skyMode?.controls.clear(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 function playerFrame(t: number): FrameInput {
@@ -1026,6 +1062,13 @@ function draw(now: number): void {
   time += dt;
   if (mode === 'loading' || !stage || !fx) return;
   renderer.info.reset();
+  if (skyMode?.active && (mode === 'sky' || (mode === 'paused' && pausedFrom === 'sky') || mode === 'results')) {
+    skyMode.draw(dt, mode === 'sky');
+    touch.draw(dt);
+    fpsAcc += dt; fpsN++;
+    if (fpsAcc >= 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
+    return;
+  }
   const running = mode !== 'paused';
   if (running && !simHold) {
     // slow motion on the last hit of a round (the sim keeps its own 60 Hz; we just feed it slower)
@@ -1099,7 +1142,7 @@ function draw(now: number): void {
   audio.setIntensity(mode === 'title' ? 0.25 : 0.3 + (1 - hpMin) * 0.6 + (m.timer < 15 * 60 ? 0.2 : 0));
   audio.tick();
   // draw
-  stage.renderReflection(renderer, scene, c, views.map((v) => v.glyph));
+  stage.renderReflection(renderer, scene, c, views.flatMap((v) => [v.glyph, v.outline])); // (the ink lines don't show in a blurred reflection)
   post.render(scene, c, time);
   if (mode === 'fight' || mode === 'training' || mode === 'paused') hud.update(dt, m);
   touch.draw(dt);
@@ -1172,6 +1215,7 @@ function resize(): void {
   post.setSize(pw, ph);
   roof?.setSize(pw, ph); lake?.setSize(pw, ph);
   cam.setAspect(w / h);
+  skyMode?.resize(w, h);
   resizeCel(h);
   touch.resize();
 }
@@ -1201,6 +1245,11 @@ window.__sl = {
   freezeCamera: () => { cam.mode = 'fight'; },
   hold: (on: boolean) => { simHold = on; },
   get fx() { return fx; },
+  /** SKYBREAK: start it, its match, its bots for both sides */
+  sky: {
+    start: () => startSky(),
+    get m() { return skyMode?.m; },
+  },
   get views() { return views; },
   get stage() { return stage; },
   get hud() { return hud; },

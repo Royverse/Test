@@ -25,6 +25,10 @@ export class TouchControls {
   enabled = false;
   /** shown until the player has used both thumbs a few times */
   hints = 1;
+  /** SKYBREAK: the left thumb is a stick, so its hint (and its overlay) says so */
+  skyHints = false;
+  /** the stick's reach (SKYBREAK), CSS px */
+  stickR = 52;
   private uses = 0;
   onEvents: (ev: GestureEvent[]) => void = () => {};
   onFirstTouch: () => void = () => {};
@@ -142,7 +146,7 @@ export class TouchControls {
     grad.addColorStop(1, `rgba(255,255,255,${0.05 + this.hints * 0.08})`);
     g.fillStyle = grad;
     g.fillRect(sx - 0.5, hh * 0.25, 1, hh * 0.75);
-    if (this.hints > 0) {
+    if (this.hints > 0 && !this.skyHints) {
       g.font = '600 12px "Chakra Petch", system-ui, sans-serif';
       g.textAlign = 'center';
       g.fillStyle = `rgba(230,236,255,${0.45 * this.hints})`;
@@ -158,6 +162,13 @@ export class TouchControls {
       g.fillStyle = `rgba(255,79,216,${0.35 * this.hints})`; g.fillText('MID', w - 18, hh / 2 + 4);
       g.fillStyle = `rgba(255,181,52,${0.35 * this.hints})`; g.fillText('LOW', w - 18, hh * 5 / 6 + 4);
     }
+    if (this.hints > 0 && this.skyHints) {
+      g.font = '600 12px "Chakra Petch", system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.fillStyle = `rgba(230,236,255,${0.45 * this.hints})`;
+      g.fillText('PUSH TO FLY · HOLD STILL TO GUARD · FLICK TO DASH', sx / 2, hh - 22);
+      g.fillText('TAP TO RUSH · SWIPE TO SMASH', sx + (w - sx) / 2, hh - 22);
+    }
     // the body thumb
     const b = this.body;
     this.bodyFade += ((b.down_ ? 1 : 0) - this.bodyFade) * Math.min(1, dt * 14);
@@ -167,10 +178,17 @@ export class TouchControls {
       g.globalAlpha = this.bodyFade;
       g.strokeStyle = 'rgba(200,210,255,0.35)';
       g.lineWidth = 1.5;
-      g.beginPath(); g.arc(a.x, a.y, 30, 0, Math.PI * 2); g.stroke();
-      const cr = b.cfg.crouchPx;
-      g.strokeStyle = 'rgba(255,181,52,0.25)';
-      g.beginPath(); g.moveTo(a.x - 22, a.y + cr); g.lineTo(a.x + 22, a.y + cr); g.stroke();
+      if (this.skyHints) {
+        // a stick: its base where the thumb came down, the ring it reaches to, and the guard's still zone
+        g.beginPath(); g.arc(b.ox, b.oy, this.stickR, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = 'rgba(140,220,255,0.3)';
+        g.beginPath(); g.arc(b.ox, b.oy, this.stickR * 0.22, 0, Math.PI * 2); g.stroke();
+      } else {
+        g.beginPath(); g.arc(a.x, a.y, 30, 0, Math.PI * 2); g.stroke();
+        const cr = b.cfg.crouchPx;
+        g.strokeStyle = 'rgba(255,181,52,0.25)';
+        g.beginPath(); g.moveTo(a.x - 22, a.y + cr); g.lineTo(a.x + 22, a.y + cr); g.stroke();
+      }
       // the last 160 ms of travel
       const now = last.t;
       g.lineCap = 'round';

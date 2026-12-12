@@ -5,6 +5,9 @@ import { bodyMaterial } from '../src/render/fighter';
 import { bakedMaterial } from '../src/render/baked';
 import { royEyeMaterial } from '../src/render/roy_eye';
 import { addOutline } from '../src/render/cel';
+import { TIERS, type TierCfg } from '../src/render/device';
+import { SkyArena } from '../src/sky/arena';
+import { SkyFX } from '../src/sky/fx';
 
 const tex = (): THREE.DataTexture => { const t = new THREE.DataTexture(new Uint8Array(16), 2, 2); t.needsUpdate = true; return t; };
 
@@ -57,6 +60,20 @@ export function shaderScenes(): { name: string; scene: THREE.Scene; camera: THRE
     eye.geometry.setAttribute('_eye', eye.geometry.getAttribute('position'));
     scene.add(eye);
     out.push({ name: 'baked-body', scene, camera });
+  }
+  {
+    // SKYBREAK: the arena (the lake under it, the spires, the islands) and its light (beams, blasts, cages, auras)
+    const tier: TierCfg = { tier: 'high', pixelRatio: 1, ...TIERS.high };
+    const scene = litScene();
+    const arena = new SkyArena(tier);
+    scene.add(arena.group);
+    const fx = new SkyFX();
+    fx.group.traverse((o) => { o.visible = true; });
+    scene.add(fx.group);
+    out.push({ name: 'sky-arena', scene, camera });
+    const lite = litScene();
+    lite.add(new SkyArena({ tier: 'lite', pixelRatio: 1, ...TIERS.lite }).group);
+    out.push({ name: 'sky-arena-lite', scene: lite, camera });
   }
   return out;
 }

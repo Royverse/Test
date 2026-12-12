@@ -1,5 +1,5 @@
 // Title, how-to, settings, profile, trials, pause and results: plain DOM panels over the live 3D scene.
-import { BOLT_SVG } from './hud';
+import { BOLT_SVG, SPARK_SVG, STORM_SVG } from './hud';
 import { ROSTER } from '../fighters';
 import { CHALLENGES, challengeText } from '../meta/challenges';
 import { COLOURWAYS, TITLES, levelOf, masteryOf, nextUnlocks, titleName, unlockedColours, type Award, type Profile } from '../meta/profile';
@@ -55,6 +55,8 @@ export function matchup(fighter: number): [number, number] {
 
 export interface MenuHooks {
   fight(): void;
+  /** SKYBREAK: the open-sky fight */
+  sky(): void;
   training(): void;
   climb(): void;
   trial(id: string): void;
@@ -118,6 +120,7 @@ export class Menus {
             ${ROSTER.map((d, i) => `<button data-f="${i}" role="radio" style="--fc:rgb(${d.hue.map((c) => Math.round(Math.min(1, c * 1.1 + 0.15) * 255)).join(',')})"><b>${d.name}</b><small>${d.title}</small></button>`).join('')}
           </div>
           <button class="btn primary" data-a="fight"><b>FIGHT</b><small class="vs"></small></button>
+          <button class="btn sky" data-a="sky"><b>SKYBREAK</b><small>Fly. Rush. Blast them across the sky.</small></button>
           <div class="level" role="group" aria-label="Bot level">
             <span class="level-label">BOT</span>
             <div class="level-pips">${[1, 2, 3, 4, 5].map((i) => `<button data-l="${i}" aria-label="Level ${i}"></button>`).join('')}</div>
@@ -179,6 +182,17 @@ export class Menus {
               <li><b>ARC BOLT</b> <small>1 cell</small> The spark button. Lightning straight down the line, faster than a Spark.</li>
               <li><b>GRID LOCK</b> <small>2 cells</small> The storm button. The roof under them lights up as a grid, then the current comes up through it: crouch-guard it, or get out.</li>
               <li><b>STORMBOW</b> <small>full</small> Draw a bolt or tap the ${BOLT_SVG} button. Time stops while he draws a bow of lightning; the arrow goes through anything in its way. Only a guard stops it.</li>
+            </ul>
+          </section>
+          <section class="key sky">
+            <h3>SKYBREAK: the open sky</h3>
+            <p>No floor, no walls: you're locked on to them over the whole lake, and the fight goes where you take it.</p>
+            <ul>
+              <li><b>Left thumb</b> is a stick from wherever it lands: across flies you round them, up and down climbs and sinks. <b>Hold it still</b> to guard. <b>Flick</b> up to dash in, down to back off, sideways to dash that way; <b>flick down twice</b> to <b>VANISH</b>. Time a vanish into their blow and you reappear behind them.</li>
+              <li><b>Tap</b> to rush: you fly in from up to 30 m and strike. Keep tapping for five hits. <b>Swipe</b> to finish with a smash: toward or away <b>BLASTAWAY</b>, up <b>SKYWARD</b>, down <b>METEOR DROP</b> into the water, bent <b>GUARD CRUSHER</b>, back toward you up close a <b>THROW</b>.</li>
+              <li>While they fly from a smash, <b>tap</b> to <b>CHASE</b>: you vanish into their path and hit them again, twice a combo. Send them into a spire or the water for a <b>CRASH</b>.</li>
+              <li><b>Light</b>: ${SPARK_SVG} a homing blast, ${STORM_SVG} your special (Vela's <b>COMET DIVE</b>, Roy's <b>GRID CAGE</b>), ${BOLT_SVG} or a drawn bolt with three cells: your <b>BEAM</b>. Two beams that meet <b>CLASH</b>: tap fast. Hold <b>CHARGE</b> to gather Light; <b>BURST</b> (two cells) breaks you out of a combo, or charges in shrugging off hits.</li>
+              <li>Guard just as a blow lands for a <b>PERFECT GUARD</b>: they're thrown off balance and you gain Light.</li>
             </ul>
           </section>
           <section class="key">
@@ -266,6 +280,7 @@ export class Menus {
       this.hooks.sound(a === 'close' ? 'back' : 'select');
       switch (a) {
         case 'fight': open(this.title); this.hide(); this.hooks.fight(); break;
+        case 'sky': case 'sky-rematch': this.hide(); this.hooks.sky(); break;
         case 'training': this.hide(); this.hooks.training(); break;
         case 'climb': this.hide(); this.hooks.climb(); break;
         case 'next-bout': this.hide(); this.hooks.nextBout(); break;

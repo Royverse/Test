@@ -48,7 +48,7 @@ export interface SkyFighter {
   /** where they look (unit, on the floor plane): turns toward the opponent at a limited rate, so a vanish can get behind */
   fx: number; fz: number;
   hp: number;
-  light: number; // 0..500: five cells
+  light: number; // 0..300: three cells, as on the ground
   edge: number; // 0..100: the guard's and the vanish's stamina
   st: number; stF: number;
   move: number; moveF: number; moveHit: number; // the move (SKY_MOVES index), its frame (1-based), 0 / 1 hit / 2 blocked

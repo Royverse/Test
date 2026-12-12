@@ -8,7 +8,7 @@
 //    them away (toward / away), up, or down into the water; a tap while they fly chases them (twice a combo)
 //  - a hit that sends someone into a spire or the water is a crash: more damage, and a bounce
 //  - a vanish slips a blow if it is timed (an Afterimage: you reappear behind them); a Perfect Guard throws them off
-//  - Light (five cells) pays for blasts, the special, the Burst (out of a combo, or a charge that shrugs off hits) and
+//  - Light (three cells) pays for blasts, the special, the Burst (out of a combo, or a charge that shrugs off hits) and
 //    the beam; two beams that meet clash, and the one who taps faster pushes theirs through
 import { rand } from '../sim/rng';
 import { POWER, SK, decodeStrike } from '../sim/types';

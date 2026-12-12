@@ -182,6 +182,8 @@ export class Animator {
   private mo: MotionStyle;
   /** the body's legs against Vela's, when the pose is retargeted onto a body built differently (clip footwork) */
   legK = 1;
+  /** SKYBREAK: no floor under them, so the feet always hang from the body (src/sky/body.ts places the whole body) */
+  sky = false;
   constructor(stance?: { footL: [number, number]; footR: [number, number] }, motion?: Partial<MotionStyle>) {
     this.stance = { footL: stance?.footL ?? STANCE.footL, footR: stance?.footR ?? STANCE.footR };
     this.mo = { ...MOTION, ...motion };
@@ -524,6 +526,7 @@ export class Animator {
     p.stretch.legR = sk.limb === 'footR' ? sk.stretch : 1;
 
     // ---------------------------------------------------------------- feet
+    if (this.sky) footLift = 1;
     this.feetStep(dt, f, stanceScale, stepSpeed, footLift, lie, sk, p, toModel, toWorld, wv, crouch);
     p.kneeL.copy(kL); p.kneeR.copy(kR);
     if (crouch) { p.kneeL.set(0.6 * mo.knees, 0, 1).normalize(); p.kneeR.set(-0.5 * mo.knees, 0, 1).normalize(); }

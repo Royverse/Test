@@ -227,6 +227,8 @@ export class FighterView {
   /** STORMBOW: the bow of lightning in his left hand, its string, the arrow on it */
   private bow: { limbs: Strip; string: Strip; arrow: Strip; t: number; amt: number; release: number; pts: THREE.Vector3[] } | null = null;
   u: Record<string, THREE.IUniform>;
+  /** a mode's own poses, applied over the animator's in this body's model space (+Z toward them, +Y up) */
+  poseHook: ((p: Pose, dt: number) => void) | null = null;
   /** the cel look's ink line (an inverted hull: cel.ts) */
   outline: THREE.SkinnedMesh;
   ribbon: Strip | null = null;
@@ -522,6 +524,8 @@ export class FighterView {
     // STORMBOW: side-on, the bow out in his left hand, the string drawn to his jaw
     const bowing = !!this.bow && !!curMv && curMv.kind === 'super';
     if (this.bow) this.bowPose(pose, dt, bowing, curMv, f);
+    // poses of a mode's own over all of it (SKYBREAK's flight, charge, blasts and beams: src/sky/body.ts)
+    if (this.poseHook) this.poseHook(pose, dt);
     this.rig.apply(pose);
     this.body.updateMatrixWorld(true);
     if (this.bow) this.bowDraw(dt, time, cam);

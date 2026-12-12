@@ -108,7 +108,7 @@ export const SKY = {
   tumbleDrag: 0.955, tumbleMinF: 26, tumbleMaxF: 54, recoverF: 12,
   chaseFrom: 4, chaseTo: 32, chaseMax: 2,
   burstCost: 200, burstF: 30, burstWaveAt: 7, burstR: 6.5,
-  chargeRate: 3.6, lightMax: 500, cell: 100, passive: 0.12,
+  chargeRate: 2.6, lightMax: 300, cell: 100, passive: 0.12,
   gainHit: 10, gainTaken: 6, gainBlock: 4,
   scale: 0.075, minScale: 0.35, // combo scaling per hit taken
   crashDmg: 55, crashSpeed: 0.55,

@@ -399,3 +399,43 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .title-menu .row .btn.small { white-space: nowrap; font-size: clamp(10px, 2.9vh, 14px); letter-spacing: .08em; padding: 1.1vh .4em; }
 .res-title.long { font-size: clamp(30px, 13vh, 84px); white-space: nowrap; }
 .results.has-xp .res-title.long { font-size: clamp(28px, 11vh, 72px); }
+
+/* ---------------------------------------------------------------- SKYBREAK */
+.btn.sky { background: linear-gradient(90deg, rgba(40,140,255,.7), rgba(120,230,255,.35)); border-color: rgba(200,240,255,.45); box-shadow: 0 0 26px -8px rgba(90,190,255,.9); padding: 1.2vh 1.2em; }
+.btn.sky b { font-size: clamp(14px, 4.6vh, 22px); letter-spacing: .16em; }
+.btn.sky small { color: rgba(225,245,255,.8); }
+@media (max-height: 430px) { .btn.sky small { display: none; } .btn.sky { padding: .9vh 1.2em; } }
+.how .sky h3 { color: #bfe9ff; }
+
+.sky-ui { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; }
+.sky-ui.on { opacity: 1; }
+/* the lock-on: four corners round them, the distance under */
+.sky-reticle { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: opacity .15s; }
+.sky-reticle i { position: absolute; width: 10px; height: 10px; border: 2px solid rgba(160,225,255,.85); filter: drop-shadow(0 0 4px rgba(120,200,255,.9)); }
+.sky-reticle i:nth-child(1) { left: -26px; top: -40px; border-right: 0; border-bottom: 0; }
+.sky-reticle i:nth-child(2) { left: 16px; top: -40px; border-left: 0; border-bottom: 0; }
+.sky-reticle i:nth-child(3) { left: -26px; top: 30px; border-right: 0; border-top: 0; }
+.sky-reticle i:nth-child(4) { left: 16px; top: 30px; border-left: 0; border-top: 0; }
+.sky-reticle.near i { border-color: rgba(255,120,200,.9); }
+.sky-reticle span { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); font-size: 10px; letter-spacing: .2em; font-weight: 700; color: #dff4ff; text-shadow: 0 0 6px #2a8cff; white-space: nowrap; }
+/* off screen: an arrow at the edge pointing where they are */
+.sky-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .15s; }
+.sky-arrow::before { content: ''; position: absolute; left: -9px; top: -11px; border-left: 20px solid rgba(170,230,255,.9); border-top: 11px solid transparent; border-bottom: 11px solid transparent; filter: drop-shadow(0 0 6px #5ab8ff); }
+/* a beam clash: the push between the two colours, and the call to tap */
+.sky-clash { position: absolute; left: 50%; top: calc(var(--safe-t, 0px) + 24vh); transform: translateX(-50%) scale(.8); width: min(52vw, 420px); text-align: center; opacity: 0; transition: opacity .15s, transform .2s; }
+.sky-clash.on { opacity: 1; transform: translateX(-50%) scale(1); }
+.sky-clash b { display: block; font-size: clamp(20px, 8vh, 40px); letter-spacing: .3em; color: #fff; text-shadow: 0 0 18px #8fd8ff, 0 0 4px #fff; animation: clashTap .18s steps(2) infinite; }
+@keyframes clashTap { 50% { transform: scale(1.12); } }
+.sky-clash-bar { height: 10px; margin-top: 1vh; background: linear-gradient(90deg, var(--p2, #ff4fd8), var(--p2, #ff4fd8)); border: 1px solid rgba(255,255,255,.6); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.sky-clash-bar i { display: block; height: 100%; background: linear-gradient(90deg, #7bdcff, #fff); transform-origin: left; box-shadow: 0 0 14px #9fe0ff; }
+/* charge (hold) and burst: the power buttons' mirror, left of the beam */
+.sky-btn { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 4vh); width: clamp(44px, 13vh, 58px); height: clamp(44px, 13vh, 58px); border-radius: 50%; display: grid; place-items: center; pointer-events: none; opacity: 0; transform: scale(.6); transition: opacity .18s, transform .25s cubic-bezier(.2,1.6,.4,1); z-index: 4;
+  background: radial-gradient(circle, rgba(150,220,255,.26), rgba(12,26,50,.6) 64%); box-shadow: 0 0 0 1.5px rgba(210,240,255,.8), 0 0 18px rgba(90,180,255,.6); }
+.sky-btn.charge { left: calc(50% - clamp(56px, 17vh, 74px) * .5 - 2.2vw - clamp(44px, 13vh, 58px)); }
+.sky-btn.burst { left: calc(50% - clamp(56px, 17vh, 74px) * .5 - 2.2vw - 2 * clamp(44px, 13vh, 58px) - 1.8vw); }
+.sky-btn svg { width: 56%; height: 56%; fill: #fff; filter: drop-shadow(0 0 5px #8fd8ff); }
+.sky-btn span { position: absolute; top: 100%; margin-top: 3px; font-size: 8px; letter-spacing: .28em; font-weight: 700; color: #eaf8ff; white-space: nowrap; text-shadow: 0 0 8px #5ab8ff; }
+.sky-btn.on { opacity: 1; transform: scale(1); pointer-events: auto; }
+.sky-btn.held { transform: scale(1.12); box-shadow: 0 0 0 2px #fff, 0 0 34px rgba(150,220,255,1); }
+.sky-btn.burst.on { background: radial-gradient(circle, rgba(255,240,200,.45), rgba(255,170,60,.2) 60%, rgba(30,16,8,.6) 72%); box-shadow: 0 0 0 1.5px rgba(255,225,180,.85), 0 0 18px rgba(255,170,80,.6); }
+.sky-btn:active { transform: scale(.88); }
