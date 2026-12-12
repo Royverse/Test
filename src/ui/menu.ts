@@ -58,6 +58,8 @@ export interface MenuHooks {
   fight(): void;
   /** SKYBREAK: the open-sky fight */
   sky(): void;
+  /** FIRST STEPS: the controls taught by doing, against the dummy */
+  basics(): void;
   training(): void;
   climb(): void;
   trial(id: string): void;
@@ -216,6 +218,7 @@ export class Menus {
           </section>
         </div>
         <button class="btn small close" data-a="close">BACK</button>
+        <button class="btn small basics" data-a="basics">TRY THE BASICS</button>
       </div>`);
     this.opts = el(`
       <div class="panel sheet opts">
@@ -224,7 +227,7 @@ export class Menus {
         <div class="opt"><span>Pace</span><div class="seg" data-k="pace"><button data-v="steady">steady</button><button data-v="quick">quick</button></div></div>
         <div class="opt"><span>Fighters</span><div class="seg" data-k="look"><button data-v="cel">painted</button><button data-v="classic">classic</button></div></div>
         <div class="opt"><span>Sound</span><div class="seg" data-k="sound"><button data-v="true">on</button><button data-v="false">off</button></div></div>
-        <div class="opt"><span>Vibration</span><div class="seg" data-k="haptics"><button data-v="true">on</button><button data-v="false">off</button></div></div>
+        ${typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' ? '<div class="opt"><span>Vibration</span><div class="seg" data-k="haptics"><button data-v="true">on</button><button data-v="false">off</button></div></div>' : ''}
         <p class="note">Graphics changes apply on the next reload.</p>
         <button class="btn small close" data-a="close">BACK</button>
       </div>`);
@@ -284,6 +287,7 @@ export class Menus {
         case 'fight': open(this.title); this.hide(); this.hooks.fight(); break;
         case 'sky': case 'sky-rematch': this.hide(); this.hooks.sky(); break;
         case 'training': this.hide(); this.hooks.training(); break;
+        case 'basics': this.hide(); this.hooks.basics(); break;
         case 'climb': this.hide(); this.hooks.climb(); break;
         case 'next-bout': this.hide(); this.hooks.nextBout(); break;
         case 'profile': back = this.title; this.renderProfile(); open(this.profileEl); break;

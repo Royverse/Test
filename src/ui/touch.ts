@@ -2,6 +2,13 @@
 // touch belongs to the zone it started in for its whole life, so a strike that sweeps across the middle stays a
 // strike. The overlay answers each thumb at once: the body's anchor and travel, and the stroke itself, drawn as it
 // goes and coloured by what it became (cyan high, magenta mid, amber low, white overhead), thicker once it's heavy.
+//
+// The phone pass (docs/research/ui.md): every touch-down is answered the same frame with a contact ring; the power
+// buttons are hit-tested here, with a target of at least 52 CSS px however small they're drawn (WCAG 2.5.5, Material's
+// 48 dp, Apple's 44 pt), and they fire as the thumb lifts (or after a short still hold), so a swipe that happens to start
+// on one is still a strike and a thumb that slides off cancels it (Apple: "help people recover from mistakes"); the
+// hints sit inside the safe area; vibration is shaped into short clear pulses (Android's haptics principles) and never
+// lets a small tick cut off a bigger one; a demonstration thumb can play a gesture for the first-steps drill.
 import { BodyStick, bodyConfig } from '../input/body';
 import { StrikeStroke, strokeConfig, type Pt } from '../input/strike';
 import type { GestureEvent } from '../input/frame';
@@ -12,6 +19,54 @@ const LEVEL_CSS: Record<string, string> = {
 };
 
 interface Ghost { pts: Pt[]; col: string; heavy: boolean; t: number; commit: number }
+
+/** a button drawn by the HUD whose touches the touch layer takes (so it can tell a tap on it from a swipe across it) */
+export interface TouchButton {
+  el: HTMLElement;
+  /** shown and usable right now */
+  live: () => boolean;
+  fire: () => void;
+}
+
+/** a gesture the overlay plays as a ghost thumb (the first-steps drill): points across its zone, 0..1 each way */
+export interface DemoGesture { zone: 'body' | 'strike'; path: [number, number][]; ms: number; hold?: number }
+
+/** Vibration shaped the way Android's haptics principles ask: clear, short pulses (a keyclick is 10-20 ms; long
+ *  one-shots ring and feel buzzy), a few beats at most, never ending on a pause. With reduced motion asked for, softer and
+ *  shorter still. Pure: tested in tests/ui.test.ts. */
+export function shapeHaptic(p: number | number[], reduced: boolean): number[] {
+  const arr = typeof p === 'number' ? [p] : p;
+  const maxOn = reduced ? 30 : 50, beats = reduced ? 3 : 5, k = reduced ? 0.7 : 1;
+  const out: number[] = [];
+  for (let i = 0; i < arr.length && i < beats; i++) {
+    const v = Math.max(0, Math.round(arr[i]));
+    out.push(i % 2 === 0 ? Math.min(maxOn, Math.round(v * k)) : Math.min(120, v));
+  }
+  if (out.length % 2 === 0) out.pop();
+  return out.filter((v, i) => i % 2 === 1 || v > 0).length ? out : [];
+}
+/** how much a shaped pattern buzzes (ms on) and how long it runs (ms) */
+export function hapticSpan(p: number[]): { on: number; ms: number } {
+  let on = 0, ms = 0;
+  p.forEach((v, i) => { ms += v; if (i % 2 === 0) on += v; });
+  return { on, ms };
+}
+
+/** the safe area's insets in CSS px (notches, rounded corners, the home bar), read through a probe element */
+export function readInsets(): { l: number; r: number; t: number; b: number } {
+  if (typeof document === 'undefined') return { l: 0, r: 0, t: 0, b: 0 };
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+  document.body.append(d);
+  const cs = getComputedStyle(d);
+  const r = { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0, t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0 };
+  d.remove();
+  return r;
+}
+
+const reduceMQ = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+/** the player asked their phone for less motion */
+export const reducedMotion = (): boolean => !!reduceMQ?.matches;
 
 export class TouchControls {
   canvas: HTMLCanvasElement;
@@ -33,6 +88,17 @@ export class TouchControls {
   onEvents: (ev: GestureEvent[]) => void = () => {};
   onFirstTouch: () => void = () => {};
   split = 0.4;
+  /** the HUD's buttons (Spark, Storm, STRIKELIGHT): see TouchButton */
+  buttons: TouchButton[] = [];
+  /** the drill's demonstration, or nothing; a new one starts from its beginning */
+  private demoG: DemoGesture | null = null;
+  get demo(): DemoGesture | null { return this.demoG; }
+  set demo(d: DemoGesture | null) { if (d !== this.demoG) this.demoT = 0; this.demoG = d; }
+  private demoT = 0;
+  private held = new Map<number, { b: TouchButton; x: number; y: number; t: number; t0: number; fired: boolean }>();
+  /** touch-downs answered at once: a ring that opens where the thumb landed */
+  private contacts: { x: number; y: number; age: number; col: string }[] = [];
+  private inset = { l: 0, r: 0, t: 0, b: 0 };
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -56,6 +122,22 @@ export class TouchControls {
     this.canvas.height = Math.round(innerHeight * this.dpr);
     this.body.cfg = bodyConfig(innerHeight);
     this.stroke.cfg = strokeConfig(innerHeight);
+    this.inset = readInsets();
+  }
+
+  /** a button's hit circle: its drawn circle and 10 px round it, never under 26 px radius (52 px across) */
+  static hitRadius(drawnW: number): number { return Math.max(26, drawnW / 2 + 10); }
+
+  private buttonAt(x: number, y: number): TouchButton | null {
+    let best: TouchButton | null = null, bd = Infinity;
+    for (const b of this.buttons) {
+      if (!b.live()) continue;
+      const r = b.el.getBoundingClientRect();
+      if (!r.width) continue;
+      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+      if (d <= TouchControls.hitRadius(r.width) && d < bd) { best = b; bd = d; }
+    }
+    return best;
   }
 
   private down(e: PointerEvent): void {
@@ -63,18 +145,49 @@ export class TouchControls {
     e.preventDefault();
     this.onFirstTouch();
     try { this.canvas.setPointerCapture(e.pointerId); } catch { /* fine */ }
-    const z = e.clientX < innerWidth * this.split ? 'body' : 'strike';
+    const b = this.buttonAt(e.clientX, e.clientY);
+    if (b) {
+      // a power button: it fires as the thumb lifts, or once it has rested on it a moment; a slide becomes a strike
+      this.held.set(e.pointerId, { b, x: e.clientX, y: e.clientY, t: e.timeStamp, t0: performance.now(), fired: false });
+      b.el.classList.add('press');
+      this.haptic(8);
+      return;
+    }
+    this.begin(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+  }
+
+  /** a thumb starts in its zone (from a touch-down, or a slide off a power button) */
+  private begin(id: number, x: number, y: number, t: number): void {
+    const z = x < innerWidth * this.split ? 'body' : 'strike';
     // one thumb per zone: a second finger in the same zone takes over from the first
-    for (const [id, zz] of this.zone) if (zz === z) { this.zone.delete(id); if (z === 'strike') this.onEvents(this.stroke.cancel()); }
-    this.zone.set(e.pointerId, z);
-    const t = e.timeStamp;
-    if (z === 'body') this.onEvents(this.body.down(e.clientX, e.clientY, t));
-    else this.onEvents(this.stroke.down(e.clientX, e.clientY, t));
+    for (const [pid, zz] of this.zone) if (zz === z) { this.zone.delete(pid); if (z === 'strike') this.onEvents(this.stroke.cancel()); }
+    this.zone.set(id, z);
+    if (z === 'body') this.onEvents(this.body.down(x, y, t));
+    else this.onEvents(this.stroke.down(x, y, t));
+    if (z === 'strike') this.contacts.push({ x, y, age: 0, col: '230,236,255' });
+    if (this.contacts.length > 6) this.contacts.shift();
     this.uses++;
     if (this.uses > 8) this.hints = Math.max(0, this.hints - 0.25);
   }
 
+  private release(id: number, fire: boolean): void {
+    const h = this.held.get(id);
+    if (!h) return;
+    this.held.delete(id);
+    h.b.el.classList.remove('press');
+    if (fire && !h.fired && h.b.live()) { h.fired = true; h.b.fire(); }
+  }
+
   private move(e: PointerEvent): void {
+    const h = this.held.get(e.pointerId);
+    if (h) {
+      e.preventDefault();
+      // past a strike's commit distance (and a half) it was never a press: it's a swipe that started on the button
+      if (!h.fired && Math.hypot(e.clientX - h.x, e.clientY - h.y) > this.stroke.cfg.commitPx * 1.5) {
+        this.release(e.pointerId, false);
+        this.begin(e.pointerId, h.x, h.y, h.t);
+      } else return;
+    }
     const z = this.zone.get(e.pointerId);
     if (!z) return;
     e.preventDefault();
@@ -94,6 +207,7 @@ export class TouchControls {
   }
 
   private up(e: PointerEvent): void {
+    if (this.held.has(e.pointerId)) { e.preventDefault(); this.release(e.pointerId, e.type === 'pointerup'); return; }
     const z = this.zone.get(e.pointerId);
     if (!z) return;
     e.preventDefault();
@@ -113,11 +227,14 @@ export class TouchControls {
     if (this.stroke.active) this.onEvents(this.stroke.cancel());
     this.body.up(performance.now());
     this.zone.clear();
+    for (const id of [...this.held.keys()]) this.release(id, false);
   }
 
   /** per sim frame: the body's state, and a held stroke's charge or press */
   frame(t: number): GestureEvent[] {
     const out: GestureEvent[] = [this.body.state(t)];
+    // a thumb resting on a power button: it goes after 170 ms without waiting for the lift
+    for (const h of this.held.values()) if (!h.fired && performance.now() - h.t0 > 170 && h.b.live()) { h.fired = true; h.b.fire(); }
     if (this.stroke.active) {
       const before = this.stroke.info.charging;
       out.push(...this.stroke.tick(t));
@@ -127,9 +244,28 @@ export class TouchControls {
   }
 
   haptics = true;
+  /** a running pattern: until when, and how much it buzzes (a new vibrate() cuts the old one short) */
+  private buzz = { until: 0, on: 0 };
+  /** the device can vibrate at all (Android Chrome and Firefox; never iOS Safari) */
+  static get canVibrate(): boolean { return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'; }
   haptic(ms: number | number[]): void {
-    if (!this.haptics || !('vibrate' in navigator)) return;
-    try { navigator.vibrate(ms); } catch { /* not allowed */ }
+    if (!this.haptics || !TouchControls.canVibrate) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const p = shapeHaptic(ms, reducedMotion());
+    if (!p.length) return;
+    const span = hapticSpan(p), now = performance.now();
+    // a small tick doesn't cut a bigger pattern that's still running: the bigger news wins
+    if (now < this.buzz.until && span.on < this.buzz.on * 0.6) return;
+    this.buzz = { until: now + span.ms, on: span.on };
+    try { navigator.vibrate(p); } catch { /* not allowed */ }
+  }
+  /** named feel for the reads and moments the HUD calls out: each its own rhythm, so a COUNTER feels unlike a plain hit */
+  cue(kind: string): void {
+    const P: Record<string, number[]> = {
+      counter: [14, 26, 30], punish: [22, 22, 22, 22, 34], crumple: [30, 30, 40, 40, 50], perfect: [10, 40, 10],
+      break: [34, 26, 46], heart: [16, 110, 10], press: [8], tick: [12, 40, 18],
+    };
+    if (P[kind]) this.haptic(P[kind]);
   }
 
   draw(dt: number): void {
@@ -146,29 +282,54 @@ export class TouchControls {
     grad.addColorStop(1, `rgba(255,255,255,${0.05 + this.hints * 0.08})`);
     g.fillStyle = grad;
     g.fillRect(sx - 0.5, hh * 0.25, 1, hh * 0.75);
+    // the hints keep clear of the home bar and the notch (the safe area), and the edges where the system takes swipes
+    const base = hh - Math.max(22, this.inset.b + 16);
+    const L = Math.max(this.inset.l, 0), R = w - Math.max(this.inset.r, 0);
     if (this.hints > 0 && !this.skyHints) {
       g.font = '600 12px "Chakra Petch", system-ui, sans-serif';
       g.textAlign = 'center';
-      g.fillStyle = `rgba(230,236,255,${0.45 * this.hints})`;
-      g.fillText('SLIDE TO MOVE · FLICK TO JUMP / DASH', sx / 2, hh - 22);
-      g.fillText('SWIPE TO STRIKE · TAP TO JAB', sx + (w - sx) / 2, hh - 22);
+      g.fillStyle = `rgba(230,236,255,${0.55 * this.hints})`;
+      g.fillText('SLIDE TO MOVE · FLICK TO JUMP / DASH', (L + sx) / 2, base);
+      g.fillText('SWIPE TO STRIKE · TAP TO JAB', sx + (R - sx) / 2, base);
       // the band guides on the strike side
       g.strokeStyle = `rgba(230,236,255,${0.07 * this.hints})`;
       g.setLineDash([4, 8]);
-      for (const k of [1 / 3, 2 / 3]) { g.beginPath(); g.moveTo(sx + 16, hh * k); g.lineTo(w - 16, hh * k); g.stroke(); }
+      for (const k of [1 / 3, 2 / 3]) { g.beginPath(); g.moveTo(sx + 16, hh * k); g.lineTo(R - 16, hh * k); g.stroke(); }
       g.setLineDash([]);
-      g.fillStyle = `rgba(56,228,255,${0.35 * this.hints})`; g.textAlign = 'right';
-      g.fillText('HIGH', w - 18, hh / 6 + 4);
-      g.fillStyle = `rgba(255,79,216,${0.35 * this.hints})`; g.fillText('MID', w - 18, hh / 2 + 4);
-      g.fillStyle = `rgba(255,181,52,${0.35 * this.hints})`; g.fillText('LOW', w - 18, hh * 5 / 6 + 4);
+      // each band's name with the same shape its tell wears (triangle high, dot mid, chevron low), so the bands read
+      // without the colours (colour-blind players)
+      const band = (txt: string, rgb: string, y: number, shape: 'tri' | 'dot' | 'chev') => {
+        g.fillStyle = `rgba(${rgb},${0.45 * this.hints})`; g.textAlign = 'right';
+        g.fillText(txt, R - 34, y + 4);
+        const cx = R - 22, s6 = 5.5;
+        g.beginPath();
+        if (shape === 'tri') { g.moveTo(cx, y - s6); g.lineTo(cx + s6, y + s6); g.lineTo(cx - s6, y + s6); g.closePath(); g.fill(); }
+        else if (shape === 'dot') { g.arc(cx, y, s6, 0, Math.PI * 2); g.fill(); }
+        else { g.lineWidth = 2.5; g.strokeStyle = g.fillStyle; g.moveTo(cx - s6, y - 3); g.lineTo(cx, y + 3); g.lineTo(cx + s6, y - 3); g.stroke(); }
+      };
+      band('HIGH', '56,228,255', hh / 6, 'tri');
+      band('MID', '255,79,216', hh / 2, 'dot');
+      band('LOW', '255,181,52', hh * 5 / 6, 'chev');
     }
     if (this.hints > 0 && this.skyHints) {
       g.font = '600 12px "Chakra Petch", system-ui, sans-serif';
       g.textAlign = 'center';
-      g.fillStyle = `rgba(230,236,255,${0.45 * this.hints})`;
-      g.fillText('PUSH TO FLY · HOLD STILL TO GUARD · FLICK TO DASH', sx / 2, hh - 22);
-      g.fillText('TAP TO RUSH · SWIPE TO SMASH', sx + (w - sx) / 2, hh - 22);
+      g.fillStyle = `rgba(230,236,255,${0.55 * this.hints})`;
+      g.fillText('PUSH TO FLY · HOLD STILL TO GUARD · FLICK TO DASH', (L + sx) / 2, base);
+      g.fillText('TAP TO RUSH · SWIPE TO SMASH', sx + (R - sx) / 2, base);
     }
+    // touch-downs: a ring opens where the thumb landed, the same frame (still, and only fading, with reduced motion)
+    const still = reducedMotion();
+    for (const c of this.contacts) {
+      c.age += dt;
+      const k = c.age / 0.24;
+      if (k >= 1) continue;
+      g.strokeStyle = `rgba(${c.col},${0.55 * (1 - k)})`;
+      g.lineWidth = 2;
+      g.beginPath(); g.arc(c.x, c.y, still ? 20 : 12 + 20 * (1 - (1 - k) ** 3), 0, Math.PI * 2); g.stroke();
+    }
+    this.contacts = this.contacts.filter((c) => c.age < 0.24);
+    if (this.demo) this.drawDemo(dt, w, hh, sx);
     // the body thumb
     const b = this.body;
     this.bodyFade += ((b.down_ ? 1 : 0) - this.bodyFade) * Math.min(1, dt * 14);
@@ -217,6 +378,42 @@ export class TouchControls {
     }
     this.ghosts = this.ghosts.filter((gh) => gh.t < 0.4);
     g.restore();
+  }
+
+  /** the drill's ghost thumb: it comes down, draws the gesture, lifts, rests, and goes again */
+  private drawDemo(dt: number, w: number, hh: number, sx: number): void {
+    const d = this.demo!, g = this.g;
+    this.demoT += dt * 1000;
+    const hold = d.hold ?? 0, period = 260 + d.ms + hold + 900;
+    const t = this.demoT % period;
+    const zx0 = d.zone === 'body' ? Math.max(this.inset.l, 24) : sx + 24, zx1 = d.zone === 'body' ? sx - 24 : w - Math.max(this.inset.r, 24);
+    const zy0 = hh * 0.12, zy1 = hh - Math.max(this.inset.b, 0) - hh * 0.08;
+    const at = (u: number): [number, number] => {
+      const n = d.path.length - 1;
+      if (n <= 0) return [zx0 + d.path[0][0] * (zx1 - zx0), zy0 + d.path[0][1] * (zy1 - zy0)];
+      const f = Math.min(n, Math.max(0, u * n)), i = Math.min(n - 1, Math.floor(f)), k = n ? f - i : 0;
+      const a = d.path[i], b = d.path[Math.min(n, i + 1)];
+      return [zx0 + (a[0] + (b[0] - a[0]) * k) * (zx1 - zx0), zy0 + (a[1] + (b[1] - a[1]) * k) * (zy1 - zy0)];
+    };
+    let alpha = 0, u = 0;
+    if (t < 260) { alpha = t / 260; u = 0; }
+    else if (t < 260 + d.ms) { alpha = 1; const v = (t - 260) / Math.max(1, d.ms); u = v * v * (3 - 2 * v); }
+    else if (t < 260 + d.ms + hold) { alpha = 1; u = 1; }
+    else { alpha = Math.max(0, 1 - (t - 260 - d.ms - hold) / 300); u = 1; }
+    if (alpha <= 0) return;
+    // the path it draws, faint, then the part already drawn, brighter
+    g.lineCap = 'round';
+    g.strokeStyle = 'rgba(230,236,255,0.10)'; g.lineWidth = 10;
+    g.beginPath(); for (let i = 0; i <= 24; i++) { const [x, y] = at(i / 24); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke();
+    if (u > 0 && d.path.length > 1) {
+      g.strokeStyle = `rgba(230,236,255,${0.55 * alpha})`; g.lineWidth = 6;
+      g.beginPath(); for (let i = 0; i <= 24; i++) { const [x, y] = at((i / 24) * u); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke();
+    }
+    const [x, y] = at(u);
+    g.fillStyle = `rgba(235,240,255,${0.28 * alpha})`;
+    g.beginPath(); g.ellipse(x, y, 17, 21, -0.4, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(255,255,255,${0.8 * alpha})`; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(x, y, 17, 21, -0.4, 0, Math.PI * 2); g.stroke();
   }
 
   private drawStroke(pts: Pt[], col: string, heavy: boolean, alpha: number, commit: number, charging: boolean): void {

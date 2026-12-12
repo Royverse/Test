@@ -475,3 +475,79 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .fs-tip { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 3vh); transform: translate(-50%, 10px); z-index: 20; max-width: 80vw; padding: 1vh 1.4vw; font: 500 clamp(10px, 3vh, 14px) system-ui, sans-serif; color: #eef; background: rgba(12,14,26,.82); border: 1px solid rgba(255,255,255,.16); border-radius: 8px; opacity: 0; transition: opacity .4s, transform .4s; pointer-events: auto; text-align: center; }
 .fs-tip.in { opacity: 1; transform: translate(-50%, 0); }
 .fs-tip b { color: #fff; }
+
+/* ---------------------------------------------------------------- the phone pass (docs/research/ui.md)
+   Touch targets, feedback on press, legibility over a bright scene, reduced motion, the first-steps drill. */
+:root { --safe-b: env(safe-area-inset-bottom, 0px); }
+/* the power buttons are hit-tested by the touch layer (TouchControls.buttons): never by the DOM, so a swipe that starts on
+   one stays a strike. Pressed, they sink and brighten at once; they fire as the thumb lifts. */
+.hud-bolt, .hud-bolt.on, .hud-pw, .hud-pw.on { pointer-events: none; }
+.hud-bolt.on.press, .hud-pw.on.press { transform: scale(.88); filter: brightness(1.45); transition: transform .06s, filter .06s; }
+.hud-bolt.on.press { box-shadow: 0 0 0 2.5px #fff, 0 0 46px rgba(190,235,255,1); }
+.hud-pw.on.press { box-shadow: 0 0 0 2.5px #fff, 0 0 28px rgba(190,170,255,1); }
+/* the pause button: drawn small, touched big (56 x 48: past WCAG 2.5.5's 44) */
+.hud-pause { min-width: 44px; }
+.hud-pause::before { content: ''; position: absolute; inset: -8px -6px; }
+/* training's trial buttons and the settings' switches: at least 40 px tall on the smallest phone */
+.hud-trial-btns button { min-height: 40px; }
+.seg button { min-height: 40px; }
+.level-pips button { width: 30px; height: 30px; }
+.level-pips { gap: 4px; }
+/* legibility over a bright sky or a flash: a tight dark halo round the letters (WCAG 1.4.3 counts a halo as the text's
+   background: white on it is about 19:1) under the coloured glow */
+.hud-callout, .hud-combo, .hud-adv { filter: drop-shadow(0 0 1.2px rgba(3,4,10,.95)) drop-shadow(0 1px 2px rgba(3,4,10,.6)); }
+.hud-grade b { filter: drop-shadow(0 0 1.2px rgba(3,4,10,.95)); }
+.hud-grade.t4 b { filter: drop-shadow(0 0 1.2px rgba(3,4,10,.95)) drop-shadow(0 0 14px #9fe0ff) drop-shadow(0 0 34px #9a7cff); }
+.hud-grade span, .hud-combo em { color: #c3c9e2; }
+/* the reads are the news of the fight: bigger than the other callouts, and each with its own mark besides its colour */
+.hud-callout.counter, .hud-callout.punish { font-size: clamp(14px, 5vh, 26px); }
+.hud-callout.counter::before { content: '◆ '; }
+.hud-callout.punish::before { content: '▲ '; }
+.hud-callout.perfect::before { content: '◇ '; }
+.fs-tip { bottom: calc(var(--safe-b) + 3vh); }
+.hud-coach { max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 8vw); white-space: normal; }
+
+/* the first-steps drill: one line at a time, a dot per step, SKIP always in reach */
+.drill { position: absolute; z-index: 4; top: calc(var(--safe-t) + 15vh); left: 50%; transform: translate(-50%, -6px); width: min(64vw, 560px); padding: 1.2vh 1.4vw 1.4vh;
+  display: none; flex-direction: column; gap: .8vh; opacity: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(8,10,24,.86), rgba(8,10,24,.7)); border: 1px solid rgba(255,255,255,.14); box-shadow: 0 10px 40px -12px rgba(0,0,0,.8);
+  transition: opacity .3s, transform .3s; }
+.drill.on { display: flex; opacity: 1; transform: translate(-50%, 0); }
+.drill-head { display: flex; align-items: center; gap: 1vw; }
+.drill-head > span { font-weight: 700; letter-spacing: .3em; font-size: clamp(9px, 2.5vh, 12px); color: #cbb8ff; }
+.drill-dots { display: flex; gap: 6px; flex: 1; }
+.drill-dots i { width: 8px; height: 8px; transform: rotate(45deg); border: 1.5px solid rgba(255,255,255,.4); transition: background .2s, border-color .2s; }
+.drill-dots i.now { border-color: #fff; box-shadow: 0 0 8px #9a7cff; }
+.drill-dots i.ok { background: #d9ccff; border-color: #fff; }
+.drill-skip { pointer-events: auto; position: relative; min-height: 40px; min-width: 64px; padding: 0 1em; font-weight: 700; letter-spacing: .2em; font-size: clamp(10px, 2.7vh, 13px); color: var(--mute); border: 1px solid rgba(255,255,255,.2); }
+.drill-skip::before { content: ''; position: absolute; inset: -6px; }
+.drill-say { margin: 0; font-family: system-ui, sans-serif; font-size: clamp(13px, 4vh, 18px); line-height: 1.35; color: var(--ink); }
+.drill-say b { font-family: 'Chakra Petch', sans-serif; letter-spacing: .2em; margin-right: .6em; color: #fff; text-shadow: 0 0 10px #9a7cff; }
+.drill-say.in { animation: rise .35s cubic-bezier(.2,.7,.2,1) both; }
+.drill-bar { height: 2px; background: rgba(255,255,255,.12); }
+.drill-bar i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, #8a6bff, #e3d8ff); transition: transform .12s linear; }
+.drill.tick { animation: drillTick .45s cubic-bezier(.2,1.4,.4,1); }
+@keyframes drillTick { 0% { box-shadow: 0 0 0 0 rgba(217,204,255,.9), 0 10px 40px -12px rgba(0,0,0,.8); } 100% { box-shadow: 0 0 0 14px rgba(217,204,255,0), 0 10px 40px -12px rgba(0,0,0,.8); } }
+.drill.done { border-color: rgba(255,233,168,.6); }
+.drill.done .drill-say b { color: #ffe9a8; text-shadow: 0 0 12px #ffd06a; }
+.drill.done .drill-skip { visibility: hidden; }
+.how .basics { position: absolute; top: calc(var(--safe-t) + 4vh); left: calc(var(--safe-l) + 4vw); margin: 0; width: auto; flex: none; padding: 1.2vh 1.4em; min-width: 0; }
+
+/* reduced motion: the news still arrives, as a fade where it would fly, scale or blur (MDN: don't just remove feedback);
+   the loops that pulse or flicker hold still. Before this, a COUNTER, a combo count and a grade never showed at all here:
+   their .01 s animations ended on their last keyframe, opacity 0. */
+@media (prefers-reduced-motion: reduce) {
+  .hud-combo.in, .hud-callout.in { animation: rmShow 1.3s linear forwards; }
+  .hud-grade.in { animation: rmShow 1.9s linear forwards; }
+  .hud-grade.t4.in { animation-duration: 2.6s; }
+  .hud-ann.in { animation: rmIn .2s linear forwards; }
+  .hud-ann.out { animation: rmOut .2s linear forwards; }
+  .hud-coach, .drill, .fs-tip { transition: opacity .25s; transform: translate(-50%, 0); }
+  .hud-bolt.on, .hud-pw.burst, .hud-light.full .hud-light-tag, .hud-light.full b i, .hud-fill.low, .hud-timer.low,
+  .hud-guard.broken i, .sky-clash b, .rotate .phone, .hud-light b.pop, .drill.tick, .drill-say.in { animation: none; }
+  .hud-bolt, .hud-pw { transition: opacity .18s; }
+  .hud-side, .hud-side.p2 { transform: none; }
+}
+@keyframes rmShow { 0% { opacity: 0; } 8% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes rmIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rmOut { from { opacity: 1; } to { opacity: 0; } }
