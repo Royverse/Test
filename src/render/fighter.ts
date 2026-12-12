@@ -557,19 +557,29 @@ export class FighterView {
    *  of every transition the animator doesn't blend itself. A foot measured from the hip and one placed in the
    *  model are different spaces: when a foot switches between them its springs start again where it is. */
   private ends: { x: Float32Array; v: Float32Array; hip: boolean[] } | null = null;
+  // (the channel lists are kept, not rebuilt each frame: this runs every frame for every fighter, and a frame's
+  // garbage is a collector's pause a few seconds later)
+  private endCh: THREE.Vector3[] = [];
+  private endAng: Euler3[] = [];
+  private endHips: boolean[] = [false, false, false, false, false];
+  private endRead(k: number, NP: number): number {
+    return k < NP ? this.endCh[(k / 3) | 0].getComponent(k % 3) : this.endAng[((k - NP) / 3) | 0][(k - NP) % 3];
+  }
+  private endWrite(k: number, NP: number, x: number): void {
+    if (k < NP) this.endCh[(k / 3) | 0].setComponent(k % 3, x); else this.endAng[((k - NP) / 3) | 0][(k - NP) % 3] = x;
+  }
   private smoothEnds(pose: Pose, dt: number): void {
     // positions: the hands, the feet, the hips joint; angles: the torso's bends (which carry the shoulders, and with
     // them the elbows: unfiltered, a torso snapping round threw the elbows further than any hand moved)
-    const ch: THREE.Vector3[] = [pose.wristL, pose.wristR, pose.ankleL, pose.ankleR, pose.root];
-    const ang: Euler3[] = [pose.hips, pose.spine, pose.chest, pose.neck, pose.head, pose.clavL, pose.clavR];
-    const hips = [false, false, pose.ankleHipL, pose.ankleHipR, false];
+    const ch = this.endCh, ang = this.endAng, hips = this.endHips;
+    ch.length = 0; ch.push(pose.wristL, pose.wristR, pose.ankleL, pose.ankleR, pose.root);
+    ang.length = 0; ang.push(pose.hips, pose.spine, pose.chest, pose.neck, pose.head, pose.clavL, pose.clavR);
+    hips[2] = pose.ankleHipL; hips[3] = pose.ankleHipR;
     const NP = ch.length * 3, N = NP + ang.length * 3;
-    const read = (k: number): number => (k < NP ? ch[Math.floor(k / 3)].getComponent(k % 3) : ang[Math.floor((k - NP) / 3)][(k - NP) % 3]);
-    const write = (k: number, x: number): void => { if (k < NP) ch[Math.floor(k / 3)].setComponent(k % 3, x); else ang[Math.floor((k - NP) / 3)][(k - NP) % 3] = x; };
     if (!this.ends || dt > 0.25) {
       // two stages per channel: x[0..N) the first spring, x[N..2N) the second
       this.ends = { x: new Float32Array(N * 2), v: new Float32Array(N * 2), hip: hips.slice() };
-      for (let k = 0; k < N; k++) this.ends.x[k] = this.ends.x[N + k] = read(k);
+      for (let k = 0; k < N; k++) this.ends.x[k] = this.ends.x[N + k] = this.endRead(k, NP);
       return;
     }
     const E = this.ends;
@@ -578,20 +588,20 @@ export class FighterView {
       const c = k < NP ? Math.floor(k / 3) : -1;
       if (c >= 0 && hips[c] !== E.hip[c]) {
         if (k % 3 === 2) E.hip[c] = hips[c];
-        E.x[k] = E.x[N + k] = read(k); E.v[k] = E.v[N + k] = 0;
+        E.x[k] = E.x[N + k] = this.endRead(k, NP); E.v[k] = E.v[N + k] = 0;
         continue;
       }
-      let goal = read(k);
+      let goal = this.endRead(k, NP);
       // an angle takes the short way round from where its spring is
       if (k >= NP) goal = E.x[N + k] + (((goal - E.x[N + k]) % TAU) + TAU * 1.5) % TAU - TAU / 2;
-      for (const st of [0, N]) {
+      for (let st = 0; st <= N; st += N) {
         const i = st + k;
         const j0 = E.x[i] - goal, j1 = E.v[i] + j0 * y;
         E.x[i] = e * (j0 + j1 * dt) + goal;
         E.v[i] = e * (E.v[i] - j1 * y * dt);
         goal = E.x[i];
       }
-      write(k, goal);
+      this.endWrite(k, NP, goal);
     }
   }
 

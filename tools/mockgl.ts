@@ -12,6 +12,7 @@ export function mockGL(sources: { type: 'vert' | 'frag'; src: string }[]): WebGL
     if (n === 'VERSION') return 'WebGL 2.0';
     if (n === 'SHADING_LANGUAGE_VERSION') return 'WebGL GLSL ES 3.00';
     if (n === 'SCISSOR_BOX' || n === 'VIEWPORT') return new Int32Array([0, 0, 1024, 1024]);
+    if (n === 'MAX_VERTEX_ATTRIBS') return 16;
     if (n.startsWith('MAX_')) return 4096;
     if (n === 'ALIASED_LINE_WIDTH_RANGE') return new Float32Array([1, 1]);
     return 0;
@@ -19,7 +20,8 @@ export function mockGL(sources: { type: 'vert' | 'frag'; src: string }[]): WebGL
   const fns: Record<string, (...a: unknown[]) => unknown> = {
     getContextAttributes: () => ({ alpha: true, antialias: true, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'default', failIfMajorPerformanceCaveat: false, xrCompatible: false }),
     getParameter: (p) => param(p as number),
-    getExtension: () => ({}),
+    // (no multisampled-render-to-texture: three would call its entry points; plain MSAA renderbuffers it can mock)
+    getExtension: (n) => (/multisampled_render_to_texture/i.test(String(n)) ? null : {}),
     getSupportedExtensions: () => [],
     getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
     createShader: (t) => { const s = {}; shaders.set(s, { type: t === VERT ? 'vert' : 'frag', src: '' }); return s; },
@@ -41,6 +43,8 @@ export function mockGL(sources: { type: 'vert' | 'frag'; src: string }[]): WebGL
   const gl = new Proxy({} as Record<string, unknown>, {
     get(_t, k: string) {
       if (k in fns) return fns[k];
+      const c = consts.get(k);
+      if (c !== undefined) return c;
       if (/^[A-Z0-9_]+$/.test(k)) {
         if (!consts.has(k)) { consts.set(k, next); names.set(next, k); if (k === 'VERTEX_SHADER') VERT = next; next++; }
         return consts.get(k);
@@ -48,7 +52,10 @@ export function mockGL(sources: { type: 'vert' | 'frag'; src: string }[]): WebGL
       if (k === 'canvas') return null;
       if (k === 'drawingBufferWidth' || k === 'drawingBufferHeight') return 1024;
       if (k === 'then') return undefined;
-      return () => ({});
+      // one function per name, made once: a fresh closure per access would put the mock's own garbage in the
+      // allocation counts the frame bench takes
+      // (create* hand back a fresh handle; every other call returns nothing, as the real ones do)
+      return (fns[k] = k.startsWith('create') || k.startsWith('fenceSync') ? () => ({}) : () => undefined);
     },
   });
   void (gl as unknown as Record<string, number>).VERTEX_SHADER;

@@ -45,6 +45,10 @@ const sanitize = (n: string) => THREE.PropertyBinding.sanitizeNodeName(n);
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e3 = new THREE.Vector3(), _w3 = new THREE.Vector3();
 
+// (scratch for the solver: it runs for every fighter every frame, so nothing in it allocates)
+const _z0 = new THREE.Vector3(), _z1 = new THREE.Vector3(), _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4(), _rc = new THREE.Vector3();
+const _dir0 = new THREE.Vector3(), _fd = new THREE.Vector3(), _ax = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
+
 function qEuler(e: Euler3, out: THREE.Quaternion): THREE.Quaternion {
   _e.set(e[0], e[1], e[2], 'YXZ');
   return out.setFromEuler(_e);
@@ -54,14 +58,14 @@ function qEuler(e: Euler3, out: THREE.Quaternion): THREE.Quaternion {
 function alignFrame(dir0: V3, ref0: V3, dir1: V3, ref1: V3, out: THREE.Quaternion): THREE.Quaternion {
   const x0 = _a.copy(dir0).normalize();
   const y0 = _b.copy(ref0).addScaledVector(x0, -ref0.dot(x0)).normalize();
-  const z0 = new THREE.Vector3().crossVectors(x0, y0);
+  const z0 = _z0.crossVectors(x0, y0);
   const x1 = _c.copy(dir1).normalize();
   const y1 = _d.copy(ref1).addScaledVector(x1, -ref1.dot(x1));
   if (y1.lengthSq() < 1e-8) y1.copy(y0).addScaledVector(x1, -y0.dot(x1));
   y1.normalize();
-  const z1 = new THREE.Vector3().crossVectors(x1, y1);
-  const m0 = new THREE.Matrix4().makeBasis(x0, y0, z0);
-  const m1 = new THREE.Matrix4().makeBasis(x1, y1, z1);
+  const z1 = _z1.crossVectors(x1, y1);
+  const m0 = _m0.makeBasis(x0, y0, z0);
+  const m1 = _m1.makeBasis(x1, y1, z1);
   _m.copy(m1).multiply(m0.transpose());
   return out.setFromRotationMatrix(_m);
 }
@@ -77,7 +81,7 @@ function limbFrame(dir0: V3, ref0: V3, a: V3, mid: V3, end: V3, pole: V3, out: T
   const d1 = _bd.subVectors(mid, a).normalize();
   // the shortest swing, and where it takes the reference
   _sw.setFromUnitVectors(_a.copy(dir0).normalize(), d1);
-  _r0.copy(ref0).applyQuaternion(_sw).addScaledVector(d1, -ref0.clone().applyQuaternion(_sw).dot(d1)).normalize();
+  _r0.copy(ref0).applyQuaternion(_sw).addScaledVector(d1, -_rc.copy(ref0).applyQuaternion(_sw).dot(d1)).normalize();
   // the bend's own direction: the middle joint off the line from the root to the end
   const line = _pp.subVectors(end, a);
   const ll = line.length();
@@ -189,6 +193,27 @@ export function measureTorso(mesh: THREE.SkinnedMesh, toModel: THREE.Matrix4, lo
 const TORSO_MARGIN = 0.05; // the wrist joint to the skin of a fist or a forearm, and a little air
 const _iq = new THREE.Quaternion(), _l = new THREE.Vector3(), _wc = [new THREE.Vector3(), new THREE.Vector3()];
 
+/** every name the solver looks up for one side, made once (a template string per lookup is a string per frame) */
+function sideKeys(s: 'L' | 'R') {
+  return {
+    s, clav: `clav${s}`, clavJ: `clav.${s}`, shoulder: `shoulder.${s}`, hip: `hip.${s}`, elbow: `elbow.${s}`, wrist: `wrist.${s}`,
+    knee: `knee.${s}`, ankle: `ankle.${s}`, toe: `toe.${s}`, toeTip: `toeTip.${s}`, handTip: `handTip.${s}`, forearm: `forearm.${s}`,
+    hand: `hand.${s}`, shin: `shin.${s}`, foot: `foot.${s}`, upperLen: `upper${s}`, foreLen: `fore${s}`, thighLen: `thigh${s}`, shinLen: `shin${s}`,
+    upper: `upper${s}` as DQ, fore: `fore${s}` as DQ, handQ: `hand${s}` as DQ, thigh: `thigh${s}` as DQ, shinQ: `shin${s}` as DQ, footQ: `foot${s}` as DQ, clavQ: `clav${s}` as DQ,
+  };
+}
+const SIDES = [sideKeys('L'), sideKeys('R')];
+const DQ_KEYS = ['hips', 'spine', 'chest', 'neck', 'head', 'clavL', 'clavR', 'upperL', 'upperR', 'foreL', 'foreR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'] as const;
+type DQ = typeof DQ_KEYS[number];
+/** which of the solver's turns drives each bone (the rest follow the chest) */
+const BONE_DQ: Record<string, DQ> = {
+  hips: 'hips', spine: 'spine', chest: 'chest', neck: 'neck', head: 'head',
+  'shoulder.L': 'clavL', 'shoulder.R': 'clavR', 'upperarm.L': 'upperL', 'upperarm.R': 'upperR',
+  'forearm.L': 'foreL', 'forearm.R': 'foreR', 'hand.L': 'handL', 'hand.R': 'handR',
+  'thigh.L': 'thighL', 'thigh.R': 'thighR', 'shin.L': 'shinL', 'shin.R': 'shinR',
+  'foot.L': 'footL', 'foot.R': 'footR', 'toe.L': 'footL', 'toe.R': 'footR',
+};
+
 export class Rig {
   bones = new Map<string, THREE.Bone>();
   restQ = new Map<string, THREE.Quaternion>(); // model space
@@ -200,6 +225,10 @@ export class Rig {
   /** posed joint positions (model space), for effects that need them (trails, ribbon, tells) */
   P: Record<string, THREE.Vector3> = {};
   private Q = new Map<string, THREE.Quaternion>();
+  /** the solver's turns, one quaternion each, kept between frames */
+  private dq = Object.fromEntries(DQ_KEYS.map((k) => [k, new THREE.Quaternion()])) as Record<DQ, THREE.Quaternion>;
+  /** the bones in parent-first order, with what each needs, looked up once */
+  private boneList: { b: THREE.Bone; q: THREE.Quaternion; rest: THREE.Quaternion; parentQ: THREE.Quaternion | null; dq: THREE.Quaternion }[] = [];
 
   /** each limb's bend side last frame (elbows L, R, knees L, R): ik2 holds it where the pole can't decide */
   bend = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -231,7 +260,13 @@ export class Rig {
       upperL: L('shoulder.L', 'elbow.L'), foreL: L('elbow.L', 'wrist.L'), upperR: L('shoulder.R', 'elbow.R'), foreR: L('elbow.R', 'wrist.R'),
       thighL: L('hip.L', 'knee.L'), shinL: L('knee.L', 'ankle.L'), thighR: L('hip.R', 'knee.R'), shinR: L('knee.R', 'ankle.R'),
     };
+    for (const [name, b] of this.bones) {
+      const parent = this.parent.get(name);
+      this.boneList.push({ b, q: this.Q.get(name)!, rest: this.restQ.get(name)!, parentQ: parent ? this.Q.get(parent)! : null, dq: this.dq[BONE_DQ[name] ?? 'chest'] });
+    }
   }
+
+  private off(child: string, parentJ: string, delta: THREE.Quaternion, out: V3): V3 { return out.copy(this.J[child]).sub(this.J[parentJ]).applyQuaternion(delta); }
 
   private dir(a: string, b: string, out: V3): V3 { return out.subVectors(this.J[b], this.J[a]).normalize(); }
 
@@ -276,77 +311,67 @@ export class Rig {
 
   /** Solve a pose onto the bones. */
   apply(p: Pose): void {
-    const J = this.J, P = this.P, Q = this.Q, R = this.restQ;
-    const dq: Record<string, THREE.Quaternion> = {};
-    const off = (child: string, parentJ: string, delta: THREE.Quaternion, out: V3) => out.copy(J[child]).sub(J[parentJ]).applyQuaternion(delta);
+    const P = this.P, dq = this.dq;
     // torso: each bone's delta is its parent's times its own bend
-    dq.hips = qEuler(p.hips, new THREE.Quaternion());
-    dq.spine = qEuler(p.spine, new THREE.Quaternion()).premultiply(dq.hips);
-    dq.chest = qEuler(p.chest, new THREE.Quaternion()).premultiply(dq.spine);
-    dq.neck = qEuler(p.neck, new THREE.Quaternion()).premultiply(dq.chest);
-    dq.head = qEuler(p.head, new THREE.Quaternion()).premultiply(dq.neck);
+    qEuler(p.hips, dq.hips);
+    qEuler(p.spine, dq.spine).premultiply(dq.hips);
+    qEuler(p.chest, dq.chest).premultiply(dq.spine);
+    qEuler(p.neck, dq.neck).premultiply(dq.chest);
+    qEuler(p.head, dq.head).premultiply(dq.neck);
     P.root.copy(p.root);
-    P.spine.copy(P.root).add(off('spine', 'root', dq.hips, _c));
-    P.chest.copy(P.spine).add(off('chest', 'spine', dq.spine, _c));
-    P.neck.copy(P.chest).add(off('neck', 'chest', dq.chest, _c));
-    P.head.copy(P.neck).add(off('head', 'neck', dq.neck, _c));
-    P.headTop.copy(P.head).add(off('headTop', 'head', dq.head, _c));
-    for (const s of ['L', 'R'] as const) {
-      dq[`clav${s}`] = qEuler(s === 'L' ? p.clavL : p.clavR, new THREE.Quaternion()).premultiply(dq.chest);
-      P[`clav.${s}`].copy(P.chest).add(off(`clav.${s}`, 'chest', dq.chest, _c));
-      P[`shoulder.${s}`].copy(P[`clav.${s}`]).add(off(`shoulder.${s}`, `clav.${s}`, dq[`clav${s}`], _c));
-      P[`hip.${s}`].copy(P.root).add(off(`hip.${s}`, 'root', dq.hips, _c));
+    P.spine.copy(P.root).add(this.off('spine', 'root', dq.hips, _c));
+    P.chest.copy(P.spine).add(this.off('chest', 'spine', dq.spine, _c));
+    P.neck.copy(P.chest).add(this.off('neck', 'chest', dq.chest, _c));
+    P.head.copy(P.neck).add(this.off('head', 'neck', dq.neck, _c));
+    P.headTop.copy(P.head).add(this.off('headTop', 'head', dq.head, _c));
+    for (let si = 0; si < 2; si++) {
+      const k = SIDES[si], left = si === 0;
+      qEuler(left ? p.clavL : p.clavR, dq[k.clavQ]).premultiply(dq.chest);
+      P[k.clavJ].copy(P.chest).add(this.off(k.clavJ, 'chest', dq.chest, _c));
+      P[k.shoulder].copy(P[k.clavJ]).add(this.off(k.shoulder, k.clavJ, dq[k.clavQ], _c));
+      P[k.hip].copy(P.root).add(this.off(k.hip, 'root', dq.hips, _c));
       // arm
-      let wT = s === 'L' ? p.wristL : p.wristR;
-      if (this.torso) wT = this.clearTorso(wT, s === 'L' ? 1 : -1, dq, _wc[s === 'L' ? 0 : 1]);
-      const eP = s === 'L' ? p.elbowL : p.elbowR;
-      const rch = s === 'L' ? p.reach.armL : p.reach.armR;
+      let wT = left ? p.wristL : p.wristR;
+      if (this.torso) wT = this.clearTorso(wT, left ? 1 : -1, dq, _wc[si]);
+      const eP = left ? p.elbowL : p.elbowR;
+      const rch = left ? p.reach.armL : p.reach.armR;
       if (rch < 0.999) {
-        const maxD = (this.len[`upper${s}`] + this.len[`fore${s}`]) * rch, sh = P[`shoulder.${s}`];
+        const maxD = (this.len[k.upperLen] + this.len[k.foreLen]) * rch, sh = P[k.shoulder];
         const d = sh.distanceTo(wT);
         if (d > maxD) wT = _w3.subVectors(wT, sh).multiplyScalar(maxD / d).add(sh);
       }
-      const sa = this.stretchFor(P[`shoulder.${s}`], wT, this.len[`upper${s}`] + this.len[`fore${s}`], s === 'L' ? p.stretch.armL : p.stretch.armR);
-      this.setStretch(`forearm.${s}`, `hand.${s}`, sa);
-      ik2(P[`shoulder.${s}`], wT, this.len[`upper${s}`] * sa, this.len[`fore${s}`] * sa, eP, P[`elbow.${s}`], P[`wrist.${s}`], this.bend[s === 'L' ? 0 : 1]);
+      const sa = this.stretchFor(P[k.shoulder], wT, this.len[k.upperLen] + this.len[k.foreLen], left ? p.stretch.armL : p.stretch.armR);
+      this.setStretch(k.forearm, k.hand, sa);
+      ik2(P[k.shoulder], wT, this.len[k.upperLen] * sa, this.len[k.foreLen] * sa, eP, P[k.elbow], P[k.wrist], this.bend[si]);
       // the upper arm turns so its rest hinge (the elbow's back, -Z) faces the way the elbow now points; the forearm is
       // the upper arm's turn and then a pure hinge at the elbow, so the two never twist against each other (a twist
       // between two bones that share skinned vertices pinches the joint to a neck: the "candy wrapper")
-      dq[`upper${s}`] = limbFrame(this.dir(`shoulder.${s}`, `elbow.${s}`, new THREE.Vector3()), _REF_ARM, P[`shoulder.${s}`], P[`elbow.${s}`], P[`wrist.${s}`], eP, new THREE.Quaternion());
-      dq[`fore${s}`] = hingeFrom(dq[`upper${s}`], this.dir(`elbow.${s}`, `wrist.${s}`, new THREE.Vector3()), _wd.subVectors(P[`wrist.${s}`], P[`elbow.${s}`]), new THREE.Quaternion());
-      const hb = s === 'L' ? p.handL : p.handR;
-      const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(dq[`fore${s}`]);
-      dq[`hand${s}`] = new THREE.Quaternion().setFromAxisAngle(axis, hb).multiply(dq[`fore${s}`]);
-      P[`handTip.${s}`].copy(P[`wrist.${s}`]).add(off(`handTip.${s}`, `wrist.${s}`, dq[`hand${s}`], _c));
+      limbFrame(this.dir(k.shoulder, k.elbow, _dir0), _REF_ARM, P[k.shoulder], P[k.elbow], P[k.wrist], eP, dq[k.upper]);
+      hingeFrom(dq[k.upper], this.dir(k.elbow, k.wrist, _dir0), _wd.subVectors(P[k.wrist], P[k.elbow]), dq[k.fore]);
+      const hb = left ? p.handL : p.handR;
+      const axis = _ax.set(1, 0, 0).applyQuaternion(dq[k.fore]);
+      dq[k.handQ].setFromAxisAngle(axis, hb).multiply(dq[k.fore]);
+      P[k.handTip].copy(P[k.wrist]).add(this.off(k.handTip, k.wrist, dq[k.handQ], _c));
       // leg
-      const aT = _e3.copy(s === 'L' ? p.ankleL : p.ankleR), kP = s === 'L' ? p.kneeL : p.kneeR;
-      if (s === 'L' ? p.ankleHipL : p.ankleHipR) aT.add(P[`hip.${s}`]);
-      const sl = this.stretchFor(P[`hip.${s}`], aT, this.len[`thigh${s}`] + this.len[`shin${s}`], s === 'L' ? p.stretch.legL : p.stretch.legR);
-      this.setStretch(`shin.${s}`, `foot.${s}`, sl);
-      ik2(P[`hip.${s}`], aT, this.len[`thigh${s}`] * sl, this.len[`shin${s}`] * sl, kP, P[`knee.${s}`], P[`ankle.${s}`], this.bend[s === 'L' ? 2 : 3]);
-      dq[`thigh${s}`] = limbFrame(this.dir(`hip.${s}`, `knee.${s}`, new THREE.Vector3()), _REF_LEG, P[`hip.${s}`], P[`knee.${s}`], P[`ankle.${s}`], kP, new THREE.Quaternion());
-      dq[`shin${s}`] = hingeFrom(dq[`thigh${s}`], this.dir(`knee.${s}`, `ankle.${s}`, new THREE.Vector3()), _wd.subVectors(P[`ankle.${s}`], P[`knee.${s}`]), new THREE.Quaternion());
-      const [fy, fp] = s === 'L' ? p.footL : p.footR;
-      const fd = new THREE.Vector3(Math.sin(fy) * Math.cos(fp), -Math.sin(fp), Math.cos(fy) * Math.cos(fp));
-      dq[`foot${s}`] = alignFrame(this.dir(`ankle.${s}`, `toe.${s}`, new THREE.Vector3()), new THREE.Vector3(0, 1, 0), fd, new THREE.Vector3(0, 1, 0), new THREE.Quaternion());
-      P[`toe.${s}`].copy(P[`ankle.${s}`]).add(off(`toe.${s}`, `ankle.${s}`, dq[`foot${s}`], _c));
-      P[`toeTip.${s}`].copy(P[`toe.${s}`]).add(off(`toeTip.${s}`, `toe.${s}`, dq[`foot${s}`], _c));
+      const aT = _e3.copy(left ? p.ankleL : p.ankleR), kP = left ? p.kneeL : p.kneeR;
+      if (left ? p.ankleHipL : p.ankleHipR) aT.add(P[k.hip]);
+      const sl = this.stretchFor(P[k.hip], aT, this.len[k.thighLen] + this.len[k.shinLen], left ? p.stretch.legL : p.stretch.legR);
+      this.setStretch(k.shin, k.foot, sl);
+      ik2(P[k.hip], aT, this.len[k.thighLen] * sl, this.len[k.shinLen] * sl, kP, P[k.knee], P[k.ankle], this.bend[si + 2]);
+      limbFrame(this.dir(k.hip, k.knee, _dir0), _REF_LEG, P[k.hip], P[k.knee], P[k.ankle], kP, dq[k.thigh]);
+      hingeFrom(dq[k.thigh], this.dir(k.knee, k.ankle, _dir0), _wd.subVectors(P[k.ankle], P[k.knee]), dq[k.shinQ]);
+      const foot = left ? p.footL : p.footR, fy = foot[0], fp = foot[1];
+      const fd = _fd.set(Math.sin(fy) * Math.cos(fp), -Math.sin(fp), Math.cos(fy) * Math.cos(fp));
+      alignFrame(this.dir(k.ankle, k.toe, _dir0), _UP, fd, _UP, dq[k.footQ]);
+      P[k.toe].copy(P[k.ankle]).add(this.off(k.toe, k.ankle, dq[k.footQ], _c));
+      P[k.toeTip].copy(P[k.toe]).add(this.off(k.toeTip, k.toe, dq[k.footQ], _c));
     }
-    const map: Record<string, THREE.Quaternion> = {
-      hips: dq.hips, spine: dq.spine, chest: dq.chest, neck: dq.neck, head: dq.head,
-      'shoulder.L': dq.clavL, 'shoulder.R': dq.clavR, 'upperarm.L': dq.upperL, 'upperarm.R': dq.upperR,
-      'forearm.L': dq.foreL, 'forearm.R': dq.foreR, 'hand.L': dq.handL, 'hand.R': dq.handR,
-      'thigh.L': dq.thighL, 'thigh.R': dq.thighR, 'shin.L': dq.shinL, 'shin.R': dq.shinR,
-      'foot.L': dq.footL, 'foot.R': dq.footR, 'toe.L': dq.footL, 'toe.R': dq.footR,
-    };
-    for (const [name, b] of this.bones) {
-      const q = Q.get(name)!;
-      q.copy(map[name] || dq.chest).multiply(R.get(name)!);
-      const parent = this.parent.get(name);
-      if (parent) b.quaternion.copy(_q.copy(Q.get(parent)!).invert().multiply(q));
-      else b.quaternion.copy(q);
+    for (const e of this.boneList) {
+      e.q.copy(e.dq).multiply(e.rest);
+      if (e.parentQ) e.b.quaternion.copy(_q.copy(e.parentQ).invert().multiply(e.q));
+      else e.b.quaternion.copy(e.q);
     }
-    this.bones.get('hips')!.position.copy(this.hipsRestLocal).add(_c.subVectors(p.root, J.root));
+    this.bones.get('hips')!.position.copy(this.hipsRestLocal).add(_c.subVectors(p.root, this.J.root));
   }
 }
 
