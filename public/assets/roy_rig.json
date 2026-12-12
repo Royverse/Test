@@ -1,0 +1,262 @@
+{
+ "joints": {
+  "root": [
+   0,
+   0.66,
+   -0.0
+  ],
+  "spine": [
+   0,
+   0.9,
+   -0.0
+  ],
+  "chest": [
+   0,
+   1.15,
+   -0.01
+  ],
+  "neck": [
+   0,
+   1.385,
+   -0.03
+  ],
+  "head": [
+   0,
+   1.445,
+   -0.015
+  ],
+  "headTop": [
+   0,
+   1.75,
+   -0.0
+  ],
+  "clav.L": [
+   0.05,
+   1.37,
+   -0.03
+  ],
+  "shoulder.L": [
+   0.255,
+   1.3,
+   -0.02
+  ],
+  "elbow.L": [
+   0.43854,
+   1.03787,
+   -0.03
+  ],
+  "wrist.L": [
+   0.58194,
+   0.83308,
+   -0.01
+  ],
+  "handTip.L": [
+   0.69092,
+   0.67744,
+   -0.0
+  ],
+  "hip.L": [
+   0.128,
+   0.64,
+   -0.0
+  ],
+  "knee.L": [
+   0.15,
+   0.35,
+   -0.021
+  ],
+  "ankle.L": [
+   0.158,
+   0.095,
+   -0.04
+  ],
+  "toe.L": [
+   0.18,
+   0.03,
+   0.09
+  ],
+  "toeTip.L": [
+   0.186,
+   0.025,
+   0.2
+  ],
+  "clav.R": [
+   -0.05,
+   1.37,
+   -0.03
+  ],
+  "shoulder.R": [
+   -0.255,
+   1.3,
+   -0.02
+  ],
+  "elbow.R": [
+   -0.43854,
+   1.03787,
+   -0.03
+  ],
+  "wrist.R": [
+   -0.58194,
+   0.83308,
+   -0.01
+  ],
+  "handTip.R": [
+   -0.69092,
+   0.67744,
+   -0.0
+  ],
+  "hip.R": [
+   -0.128,
+   0.64,
+   -0.0
+  ],
+  "knee.R": [
+   -0.15,
+   0.35,
+   -0.021
+  ],
+  "ankle.R": [
+   -0.158,
+   0.095,
+   -0.04
+  ],
+  "toe.R": [
+   -0.18,
+   0.03,
+   0.09
+  ],
+  "toeTip.R": [
+   -0.186,
+   0.025,
+   0.2
+  ]
+ },
+ "bones": [
+  [
+   "hips",
+   "root",
+   "spine",
+   null
+  ],
+  [
+   "spine",
+   "spine",
+   "chest",
+   "hips"
+  ],
+  [
+   "chest",
+   "chest",
+   "neck",
+   "spine"
+  ],
+  [
+   "neck",
+   "neck",
+   "head",
+   "chest"
+  ],
+  [
+   "head",
+   "head",
+   "headTop",
+   "neck"
+  ],
+  [
+   "shoulder.L",
+   "clav.L",
+   "shoulder.L",
+   "chest"
+  ],
+  [
+   "upperarm.L",
+   "shoulder.L",
+   "elbow.L",
+   "shoulder.L"
+  ],
+  [
+   "forearm.L",
+   "elbow.L",
+   "wrist.L",
+   "upperarm.L"
+  ],
+  [
+   "hand.L",
+   "wrist.L",
+   "handTip.L",
+   "forearm.L"
+  ],
+  [
+   "thigh.L",
+   "hip.L",
+   "knee.L",
+   "hips"
+  ],
+  [
+   "shin.L",
+   "knee.L",
+   "ankle.L",
+   "thigh.L"
+  ],
+  [
+   "foot.L",
+   "ankle.L",
+   "toe.L",
+   "shin.L"
+  ],
+  [
+   "toe.L",
+   "toe.L",
+   "toeTip.L",
+   "foot.L"
+  ],
+  [
+   "shoulder.R",
+   "clav.R",
+   "shoulder.R",
+   "chest"
+  ],
+  [
+   "upperarm.R",
+   "shoulder.R",
+   "elbow.R",
+   "shoulder.R"
+  ],
+  [
+   "forearm.R",
+   "elbow.R",
+   "wrist.R",
+   "upperarm.R"
+  ],
+  [
+   "hand.R",
+   "wrist.R",
+   "handTip.R",
+   "forearm.R"
+  ],
+  [
+   "thigh.R",
+   "hip.R",
+   "knee.R",
+   "hips"
+  ],
+  [
+   "shin.R",
+   "knee.R",
+   "ankle.R",
+   "thigh.R"
+  ],
+  [
+   "foot.R",
+   "ankle.R",
+   "toe.R",
+   "shin.R"
+  ],
+  [
+   "toe.R",
+   "toe.R",
+   "toeTip.R",
+   "foot.R"
+  ]
+ ]
+}

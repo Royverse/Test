@@ -1,0 +1,70 @@
+{
+  "built": "2026-12-10",
+  "quick": false,
+  "ranges": {
+    "lightmap": 6,
+    "backdrop": 4
+  },
+  "files": {
+    "vela.glb": {
+      "tris": 14000,
+      "meshes": {
+        "torso.001": 14000
+      },
+      "bytes": 1622768
+    },
+    "arena.glb": {
+      "tris": 10436,
+      "meshes": {
+        "Cube": 7292,
+        "Sphere": 120,
+        "Sphere.001": 120,
+        "Sphere.002": 120,
+        "chev0": 32,
+        "chev1": 32,
+        "chev2": 32,
+        "chev3": 32,
+        "door_light": 16,
+        "duel_line1": 16,
+        "duel_line-1": 16,
+        "duel_ring0": 288,
+        "duel_ring1": 288,
+        "duel_ring2": 288,
+        "duel_ring3": 288,
+        "edge1": 16,
+        "edge-1": 16,
+        "sign_bolt": 48,
+        "sign_ring": 640,
+        "sign_ring_inner": 640,
+        "sign_tick0": 16,
+        "sign_tick1": 16,
+        "sign_tick2": 16,
+        "sign_tick3": 16,
+        "sign_tick4": 16,
+        "sign_tick5": 16
+      },
+      "bytes": 2842996
+    },
+    "backdrop.webp": {
+      "bytes": 200200
+    },
+    "env.hdr": {
+      "bytes": 1394126
+    },
+    "keyart.webp": {
+      "bytes": 53592
+    },
+    "roy.glb": {
+      "tris": 14835,
+      "meshes": {
+        "torso.001": 13325,
+        "RoyEyeLLow": 396,
+        "RoyEyeRLow": 396,
+        "rim1.001": 600,
+        "lens1.001": 118
+      },
+      "bytes": 3046872
+    }
+  },
+  "totalBytes": 9160554
+}
