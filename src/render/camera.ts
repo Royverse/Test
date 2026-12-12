@@ -65,7 +65,9 @@ export class FightCam {
     this.cam.updateProjectionMatrix();
   }
 
-  shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount); }
+  /** with the system's reduced-motion setting on, shake and punch-ins run at 40% (WCAG 2.3.3; the ui research) */
+  calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.4 : 1;
+  shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount * this.calm); }
   /** a blow's direction in the world: the shake leans along it as the camera sees it */
   private lean(dir: THREE.Vector3 | undefined): void {
     if (!dir) return;
@@ -80,7 +82,7 @@ export class FightCam {
   private joltO = new THREE.Vector3();
   private joltV = new THREE.Vector3();
   impact(at: THREE.Vector3, power: number, dir?: THREE.Vector3): void {
-    this.punch = Math.max(this.punch, Math.min(1.2, power)); this.punchAt.copy(at); this.shake(0.18 + power * 0.45); this.lean(dir);
+    this.punch = Math.max(this.punch, Math.min(1.2, power) * this.calm); this.punchAt.copy(at); this.shake(0.18 + power * 0.45); this.lean(dir);
   }
   /** the knockout: start the beat (a held push in, then the orbit) */
   ko(): void { this.koT = 0; }

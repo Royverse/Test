@@ -1,6 +1,6 @@
 # Research: what shaped the motion, the fighting and the feel
 
-Roy asked for every part of the fight to be researched properly rather than guessed. These are the sources read for the pass on 2026-12-12 and what each one changed in the game. Where a source was read but nothing was built from it yet, it says so.
+Roy asked for every part of the fight to be researched properly rather than guessed. The later team pass (D69 to D76) has its own notes per part in docs/research/: motion.md, impact.md, movement.md, characters.md, sky.md, ui.md and perf.md. These are the sources read for the pass on 2026-12-12 and what each one changed in the game. Where a source was read but nothing was built from it yet, it says so.
 
 ## Motion and animation
 

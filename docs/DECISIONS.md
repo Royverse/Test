@@ -417,3 +417,27 @@ Neutral was contact or nothing: bots wanted 1.25 to 1.65 m, inside each other's 
 
 ### D68. A research doc
 docs/RESEARCH_FEEL.md lists each source read for the feel of the game and what it changed, or that nothing was built from it yet.
+
+### D69. Seven-part team pass (Dec 12)
+Roy asked for the whole game to be researched and rebuilt as one push. Seven parts were done side by side, each with its own research notes in docs/research/ (motion, impact, movement, characters, sky, ui, perf), then merged. D70 to D76 summarise them.
+
+### D70. Feet that stay planted (docs/research/motion.md)
+Springs run by strike phase: crisp only through a strike's drive, softer elsewhere. Feet are smoothed in the world and lock while planted, strides scale with speed, recoveries return on an arc, hit reactions read by height and direction, a getup has two beats, and idles shift weight. Planted-foot drift fell from 2.57 to about 1.1 mm a frame; the Floor Sweep's late elbow jerk is gone. The pops tool now measures in world space and splits intended snaps from unwanted jerks.
+
+### D71. Hits you can read at a glance (docs/research/impact.md)
+Trauma-based camera shake on smooth noise (Eiserloh), leaning with the blow; the camera fits both bodies with the real field of view and keeps clear of them; distinct hit marks for hit, counter, punish, block, Perfect Guard and KO; a one- or two-frame ink impact frame on weighty hits; a KO beat (a 0.16 s stop, a held close-up, an eased slow-down, a moment of silence); audio with pitch and volume variation that climbs through a combo; Light gathering in the hand before a power. With reduced motion on, shake, punch-ins and zoom blur run at 40%.
+
+### D72. Movement with weight and a way round (docs/research/movement.md)
+Walking ramps up over 6 frames and stops over 4 with the guard still instant; flicks made a little early are kept for 7 frames; a dash stops short into guard from frame 12, a backdash commits; slips stay on a circle round the opponent and chain, so you can walk round them; a flick straight back within 180 ms is the thumb going home and sends nothing. Bots backdash and slip round at the higher levels. Balance gates pass.
+
+### D73. A cleaner cel look and less pinching (docs/research/characters.md)
+Face normals bent toward a sphere (the Guilty Gear Xrd technique), warmer, lighter shade on skin than cloth, a hard rim light with each fighter's hue, outlines welded across seams with per-part width, and a 60/40 blend of dual quaternion and linear skinning, which cuts collapsed edges at the shoulders and hips by 15 to 45%.
+
+### D74. SKYBREAK with weight and a calm camera (docs/research/sky.md)
+Flight relative to the opponent, so circling holds its distance; glides out of a stop; drift apart when nobody is attacking; blows stop at 1.65 m chest to chest (no frames under 1.55 m, from hundreds). The camera follows the line to the opponent on a spring with a dead zone and a turn cap (mean turn 111 to 33 deg/s), cuts instead of whipping after a vanish, and widens and rolls slightly with speed. Sky bots stay even over 120 matches.
+
+### D75. The phone around the fight (docs/research/ui.md)
+Power buttons with larger touch areas that fire on lift or a 170 ms rest and become a strike if the thumb slides; a ring under every strike touch; short haptics with a rhythm per read (Android); FIRST STEPS, an eight-step drill for new players (TRY THE BASICS in How to play); reduced motion fades callouts in instead of hiding them; outlined callouts; bigger small targets; safe-area insets; more robust fullscreen and landscape lock.
+
+### D76. Smooth frames on any phone (docs/research/perf.md)
+The shader warm-up now compiles against the real render target and draws one full hidden frame, so no program or geometry is built mid-fight (25 and 53 before). Frames advance by whole display refreshes with the rounding error carried, a stall resyncs instead of replaying steps, phones cap at an even 60 (90 Hz stays 90) and drop to half rate only if frames keep missing. Dynamic resolution scales the 3D targets on smoothed frame time with hysteresis, then steps quality down if a phone is still too hot. Per-frame garbage fell from 153 KB to 100 KB. ?perf shows the live numbers.

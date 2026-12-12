@@ -19,7 +19,7 @@ Most phone fighters put buttons under your thumbs. STRIKELIGHT gives the right t
 | slide below where you touched | crouch, and crouch guard |
 | flick up / up-forward / up-back | jump that way |
 | flick forward / back | dash / backdash |
-| flick down-left / down-right | slip out of the line that way (keys: Q / E) |
+| flick down-left / down-right | slip out of the line that way, on a circle round them; flick again from its 9th frame to keep circling (keys: hold Q / E) |
 | lift | no guard |
 
 **Right 60%: strikes.** Which third of the screen the stroke crosses picks the height.

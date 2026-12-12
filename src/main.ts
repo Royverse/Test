@@ -1313,7 +1313,7 @@ function draw(now: number, dt: number): void {
   });
   post.fx.flash.copy(juice.flash);
   post.fx.aberration = juice.aberration;
-  post.fx.zoomBlur = juice.zoom;
+  post.fx.zoomBlur = juice.zoom * cam.calm;
   post.fx.sat = juice.sat;
   post.fx.exposure = juice.exposure;
   // an ink frame lasts whole drawn frames, not time, so it is the same one or two frames at any frame rate
