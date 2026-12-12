@@ -21,10 +21,24 @@ export const TUNE = {
   minSep: 0.52,
   gravity: 0.0056,
   jumpVy: 0.106, jumpVu: 0.036, prejump: 4, landRec: 4,
+  // walking has weight (Swink, Game Feel: Mario speeds up and slows down over a few frames; Donkey Kong's instant
+  // full speed reads as stiff): full speed in walkRamp frames, a stop in walkBrake. A tap of the thumb is a short
+  // careful step, a held slide a walk; out of a dash the speed bleeds off instead of snapping to nothing
+  walkRamp: 6, walkBrake: 4,
+  // a dash commits for dashGuardFrom frames, then any guard (a held thumb, back, crouch) stops it short, as Virtua
+  // Fighter's forward dash cancels into a block. A backdash is a commitment all the way (VF's can't be cancelled at
+  // all); only another flick takes it on early, into a second backdash or anything else
   dashFrames: 16, dashV: 0.082, dashStrikeFrom: 6, dashGuardFrom: 12,
   backdashFrames: 20, backdashV: 0.072, backdashGuardFrom: 15,
-  slipFrames: 18, slipV: 0.07, slipStrikeFrom: 10, slipGuardFrom: 12,
+  // a slip is a step round them, on a circle about them (the gap stays what it was); a second slip flicked from
+  // slipChainFrom on runs straight on into the next, so flick, flick, flick circles them (Tekken's sidewalk, Soul
+  // Calibur's 8-way run, on a trackpad)
+  slipFrames: 18, slipV: 0.07, slipStrikeFrom: 10, slipChainFrom: 9, slipChainV: 0.05,
   buffer: 8, refineWindow: 8,
+  // a flick (jump, dash, backdash, slip) drawn a moment early, in recovery, blockstun, a landing or a freeze, waits
+  // this long for the first frame it can go, the newest one winning (Thorson's Celeste buffering; ~120 ms is the
+  // usual window). A strike drawn after it replaces it
+  actBuffer: 7,
   superBuffer: 30, // STRIKELIGHT, drawn while it can't go yet (stunned, down, mid-dash), waits this long for its moment
   lateralTol: 0.36, trackingTol: 1.1,
   knockdownFrames: 30, getupFrames: 18, getupInvul: 18,
@@ -85,7 +99,7 @@ function newFighter(id: number, char: number): Fighter {
     st: ST.IDLE, stF: 0, stun: 0, move: -1, moveF: 0, moveHit: 0, speed: 0, dmgMul: 1, windF: 0, chargeF: 0,
     atkX: 1, atkZ: 0, crouch: 0, guarding: 0, guardF: 99, guardV: 0, held: 0, juggle: 0, comboHits: 0, comboDmg: 0,
     buf: 0, bufF: 0, supF: 0, bufRefine: 0, grabF: 0, sinceBlock: 999, invul: 0, slipDir: 0, walk: 0, wall: -1, flashDir: 0, flashX: 0, flashZ: 0,
-    airAttacked: 0, knockdowns: 0, lastHitBy: -1, hitDir: 0, jdir: 0,
+    airAttacked: 0, knockdowns: 0, actB: 0, actF: 0, slipR: 0, lastHitBy: -1, hitDir: 0, jdir: 0,
     sparkF: 0, sparkX: 0, sparkZ: 0, sparkDX: 0, sparkDZ: 0, stormF: 0, stormX: 0, stormZ: 0, sparkMove: -1, stormMove: -1,
   };
 }
@@ -156,7 +170,8 @@ export function step(m: Match, in0: FrameInput, in1: FrameInput): void {
 
 // ------------------------------------------------------------------ input buffering
 function bufferInput(f: Fighter, inp: FrameInput): void {
-  if (inp.strike) { f.buf = inp.strike; f.bufF = TUNE.buffer; f.bufRefine = 0; }
+  if (inp.strike) { f.buf = inp.strike; f.bufF = TUNE.buffer; f.bufRefine = 0; f.actB = 0; f.actF = 0; }
+  else if (inp.act) { f.actB = inp.act; f.actF = TUNE.actBuffer + 1; }
   if (inp.refine) {
     if (!applyRefine(f, inp.refine) && f.bufF > 0) f.bufRefine = inp.refine;
   }
@@ -195,11 +210,23 @@ function applyRefine(f: Fighter, how: number): boolean {
   return true;
 }
 
+/** The flick buffer: a flick that arrives while it can't go is kept for TUNE.actBuffer frames, newest first, and
+ *  offered again each frame as this frame's act until something takes it (useAct) or it runs out. A strike drawn
+ *  after it clears it: what the thumbs did last is what they meant. */
+function actBuffered(f: Fighter, inp: FrameInput): FrameInput {
+  if (f.actF > 0 && --f.actF === 0) f.actB = 0;
+  if (inp.strike) { f.actB = 0; f.actF = 0; return inp; }
+  if (inp.act) { f.actB = inp.act; f.actF = TUNE.actBuffer; return inp; }
+  return f.actF > 0 ? { ...inp, act: f.actB } : inp;
+}
+function useAct(f: Fighter): void { f.actB = 0; f.actF = 0; }
+
 // ------------------------------------------------------------------ the state machine
 function think(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
   f.stF++;
   if (f.invul > 0) f.invul--;
   if (f.bufF > 0) { f.bufF--; if (f.bufF === 0) { f.buf = 0; f.bufRefine = 0; } }
+  inp = actBuffered(f, inp);
   const hadRefine = inp.refine;
   if (inp.strike) { f.buf = inp.strike; f.bufF = TUNE.buffer; f.bufRefine = 0; }
   if (hadRefine && !applyRefine(f, hadRefine) && f.bufF > 0) f.bufRefine = hadRefine;
@@ -235,24 +262,30 @@ function think(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
       break;
     case ST.DASH: {
       // a second flick the same way, with a cell of Light: Flashstep, behind them
-      if (inp.act && f.stF <= TUNE.flashWindow && dashWay(inp.act, f.facing) === 1 && f.meter >= TUNE.flashCost) { startFlash(m, f, o, 1); break; }
+      if (inp.act && f.stF <= TUNE.flashWindow && dashWay(inp.act, f.facing) === 1 && f.meter >= TUNE.flashCost) { useAct(f); startFlash(m, f, o, 1); break; }
       const k = 1 - f.stF / (TUNE.dashFrames + 2);
       f.vu = f.facing * TUNE.dashV * k;
       if (f.stF >= TUNE.dashStrikeFrom && f.bufF > 0) { startStrike(m, f, o, f.buf); break; }
-      if (f.stF >= TUNE.dashFrames || (f.stF >= TUNE.dashGuardFrom && (inp.act || inp.crouch))) neutral(m, f, o, inp);
+      // from dashGuardFrom on, a guard (the thumb held, back, crouch) or the next flick stops it short
+      if (f.stF >= TUNE.dashFrames || (f.stF >= TUNE.dashGuardFrom && (inp.act || inp.crouch || inp.hold))) neutral(m, f, o, inp);
       break;
     }
     case ST.BACKDASH: {
       // a second flick back: Fade, out of reach
-      if (inp.act && f.stF <= TUNE.flashWindow && dashWay(inp.act, f.facing) === -1 && f.meter >= TUNE.flashCost) { startFlash(m, f, o, -1); break; }
+      if (inp.act && f.stF <= TUNE.flashWindow && dashWay(inp.act, f.facing) === -1 && f.meter >= TUNE.flashCost) { useAct(f); startFlash(m, f, o, -1); break; }
       const k = 1 - f.stF / (TUNE.backdashFrames + 2);
       f.vu = -f.facing * TUNE.backdashV * k;
       if (f.stF >= TUNE.backdashFrames || (f.stF >= TUNE.backdashGuardFrom && inp.act)) neutral(m, f, o, inp);
       break;
     }
     case ST.SLIP: {
+      // a second slip flicked late in this one runs straight on into the next, at a run's pace, not a fresh burst
+      if (f.stF >= TUNE.slipChainFrom && (inp.act === ACT.SLIP_L || inp.act === ACT.SLIP_R)) {
+        useAct(f);
+        startSlip(m, f, inp.act, true);
+      }
       const k = 1 - f.stF / (TUNE.slipFrames + 1);
-      f.vw = f.slipDir * TUNE.slipV * k;
+      f.vw = f.slipDir * (f.slipR ? TUNE.slipChainV * Math.min(1, 0.55 + k) : TUNE.slipV * k);
       f.vu = 0;
       if (f.stF >= TUNE.slipStrikeFrom && f.bufF > 0) { f.vw = 0; startStrike(m, f, o, f.buf); break; }
       if (f.stF >= TUNE.slipFrames) { f.vw = 0; neutral(m, f, o, inp); }
@@ -424,10 +457,13 @@ function endCombo(f: Fighter): void {
 /** Standing, walking or crouching: the left thumb steers, the right thumb strikes. */
 function neutral(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
   const def = ROSTER[f.char];
-  f.vw = 0; f.vy = 0;
+  // momentum carries on only out of a walk or a dash; anything else (a stun's slide, a landing) stops dead here
+  if (f.st !== ST.IDLE && f.st !== ST.WALK && f.st !== ST.DASH && f.st !== ST.BACKDASH) f.vu = 0;
+  f.vw = 0; f.vy = 0; f.slipR = 0;
   if (f.bufF > 0) { startStrike(m, f, o, f.buf); return; }
   if (inp.act) {
     const a = inp.act;
+    useAct(f);
     if (a === ACT.JUMP_UP || a === ACT.JUMP_R || a === ACT.JUMP_L) {
       setState(f, ST.PREJUMP);
       f.jdir = a === ACT.JUMP_R ? 1 : a === ACT.JUMP_L ? -1 : 0;
@@ -442,11 +478,7 @@ function neutral(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
       return;
     }
     if (a === ACT.SLIP_L || a === ACT.SLIP_R) {
-      setState(f, ST.SLIP);
-      // the fighter on the left turns the view left by stepping toward the camera; the one on the right, by stepping away
-      f.slipDir = (a === ACT.SLIP_L ? -1 : 1) * f.facing;
-      f.crouch = 0; f.guarding = 0;
-      m.events.push({ t: 'slip', p: f.id, dir: f.slipDir });
+      startSlip(m, f, a, false);
       return;
     }
   }
@@ -458,11 +490,13 @@ function neutral(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
   }
   f.crouch = 0;
   const intent = clamp(inp.walk / 100, -1, 1);
-  if (intent > 0.04 || intent < -0.04) {
-    const toward = (intent > 0 ? 1 : -1) === f.facing;
-    f.vu = intent * (toward ? def.walkFwd : def.walkBack);
+  const moving = intent > 0.04 || intent < -0.04;
+  const toward = moving && (intent > 0 ? 1 : -1) === f.facing;
+  f.vu = walkSpeed(f.vu, moving ? intent * (toward ? def.walkFwd : def.walkBack) : 0, def.walkFwd);
+  if (moving || abs(f.vu) > 0.0005) {
     if (f.st !== ST.WALK) setState(f, ST.WALK);
-    f.walk = intent * f.facing; // + = forward
+    // the walk the body is actually doing (for the feet), + forward
+    f.walk = clamp(f.vu * f.facing / def.walkFwd, -1, 1);
     f.guarding = inp.hold && !toward ? 1 : 0;
     if (toward) f.meter = Math.min(TUNE.meterMax, f.meter + TUNE.meterWalk);
   } else {
@@ -470,6 +504,24 @@ function neutral(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void {
     if (f.st !== ST.IDLE) setState(f, ST.IDLE);
     f.guarding = inp.hold ? 1 : 0;
   }
+}
+
+/** One frame of walking: speed up to the target over TUNE.walkRamp frames, slow down (or stop, or turn) over
+ *  TUNE.walkBrake. Speeds are along the axis, signed. */
+export function walkSpeed(v: number, target: number, top: number): number {
+  const up = top / TUNE.walkRamp, down = top / TUNE.walkBrake;
+  if (v !== 0 && Math.sign(v) !== Math.sign(target)) return abs(v) <= down ? 0 : v - Math.sign(v) * down;
+  if (abs(target) > abs(v)) return Math.sign(target) * Math.min(abs(target), abs(v) + up);
+  return Math.sign(target) * Math.max(abs(target), abs(v) - down);
+}
+
+function startSlip(m: Match, f: Fighter, a: number, chained: boolean): void {
+  setState(f, ST.SLIP);
+  // the fighter on the left turns the view left by stepping toward the camera; the one on the right, by stepping away
+  f.slipDir = (a === ACT.SLIP_L ? -1 : 1) * f.facing;
+  f.slipR = chained ? 1 : 0;
+  f.crouch = 0; f.guarding = 0;
+  m.events.push({ t: 'slip', p: f.id, dir: f.slipDir });
 }
 
 /** Which move a stroke means, here and now. */
@@ -607,12 +659,20 @@ function advanceAttack(m: Match, f: Fighter, o: Fighter, inp: FrameInput): void 
 // ------------------------------------------------------------------ movement and collision
 function integrate(m: Match): void {
   const nx = m.az, nz = -m.ax; // into the screen
+  const r0x = m.f[1].px - m.f[0].px, r0z = m.f[1].pz - m.f[0].pz, r0 = Math.sqrt(r0x * r0x + r0z * r0z);
   for (const f of m.f) {
     f.px += m.ax * f.vu + nx * f.vw;
     f.pz += m.az * f.vu + nz * f.vw;
     f.py += f.vy;
     if (f.py <= 0 && f.vy <= 0 && (f.py < 0 || f.vy < 0)) land(m, f);
     if (f.py < 0) f.py = 0;
+  }
+  // a slip steps round them, not off the line and away: it keeps to the circle it started on
+  for (let i = 0; i < 2; i++) {
+    const f = m.f[i], o = m.f[1 - i];
+    if (f.st !== ST.SLIP || f.vw === 0 || r0 < 0.3) continue;
+    const dx = f.px - o.px, dz = f.pz - o.pz, r = Math.sqrt(dx * dx + dz * dz);
+    if (r > 1e-6) { f.px = o.px + dx * r0 / r; f.pz = o.pz + dz * r0 / r; }
   }
   // push boxes: grounded fighters can't overlap along the axis (an airborne one can pass over)
   const a = m.f[0], b = m.f[1];

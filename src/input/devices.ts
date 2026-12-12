@@ -6,7 +6,7 @@
 //   W            jump (with A or D: diagonal)       A A / D D  dash / backdash (double tap)
 //   D D D        Flashstep (a third tap, mid-dash, with a cell of Light)   A A A   Fade
 //   F or O       STRIKELIGHT (full Light)
-//   Q / E        slip left / right (the way the view turns)
+//   Q / E        slip left / right (the way the view turns); hold it to keep circling (each slip runs into the next)
 //   Space or H   jab (tap)
 //   J            straight toward the opponent       L        grab (pull back toward you)
 //   I            rising strike                       K        overhead
@@ -28,6 +28,9 @@ export class KeyboardMapper {
   private held: { code: string; t: number; heavy: boolean; charge: boolean } | null = null;
   facing = 1; // a hint from the last rendered frame, so "toward" means toward
   heavyMs = 110;
+  /** a held slip key steps again this often: each slip runs on into the next (TUNE.slipChainFrom, at either pace) */
+  circleMs = 180;
+  private slipT = -1e9;
   chargeMs = 260;
 
   handles(code: string): boolean {
@@ -47,8 +50,8 @@ export class KeyboardMapper {
       if (t - last < 230) out.push({ k: 'act', act: code === 'KeyD' ? ACT.DASH_R : ACT.DASH_L, t });
       this.lastTap[code] = t;
     }
-    if (code === 'KeyE') out.push({ k: 'act', act: ACT.SLIP_R, t });
-    if (code === 'KeyQ') out.push({ k: 'act', act: ACT.SLIP_L, t });
+    if (code === 'KeyE') { out.push({ k: 'act', act: ACT.SLIP_R, t }); this.slipT = t; }
+    if (code === 'KeyQ') { out.push({ k: 'act', act: ACT.SLIP_L, t }); this.slipT = t; }
     const s = STRIKE_KEYS[code];
     if (s) {
       const cmd = this.cmdFor(s);
@@ -75,6 +78,8 @@ export class KeyboardMapper {
     const a = this.keys.has('KeyA'), d = this.keys.has('KeyD'), s = this.keys.has('KeyS');
     const walk = a === d ? 0 : d ? 100 : -100;
     out.push({ k: 'body', walk, hold: a || d || s, crouch: s });
+    const q = this.keys.has('KeyQ'), e = this.keys.has('KeyE');
+    if (q !== e && t - this.slipT >= this.circleMs) { out.push({ k: 'act', act: q ? ACT.SLIP_L : ACT.SLIP_R, t }); this.slipT = t; }
     const h = this.held;
     if (h && STRIKE_KEYS[h.code] !== 'tap' && STRIKE_KEYS[h.code] !== 'super') {
       if (!h.heavy && t - h.t >= this.heavyMs) { h.heavy = true; out.push({ k: 'refine', how: REFINE.HEAVY, t }); }
@@ -109,7 +114,7 @@ export class KeyboardMapper {
 // opponent for a straight, up for rising, down for an overhead, back to grab; push it all the way and hold it for the
 // heavy, keep holding to charge; roll it round while it's out for a hook. LB = high band, LT = low band.
 // A jump, B dash (stick direction, forward by default; B again mid-dash for Flashstep or Fade), X jab, Y slip (left;
-// with the stick right, right),
+// with the stick right, right; held, it circles),
 // RB STRIKELIGHT.
 export interface PadState {
   lx: number; ly: number; rx: number; ry: number; // -1..1, y down positive (browser convention)
@@ -124,6 +129,7 @@ export class GamepadMapper {
   private rAng = 0;
   private rTurn = 0;
   private sentHeavy = false; private sentCharge = false; private sentHook = false;
+  private slipT = -1e9;
   facing = 1;
 
   frame(p: PadState, t: number): GestureEvent[] {
@@ -142,7 +148,8 @@ export class GamepadMapper {
       out.push({ k: 'act', act: lx > 0.35 ? ACT.JUMP_R : lx < -0.35 ? ACT.JUMP_L : ACT.JUMP_UP, t });
     }
     if (pressed('b')) out.push({ k: 'act', act: (Math.abs(lx) > 0.3 ? Math.sign(lx) : this.facing) > 0 ? ACT.DASH_R : ACT.DASH_L, t });
-    if (pressed('y')) out.push({ k: 'act', act: lx > 0.35 ? ACT.SLIP_R : ACT.SLIP_L, t });
+    // Y slips; held, it keeps slipping round them, each step running on into the next
+    if (pressed('y') || (p.y && t - this.slipT >= 180)) { out.push({ k: 'act', act: lx > 0.35 ? ACT.SLIP_R : ACT.SLIP_L, t }); this.slipT = t; }
     if (pressed('x')) out.push({ k: 'strike', cmd: { kind: SK.TAP, band: BAND.MID, dir: 1, speed: SPEED.NORMAL }, t });
     if (pressed('rb')) out.push({ k: 'strike', cmd: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.STRIKELIGHT }, t });
     if (pressed('lt')) out.push({ k: 'strike', cmd: { kind: SK.SUPER, band: BAND.MID, dir: 1, speed: POWER.SPARK }, t });

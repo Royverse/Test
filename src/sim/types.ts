@@ -57,6 +57,8 @@ export interface Fighter {
   wall: number; // frames since touching a wall, or -1
   airAttacked: number; // 1 once an air move has been used this jump
   knockdowns: number;
+  actB: number; actF: number; // a buffered flick (an ACT) and the frames it stays alive (see actBuffered in match.ts)
+  slipR: number; // 1 while this slip ran on from the last one (a circle run, not a fresh step)
   lastHitBy: number; // move index of the last hit taken (for animation reactions)
   hitDir: number; // world-axis direction of the last hit taken (+1/-1)
   jdir: number; // jump direction on the screen (-1, 0, +1)
