@@ -134,6 +134,16 @@ export class Audio {
 
   private get t(): number { return this.ctx ? this.ctx.currentTime : 0; }
 
+  /** variation, so the twentieth hit of a fight doesn't sound like the first (the machine-gun effect): each sound is
+   *  nudged in pitch (a ratio within ±cents) and in level (within ±dB), and never twice the same way in a row */
+  private lastVary = 0;
+  private vary(cents: number, db: number): { f: number; g: number } {
+    let r = Math.random() * 2 - 1;
+    if (Math.abs(r - this.lastVary) < 0.3) r = r > 0 ? r - 0.6 : r + 0.6;
+    this.lastVary = r;
+    return { f: Math.pow(2, (r * cents) / 1200), g: Math.pow(10, ((Math.random() * 2 - 1) * db) / 20) };
+  }
+
   /** an envelope'd gain node at time t: attack a, then exponential decay to silence over d */
   private env(peak: number, t: number, a: number, d: number, dest: AudioNode, verb = 0): GainNode {
     const ctx = this.ctx!;
@@ -193,14 +203,15 @@ export class Audio {
   whoosh(power: number, x = 0, delay = 0): void {
     if (!this.ctx) return;
     const t = this.t + delay;
-    const dur = 0.13 + power * 0.16;
+    const v = this.vary(120, 2);
+    const dur = (0.13 + power * 0.16) / Math.sqrt(v.f);
     const out = this.pan(x, this.buses.sfx);
     // the cut: a band of noise that sweeps up as the limb comes through and falls away behind it (lower than it was:
     // a body moving, not a whistle)
-    const g = this.env(0.2 + power * 0.22, t, dur * 0.5, dur * 0.65, out, 0.12);
+    const g = this.env((0.2 + power * 0.22) * v.g, t, dur * 0.5, dur * 0.65, out, 0.12);
     const bp = this.filter('bandpass', 500, 1.1, g);
-    bp.frequency.setValueAtTime(260 + power * 120, t);
-    bp.frequency.exponentialRampToValueAtTime(1300 + power * 900, t + dur * 0.5);
+    bp.frequency.setValueAtTime((260 + power * 120) * v.f, t);
+    bp.frequency.exponentialRampToValueAtTime((1300 + power * 900) * v.f, t + dur * 0.5);
     bp.frequency.exponentialRampToValueAtTime(380, t + dur * 1.1);
     this.noiseSrc(t, dur * 1.3, bp);
     // and the air it shoves: a low push under a heavy
@@ -211,27 +222,31 @@ export class Audio {
   }
 
   /** a strike lands: the body's thump, the crack of the contact, and obsidian ringing like struck glass */
-  impact(power: number, level: number, counter: boolean, x = 0): void {
+  impact(power: number, level: number, counter: boolean, x = 0, combo = 0): void {
     if (!this.ctx) return;
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
-    const P = 0.55 + power * 0.6;
+    // each hit its own: a little higher or lower, louder or softer; and up a step with each hit of a combo (to a
+    // third up), so a long one climbs
+    const v = this.vary(70, 1.5);
+    const F = v.f * Math.pow(2, Math.min(4, Math.max(0, combo - 1)) * 0.75 / 12);
+    const P = (0.55 + power * 0.6) * v.g;
     // 1. the transient: the click of contact, a few milliseconds
     const g1 = this.env(0.28 + power * 0.18, t, 0.0008, 0.018 + power * 0.01, out);
-    this.noiseSrc(t, 0.05, this.filter('bandpass', 3000 - power * 900, 0.8, g1), 1.1);
+    this.noiseSrc(t, 0.05, this.filter('bandpass', (3000 - power * 900) * F, 0.8, g1), 1.1);
     // 2. the body: the thwack, a band of noise falling through the mids, and a pitched knock that drops fast (a low
     //    hit, to the legs, knocks lower)
     const g2 = this.env(0.5 * P, t, 0.0015, 0.07 + power * 0.09, out, 0.18);
     this.toRoom(g2, 0.45);
     const bp = this.filter('bandpass', 900, 0.9, g2);
-    bp.frequency.setValueAtTime(1100 - level * 120, t);
+    bp.frequency.setValueAtTime((1100 - level * 120) * F, t);
     bp.frequency.exponentialRampToValueAtTime(260, t + 0.09 + power * 0.08);
     this.noiseSrc(t, 0.25, bp, 0.85);
     const g3 = this.env(0.55 * P, t, 0.002, 0.085 + power * 0.07, out, 0.1);
     this.toRoom(g3, 0.3);
-    this.osc('triangle', 230 + power * 50 - level * 25, 75, t, 0.12 + power * 0.08, this.filter('lowpass', 1400, 0.7, g3));
+    this.osc('triangle', (230 + power * 50 - level * 25) * F, 75 * F, t, 0.12 + power * 0.08, this.filter('lowpass', 1400, 0.7, g3));
     // 3. the sub: felt more than heard; its overtones are what the phone plays
-    this.sub(t, 95 - level * 8 + power * 10, 36, 0.26 + power * 0.32, 0.85 * P, out, 2.2 + power * 1.4, 0.3, 0.2);
+    this.sub(t, (95 - level * 8 + power * 10) * Math.sqrt(F), 36, 0.26 + power * 0.32, 0.85 * P, out, 2.2 + power * 1.4, 0.3, 0.2);
     // 4. the tail: a heavy's weight settling, low noise into the room and the hall
     if (power > 0.45) {
       const g4 = this.env(0.3 * power, t + 0.01, 0.01, 0.3 + power * 0.25, out, 0.6);
@@ -256,11 +271,12 @@ export class Audio {
     const t = this.t;
     const out = this.pan(x, this.buses.sfx);
     // forearms taking it: a dull clack (no ring), the thud through them into the stance, a little of the room
-    const g = this.env(0.34 + power * 0.22, t, 0.001, 0.05 + power * 0.03, out, 0.2);
+    const v = this.vary(90, 1.5);
+    const g = this.env((0.34 + power * 0.22) * v.g, t, 0.001, 0.05 + power * 0.03, out, 0.2);
     this.toRoom(g, 0.5);
-    this.noiseSrc(t, 0.1, this.filter('bandpass', 1500, 1.6, g), 1.1);
-    const g2 = this.env(0.4 + power * 0.25, t, 0.002, 0.09 + power * 0.06, out, 0.1);
-    this.osc('triangle', 180 + power * 30, 80, t, 0.14, this.filter('lowpass', 900, 0.7, g2));
+    this.noiseSrc(t, 0.1, this.filter('bandpass', 1500 * v.f, 1.6, g), 1.1 * v.f);
+    const g2 = this.env((0.4 + power * 0.25) * v.g, t, 0.002, 0.09 + power * 0.06, out, 0.1);
+    this.osc('triangle', (180 + power * 30) * v.f, 80 * v.f, t, 0.14, this.filter('lowpass', 900, 0.7, g2));
     this.sub(t, 85, 45, 0.14 + power * 0.12, 0.45 + power * 0.3, out, 1.8, 0.2, 0.05);
   }
 
@@ -319,8 +335,20 @@ export class Audio {
   /** a knockout: the boom, a long tail into the reverb, and the music falling away */
   ko(x = 0): void {
     if (!this.ctx) return;
-    const t = this.t;
+    const t0 = this.t;
     const out = this.pan(x, this.buses.sfx);
+    // the beat: the hit's own sound is cut, and for a moment there is nothing, the world held; then the boom (the
+    // picture holds still the same moment, main.ts beat.hold)
+    const gap = 0.12;
+    this.buses.sfx.gain.cancelScheduledValues(t0);
+    this.buses.sfx.gain.setValueAtTime(this.buses.sfx.gain.value, t0);
+    this.buses.sfx.gain.linearRampToValueAtTime(0.08, t0 + 0.02);
+    this.buses.sfx.gain.setValueAtTime(0.08, t0 + gap - 0.005);
+    this.buses.sfx.gain.linearRampToValueAtTime(1, t0 + gap);
+    const t = t0 + gap;
+    // a crack on the instant of the cut, bright and dry, so the cut reads as a blow and not a dropout
+    const crack = this.env(0.5, t0, 0.0005, 0.03, this.master);
+    this.noiseSrc(t0, 0.05, this.filter('highpass', 2500, 0.7, crack), 1.3);
     this.sub(t, 85, 22, 1.8, 1.1, out, 3.2, 0.5, 0.9);
     const g2 = this.env(0.55, t, 0.002, 0.5, out, 1);
     this.toRoom(g2, 0.5);

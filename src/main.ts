@@ -129,11 +129,22 @@ let trial: TrialRun | null = null;
 const adv = { on: false, kind: 'hit' as 'hit' | 'block', aFree: -1, dFree: -1, from: 0 };
 function setProfile(p: typeof profile): void { profile = p; saveProfile(store, p); menus.setProfile(p); }
 let superT = 0; // STRIKELIGHT's freeze: the world drained of colour while she burns
+// the impact beat (presentation only): ink frames left to draw, when the last was drawn (no more than one every 0.35 s,
+// so a combo never strobes), a held stop on a knockout, and the time scale eased rather than stepped
+const beat = { ink: 0, inkPeak: 0, inkHue: new THREE.Color(), lastInk: -9, hold: 0, scale: 1 };
+function inkFrame(frames: number, peak: number, hue: THREE.Color): void {
+  if (time - beat.lastInk < 0.35) return;
+  beat.ink = frames; beat.inkPeak = peak; beat.inkHue.copy(hue); beat.lastInk = time;
+}
+/** how long the world holds still on the hit just stepped, in the effects' own clock (which runs at the fight's pace,
+ *  as the sim does): the sim's hitstop frames */
+function freezeSec(): number { return match.hitstop / 60; }
 const juice = { flash: new THREE.Color(), aberration: 0, zoom: 0, sat: 1, exposure: 1, satTarget: 1 };
 const tmpV = new THREE.Vector3();
 const tmpV2 = new THREE.Vector3();
 const tmpV3 = new THREE.Vector3();
 const tmpC = new THREE.Color();
+const tmpC3 = new THREE.Color();
 
 // ------------------------------------------------------------------ menus
 setCelLook(settings.look === 'cel');
@@ -779,10 +790,12 @@ function onEvent(ev: SimEvent): void {
       if (isSuper) {
         // the bolt lands: everything goes white for a breath
         fx.hit(at, dir, tmpC.copy(views[ev.a].hue).lerp(WHITE, 0.5), 1, true);
+        fx.mark(ev.ko ? 'ko' : 'counter', at, dir, tmpC, 1, freezeSec());
+        if (live) inkFrame(2, 1, tmpC);
         fx.shatter(at, dir, 14);
         fx.bolt(tmpV3.copy(at).setY(14), at, tmpC.copy(views[ev.a].hue).lerp(WHITE, 0.6), 0.35, 0.09);
         stage.flash(ev.x, ev.y, ev.z, WHITE, 10, 6, 3);
-        cam.impact(at, 1.2);
+        cam.impact(at, 1.2, dir);
         juice.flash.setRGB(0.16, 0.17, 0.2);
         juice.zoom = 0.06;
         juice.aberration = 0.012;
@@ -793,6 +806,10 @@ function onEvent(ev: SimEvent): void {
       }
       const read = ev.counter || ev.punish;
       fx.hit(at, dir, col, p, read);
+      // the drawn mark: its silhouette says what kind of contact it was; a read or a knockout gets an ink frame
+      const mk = ev.ko ? 'ko' : ev.punish ? 'punish' : ev.counter ? 'counter' : 'hit';
+      fx.mark(mk, at, dir, col, p, freezeSec());
+      if (live && (ev.ko || ((read && p > 0.4) || ev.crumple))) inkFrame(ev.ko ? 2 : 1, ev.ko ? 1 : 0.75, mk === 'punish' ? tmpC3.setRGB(1, 0.3, 0.35) : mk === 'counter' ? tmpC3.setRGB(1, 0.85, 0.5) : col);
       stage.flash(ev.x, ev.y, ev.z, col, 2 + p * 4 + (read ? 2 : 0) + (ev.crumple ? 3 : 0), 2.5 + p * 2.5, 6);
       if (ev.crumple) {
         // they fold: a ring of their own light knocked out of them, the world slowing for a breath
@@ -803,7 +820,7 @@ function onEvent(ev: SimEvent): void {
       }
       views[ev.d].hit(p, ev.level, false, false, ev.kd);
       views[ev.a].struck(p);
-      cam.impact(at, p * (live ? 1 : 0.5) + (read ? 0.2 : 0) + (ev.crumple ? 0.3 : 0));
+      cam.impact(at, p * (live ? 1 : 0.5) + (read ? 0.2 : 0) + (ev.crumple ? 0.3 : 0), dir);
       {
         // the jolt goes the way the blow does: down for an overhead, up for an uppercut or a launch, else along it
         const kind = ev.move >= 0 ? moveOf(a.char, ev.move)?.kind : undefined;
@@ -816,7 +833,7 @@ function onEvent(ev: SimEvent): void {
       juice.aberration = Math.max(juice.aberration, 0.002 + p * 0.005);
       juice.zoom = Math.max(juice.zoom, p > 0.55 || read ? 0.012 + p * 0.022 + (ev.crumple ? 0.02 : 0) : 0);
       if (sfx()) {
-        audio.impact(p, ev.level, read, screenX(ev.x, ev.z));
+        audio.impact(p, ev.level, read, screenX(ev.x, ev.z), ev.combo);
         if (ev.crumple) audio.crumple(screenX(ev.x, ev.z));
         else if (ev.punish) audio.punish(screenX(ev.x, ev.z));
       }
@@ -840,6 +857,8 @@ function onEvent(ev: SimEvent): void {
       const at = tmpV.set(ev.x, ev.y, ev.z);
       const dir = tmpV2.set(d.px - a.px, 0, d.pz - a.pz).normalize();
       fx.block(at, dir, Math.min(1, ev.power));
+      // the mark faces back the way the blow came (the shield bows toward the striker)
+      fx.mark(ev.perfect ? 'perfect' : 'block', at, tmpV3.copy(dir).negate(), WHITE, Math.min(1, ev.power), freezeSec());
       if (ev.perfect) {
         // a Perfect Guard: a clean ring of gold-white light where it was met, and a bell
         const gold = tmpC.setRGB(1, 0.9, 0.62);
@@ -927,7 +946,8 @@ function onEvent(ev: SimEvent): void {
       const v = views[ev.p];
       const arrow = moveOf(match.f[ev.p].char, ev.move)?.kind === 'super';
       const at = tmpV.set(ev.x, arrow ? 1.45 : 1.22, ev.z);
-      fx.sparkBurst(at, tmpC.copy(v.hue).lerp(WHITE, 0.45), arrow);
+      // the release, from the hand down the line (the charge in the palm, powers.ts, ends here)
+      fx.muzzle(at, tmpV2.set(ev.dx, 0, ev.dz).normalize(), tmpC.copy(v.hue).lerp(WHITE, 0.45), arrow);
       stage.flash(ev.x, 1.2, ev.z, tmpC, arrow ? 9 : 5, 3, arrow ? 4 : 7);
       cam.shake(arrow ? 0.3 : 0.06);
       if (arrow) { juice.aberration = Math.max(juice.aberration, 0.01); juice.zoom = Math.max(juice.zoom, 0.025); }
@@ -940,6 +960,7 @@ function onEvent(ev: SimEvent): void {
       const col = tmpC.copy(v.hue).lerp(WHITE, 0.45);
       if (ev.how === 'fizzle') { fx.motes(at, col, 16); if (sfx()) audio.sparkFizzle(screenX(ev.x, ev.z)); break; }
       fx.sparkBurst(at, col, ev.how === 'clash');
+      if (ev.how === 'clash') fx.mark('counter', at, tmpV2.set(match.ax, 0, match.az), col, 1, freezeSec());
       stage.flash(ev.x, 1.2, ev.z, col, ev.how === 'clash' ? 9 : 6, 3.5, 5);
       if (ev.how === 'clash') { cam.shake(0.25); juice.aberration = Math.max(juice.aberration, 0.008); juice.flash.setRGB(0.05, 0.05, 0.07); }
       if (sfx()) audio.sparkBurst(ev.how === 'clash' ? 1 : 0.7, screenX(ev.x, ev.z));
@@ -1086,6 +1107,11 @@ function onEvent(ev: SimEvent): void {
       juice.zoom = 0.05;
       juice.satTarget = 0.35;
       cam.impact(tmpV.set(ev.x, ev.y, ev.z), 1);
+      cam.ko();
+      // the beat: the world stops dead for a moment on the blow (an ink frame, the sound gone), then slow motion that
+      // eases back to time rather than stepping
+      beat.hold = live ? 0.16 : 0.08;
+      if (live) inkFrame(2, 1, v.hue);
       audio.ko(screenX(ev.x, ev.z));
       if (live) { hud.announce('K.O.', '', 'ko', 2); audio.sting('ko'); if (you(ev.p)) touch.haptic([80, 40, 140]); else touch.haptic([30, 30, 60]); }
       break;
@@ -1191,8 +1217,12 @@ function draw(now: number, dt: number): void {
   const running = mode !== 'paused';
   if (running && !simHold) {
     // slow motion on the last hit of a round (the sim keeps its own 60 Hz; we just feed it slower)
-    const scale = (match.slowmo > 0 ? 0.28 : match.phase === PH.KO ? 0.6 : slowT > 0 ? 0.45 : 1) * (mode === 'title' ? 1 : pace());
+    const want = beat.hold > 0 ? 0 : match.slowmo > 0 ? 0.28 : match.phase === PH.KO ? 0.6 : slowT > 0 ? 0.45 : 1;
+    // into a stop or a slow at once (the blow is the cut); out of it eased, over about a fifth of a second
+    beat.scale = want < beat.scale ? want : beat.scale + (want - beat.scale) * Math.min(1, dt * 5);
+    const scale = beat.scale * (mode === 'title' ? 1 : pace());
     if (slowT > 0) slowT -= dt;
+    if (beat.hold > 0) beat.hold -= dt;
     acc += dt * scale;
     let n = 0;
     while (acc >= SIM_DT && n < 6) {
@@ -1254,6 +1284,10 @@ function draw(now: number, dt: number): void {
   post.fx.zoomBlur = juice.zoom;
   post.fx.sat = juice.sat;
   post.fx.exposure = juice.exposure;
+  // an ink frame lasts whole drawn frames, not time, so it is the same one or two frames at any frame rate
+  post.fx.ink = beat.ink > 0 ? beat.inkPeak : 0;
+  post.fx.inkHue.copy(beat.inkHue);
+  if (beat.ink > 0) beat.ink--;
   // the zoom blur centres on the camera's punch target
   const c = cam.cam;
   tmpV.copy(views[0].chestWorld).lerp(views[1].chestWorld, 0.5).project(c);
