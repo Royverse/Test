@@ -6,12 +6,12 @@
 //  - his Light: circuit traces on both forearms and the backs of the hands, dark with no Light, filling as the meter
 //    does, crackling white when it is full (where Vela's veins run with it)
 import * as THREE from 'three';
-import { CEL_BAKED, CEL_PARS, celUniforms } from './cel';
+import { CEL_BAKED, CEL_PARS, celKey, celUniforms, celVertex } from './cel';
 
 /** where the traces run, in the model's rest pose: elbow to the tip of the hand, each side (from roy_rig.json) */
 export interface CircuitArms { elbowL: THREE.Vector3; tipL: THREE.Vector3; elbowR: THREE.Vector3; tipR: THREE.Vector3 }
 
-export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color, arms: CircuitArms, headY = 1.5): { mat: THREE.MeshStandardMaterial; u: Record<string, THREE.IUniform> } {
+export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color, arms: CircuitArms, headY = 1.5, head?: { c: THREE.Vector3; r: number }): { mat: THREE.MeshStandardMaterial; u: Record<string, THREE.IUniform> } {
   const mat = new THREE.MeshStandardMaterial({
     map: src.map, normalMap: src.normalMap, normalScale: new THREE.Vector2(0.8, 0.8),
     roughnessMap: src.roughnessMap, roughness: 1, metalness: 0, envMapIntensity: 0.7,
@@ -24,9 +24,10 @@ export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color,
     uTime: { value: 0 }, uLife: { value: 1 }, uKindle: { value: 0 }, uGhost: { value: 0 }, uEye: { value: 1 }, uCore: { value: 1 },
     uElbowL: { value: arms.elbowL.clone() }, uTipL: { value: arms.tipL.clone() }, uElbowR: { value: arms.elbowR.clone() }, uTipR: { value: arms.tipR.clone() },
   };
-  celUniforms(u, headY);
+  celUniforms(u, headY, head);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
+    celVertex(sh, u);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSlW; varying vec3 vSlO;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvSlW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSlO = position;');
@@ -79,13 +80,14 @@ export function bakedMaterial(src: THREE.MeshStandardMaterial, hue: THREE.Color,
         slE += hot * circ * uCrack * 0.6 * step(0.8, slNoise(vec3(vSlO.y * 20.0, uTime * 9.0, 1.0)));
         // rim: a thin edge of his own light
         float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        slE += mix(uHue, vec3(1.0), 0.35) * fr * uRim * 0.55 * uLife;
+        // (in the cel look the hard rim does this job, so the soft glow is mostly off: airbrushed over a cel it muddies it)
+        slE += mix(uHue, vec3(1.0), 0.35) * fr * uRim * 0.55 * uLife * (1.0 - 0.7 * uCel);
         slE += uFlashCol * uFlash;
         totalEmissiveRadiance += slE;`)
       .replace('#include <opaque_fragment>', CEL_BAKED + '\n#include <opaque_fragment>')
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
         gl_FragColor.rgb *= mix(0.25, 1.0, uLife);`);
   };
-  mat.customProgramCacheKey = () => 'sl-baked';
+  mat.customProgramCacheKey = celKey('sl-baked', u);
   return { mat, u };
 }

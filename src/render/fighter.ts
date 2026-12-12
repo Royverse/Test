@@ -12,7 +12,7 @@ import { Retarget } from './retarget';
 import { subdivideSkinned } from './subdivide';
 import { bakedMaterial } from './baked';
 import { royEyeMaterial } from './roy_eye';
-import { CEL_GLASS, CEL_PARS, addOutline, celUniforms } from './cel';
+import { CEL_GLASS, CEL_PARS, addOutline, celKey, celUniforms, celVertex, enableDqs, headSphere, prepOutline } from './cel';
 
 const TAU = Math.PI * 2;
 const _sepV = new THREE.Vector3(), _pT = new THREE.Vector3(), _pS = new THREE.Vector3();
@@ -29,7 +29,7 @@ export const LEVEL_COLOR: Record<number, THREE.Color> = {
 };
 
 // ---------------------------------------------------------------- body material
-export function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null, hue: THREE.Color): { mat: THREE.MeshPhysicalMaterial; u: Record<string, THREE.IUniform> } {
+export function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture | null, hue: THREE.Color, head?: { c: THREE.Vector3; r: number }): { mat: THREE.MeshPhysicalMaterial; u: Record<string, THREE.IUniform> } {
   const mat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(0.006, 0.006, 0.009), roughness: 0.3, metalness: 0.0,
     clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 0.55, specularIntensity: 0.7,
@@ -43,9 +43,10 @@ export function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture 
     uTime: { value: 0 }, uLife: { value: 1 },
     uKindle: { value: 0 }, uGhost: { value: 0 }, uEye: { value: 1 }, uCore: { value: 1 },
   };
-  celUniforms(u, 1.55);
+  celUniforms(u, 1.55, head);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
+    celVertex(sh, u);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSlW; varying vec3 vSlO;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvSlW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSlO = position;');
@@ -108,7 +109,7 @@ export function bodyMaterial(normal: THREE.Texture | null, masks: THREE.Texture 
         totalEmissiveRadiance += slE;`)
       .replace('#include <opaque_fragment>', CEL_GLASS + '\n#include <opaque_fragment>');
   };
-  mat.customProgramCacheKey = () => 'sl-body';
+  mat.customProgramCacheKey = celKey('sl-body', u);
   return { mat, u };
 }
 
@@ -305,7 +306,7 @@ export class FighterView {
       // the atlas, with the tell, the flash, the unmaking and the circuit traces of his Light on top; his own eyes
       const J = assets.rig.joints, j = (k: string) => new THREE.Vector3(...J[k]);
       const { mat, u } = bakedMaterial((this.skinned as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial, hue,
-        { elbowL: j('elbow.L'), tipL: j('handTip.L'), elbowR: j('elbow.R'), tipR: j('handTip.R') }, J.head[1] + 0.025);
+        { elbowL: j('elbow.L'), tipL: j('handTip.L'), elbowR: j('elbow.R'), tipR: j('handTip.R') }, J.head[1] + 0.025, headSphere(J));
       this.u = u;
       (this.skinned as THREE.SkinnedMesh).material = mat;
       // one side only: his clothes are shells over shells, and their insides showed through wherever a pose folded them
@@ -323,7 +324,7 @@ export class FighterView {
         if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) m.frustumCulled = false;
       });
     } else {
-      const { mat, u } = bodyMaterial(normal, masks, hue);
+      const { mat, u } = bodyMaterial(normal, masks, hue, headSphere(assets.rig.joints));
       this.u = u;
       (this.skinned as THREE.SkinnedMesh).material = mat;
       // one side only: his clothes are shells over shells, and their insides showed through wherever a pose folded them
@@ -334,7 +335,11 @@ export class FighterView {
     {
       const sk = this.skinned as THREE.SkinnedMesh;
       const map = this.art.skin === 'baked' ? (sk.material as THREE.MeshStandardMaterial).map : null;
-      this.outline = addOutline(sk, map, this.art.skin === 'baked' ? new THREE.Color(0.2, 0.15, 0.17) : new THREE.Color(0.02, 0.012, 0.035), this.u);
+      // its own normals and widths first (cel.ts prepOutline), then the hull; both skin by dual quaternions (dqs.ts)
+      const baked = this.art.skin === 'baked';
+      prepOutline(sk.geometry, sk.skeleton.bones.map((b) => b.name), headSphere(assets.rig.joints), baked ? assets.rig.joints.head[1] + 0.025 : 1.55);
+      this.outline = addOutline(sk, map, baked ? new THREE.Color(0.2, 0.15, 0.17) : new THREE.Color(0.02, 0.012, 0.035), this.u, baked ? 0.35 : 1);
+      enableDqs(sk, this.u, this.outline);
     }
     this.anim = new Animator(this.art.stance, this.art.motion);
     if (assets.srcRig) { this.retarget = new Retarget(assets.srcRig, assets.rig); this.anim.legK = this.retarget.kLeg; }

@@ -337,6 +337,168 @@ if (which === 'close') {
   fs.writeFileSync(path.join(OUT, `close_${ROSTER[chars[focus]].id}.txt`), labels.join('\n'));
 }
 
+// ---------------------------------------------------------------- the painted-cel look, per pixel (celrender.ts)
+// Both fighters in a bot match, drawn in the cel look with their real albedo and masks over a stand-in for each stage:
+// cel_<stage>.png is a sheet of moments (top row the look as it was, bottom row as it is now); cel_close.png is each
+// fighter's head and shoulders, then upper body, old against new; cel_skin.png the lab's hardest poses skinned by
+// linear blend against dual quaternions. Also prints the skinning's volume numbers (see dqsStats).
+if (which === 'cel') {
+  const { decodeKtx2 } = await import('./ktx2_decode');
+  const { drawCel, backdrop } = await import('./celrender');
+  const { headSphere } = await import('../src/render/cel');
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  const tex = async (file: string, name: string) => {
+    const doc = await io.read(path.join(ROOT, 'public/assets', file));
+    const t = doc.getRoot().listTextures().find((x) => x.getName() === name);
+    return t ? decodeKtx2(t.getImage()!) : null;
+  };
+  const albedo = await tex('roy.glb', 'roy_albedo'), masks = await tex('vela.glb', 'vela_masks');
+  const chars: [number, number] = [1, 0];
+  const views = [0, 1].map((slot) => {
+    const d = ROSTER[chars[slot]];
+    return new FighterView({ ...bodies[d.art.model], art: d.art }, slot, new THREE.Color(...d.hue), null, null, false, true);
+  });
+  views[0].opp = views[1]; views[1].opp = views[0];
+  const celBodies = (skin: 'lbs' | 'dqs') => views.map((v) => {
+    const baked = v.art.skin === 'baked';
+    const J = bodies[v.art.model].rig.joints;
+    const hs = headSphere(J);
+    return { mesh: v.skinned, kind: baked ? 'baked' as const : 'glass' as const, hue: [v.hue.r, v.hue.g, v.hue.b] as [number, number, number],
+      albedo: baked ? albedo : null, masks: baked ? null : masks, headY: baked ? J.head[1] + 0.025 : 1.55, head: hs.c, headR: hs.r,
+      ink: (baked ? [0.2, 0.15, 0.17] : [0.02, 0.012, 0.035]) as [number, number, number], skin };
+  });
+  const extras: THREE.Mesh[] = [];
+  for (const v of views) v.body.traverse((o) => { const mm = o as THREE.Mesh; if (mm.isMesh && !(mm as THREE.SkinnedMesh).isSkinnedMesh && !/lens/i.test(mm.name)) extras.push(mm); });
+  const m = createMatch(defaultConfig(7, chars));
+  const bots = [new Bot(0, 5, 50), new Bot(1, 5, 96)];
+  const PW = Number(process.env.CEL_W ?? 844), PH = Number(process.env.CEL_H ?? 390);
+  const cam = new THREE.PerspectiveCamera(32, PW / PH, 0.05, 80);
+  const at = (process.env.AT ?? '200,330,470').split(',').map(Number);
+  const stages = (process.env.STAGES ?? 'lake,roof,sky').split(',');
+  const byStage: Record<string, Shot[]> = Object.fromEntries(stages.map((st) => [st, []]));
+  const close: Shot[] = [];
+  const order: Shot[][] = [[], []];
+  for (let i = 0; i <= Math.max(...at); i++) {
+    for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]);
+    step(m, bots[0].think(m), bots[1].think(m));
+    feed(m, views);
+    for (let k = 0; k < 2; k++) views[k].afterStep(m.f[k]);
+    for (let k = 0; k < 2; k++) views[k].update(1 / 60, i / 60, m, m.f[k], m.f[1 - k], 1, cam);
+    FighterView.separate(views[0], views[1], m, 1 / 60);
+    if (!at.includes(i)) continue;
+    for (const v of views) v.root.updateMatrixWorld(true);
+    // the game's framing: from the side, the pair across about half the screen's width (phone: 844 × 390 CSS px)
+    const ax = (m.f[0].px + m.f[1].px) / 2, az = (m.f[0].pz + m.f[1].pz) / 2, nx = -m.az, nz = m.ax;
+    const sep = Math.hypot(m.f[0].px - m.f[1].px, m.f[0].pz - m.f[1].pz);
+    cam.aspect = PW / PH; cam.fov = 32; cam.updateProjectionMatrix();
+    cam.position.set(ax + nx * (3.4 + sep * 1.1), 1.2, az + nz * (3.4 + sep * 1.1)); cam.lookAt(ax, 0.95, az);
+    for (const st of stages) for (const ver of ['old', 'new'] as const) {
+      const s = newShot(PW, PH); backdrop(s, st);
+      drawCel(celBodies(ver === 'new' ? 'dqs' : 'lbs'), extras, cam, s, { stage: st, version: ver, skin: ver === 'new' ? 'dqs' : 'lbs', linePx: 1.5, cssH: PH });
+      order[ver === 'old' ? 0 : 1].push(s);
+      byStage[st].push(s);
+    }
+    if (i === at[0]) {
+      // close: each fighter's head and shoulders, and the upper body, from the game's side and from in front
+      for (const k of [0, 1]) for (const [ang, dist, look] of [[1.5708, 1.2, 1.5], [0.5, 1.3, 1.5], [1.5708, 2.2, 1.2]] as [number, number, number][]) for (const ver of ['old', 'new'] as const) {
+        const f = m.f[k], c = views[k].rig.P.neck.clone().applyMatrix4(views[k].body.matrixWorld);
+        // ang: from the game's side (π/2) round toward their front (0)
+        const fx = m.ax * f.facing, fz = m.az * f.facing, sx = -m.az, sz = m.ax;
+        const dx = Math.cos(ang) * fx + Math.sin(ang) * sx, dz = Math.cos(ang) * fz + Math.sin(ang) * sz;
+        const y = c.y + (look - 1.5) * 1.0 + 0.05;
+        const cc = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
+        cc.position.set(c.x + dx * dist, y + 0.05, c.z + dz * dist); cc.lookAt(c.x, y, c.z);
+        const s = newShot(300, 300); backdrop(s, 'lake');
+        drawCel(celBodies(ver === 'new' ? 'dqs' : 'lbs').filter((_, j) => j === k), extras, cc, s, { stage: 'lake', version: ver, skin: ver === 'new' ? 'dqs' : 'lbs', linePx: 1.5, cssH: 390 * 300 / (dist * 140) });
+        close.push(s);
+      }
+    }
+  }
+  // the PNG writer takes values to the power 1/1.6: hand it linear values that come out as sRGB
+  const enc = (s: Shot) => { for (let i = 0; i < s.rgb.length; i++) s.rgb[i] = Math.pow(Math.pow(Math.min(1, Math.max(0, s.rgb[i])), 1 / 2.2), 1.6); return s; };
+  for (const st of stages) {
+    const sh = byStage[st].map(enc);
+    // rows: old, new; columns: the moments
+    const old = sh.filter((_, j) => j % 2 === 0), nu = sh.filter((_, j) => j % 2 === 1);
+    save(`cel_${st}.png`, [...old, ...nu], old.length);
+  }
+  close.forEach(enc);
+  save('cel_close.png', close, 6);
+  void order;
+}
+
+// ---------------------------------------------------------------- skinning: linear blend against dual quaternions
+// For each held pose, every mesh edge with a blended end (no bone over 90% of it) is measured posed against rest:
+// the mean change of length (a collapsing joint shortens the rings round it) and how many edges shrink over 15%.
+// cel_skin_<id>.png draws the poses as clay, linear blend on top, dual quaternions under.
+if (which === 'skin') {
+  const { Rig, newPose } = await import('../src/render/rig');
+  const { skinBind } = await import('./celrender');
+  for (const id of ['vela', 'roy'] as const) {
+    const b = bodies[id];
+    const obj = cloneSkin(b.scene);
+    const rig = new Rig(obj, b.rig);
+    const J = rig.J, L = rig.len;
+    let sk: THREE.SkinnedMesh | null = null;
+    obj.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) sk = o as THREE.SkinnedMesh; });
+    const mesh = sk! as THREE.SkinnedMesh;
+    const g = mesh.geometry, idx = g.index!.array, sw = g.getAttribute('skinWeight');
+    const blended = new Uint8Array(g.getAttribute('position').count);
+    for (let i = 0; i < blended.length; i++) blended[i] = Math.max(sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)) < 0.9 ? 1 : 0;
+    const edges: [number, number][] = [];
+    const seen = new Set<number>();
+    for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) {
+      const a = idx[t + k], c = idx[t + (k + 1) % 3], lo = Math.min(a, c), hi = Math.max(a, c), key = lo * 1e6 + hi;
+      if (seen.has(key) || !(blended[a] || blended[c])) continue; seen.add(key); edges.push([lo, hi]);
+    }
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const base = () => {
+      const p = newPose(); p.root.copy(J.root);
+      for (const s of ['L', 'R'] as const) { p[`wrist${s}`].copy(J[`wrist.${s}`]); p[`elbow${s}`].set(0, 0, -1); p[`ankle${s}`].copy(J[`ankle.${s}`]); p[`knee${s}`].set(0, 0, 1); p[`foot${s}`] = [0, 0.4]; }
+      return p;
+    };
+    const sh = (s: 'L' | 'R') => J[`shoulder.${s}`];
+    const poses: [string, (p: ReturnType<typeof newPose>) => void][] = [
+      ['rest', () => {}],
+      ['arms up', (p) => { for (const s of ['L', 'R'] as const) { const sg = s === 'L' ? 1 : -1; p[`wrist${s}`].copy(sh(s)).add(v(0.1 * sg, (L[`upper${s}`] + L[`fore${s}`]) * 0.95, 0.05)); p[`elbow${s}`].set(sg, 0, 0); } }],
+      ['arms forward', (p) => { for (const s of ['L', 'R'] as const) p[`wrist${s}`].copy(sh(s)).add(v(0, 0, (L[`upper${s}`] + L[`fore${s}`]) * 0.98)); }],
+      ['elbows 150', (p) => { for (const s of ['L', 'R'] as const) { const sg = s === 'L' ? 1 : -1; p[`wrist${s}`].copy(sh(s)).add(v(0.02 * sg, -0.02, 0.1)); p[`elbow${s}`].set(0.2 * sg, -1, 0).normalize(); } }],
+      ['knee up', (p) => { p.ankleL.copy(J['hip.L']).add(v(0.02, -L.thighL * 0.6, L.thighL * 0.7)); }],
+      ['squat', (p) => { p.root.y -= (J.root.y - J['ankle.L'].y) * 0.38; for (const s of ['L', 'R'] as const) { const sg = s === 'L' ? 1 : -1; p[`knee${s}`].set(0.3 * sg, 0, 1).normalize(); p[`ankle${s}`].x += 0.05 * sg; } }],
+      ['twist + lean', (p) => { p.spine = [0.25, 0.35, 0]; p.chest = [0.1, 0.3, 0.1]; }],
+    ];
+    rig.apply(base()); obj.updateMatrixWorld(true);
+    const rest = skinBind(mesh, 'lbs');
+    const len = (P: Float32Array, a: number, c: number) => Math.hypot(P[a * 3] - P[c * 3], P[a * 3 + 1] - P[c * 3 + 1], P[a * 3 + 2] - P[c * 3 + 2]);
+    console.log(`skin ${id}: ${edges.length} blended edges`);
+    const sc = new THREE.Scene(); sc.add(obj);
+    const shotsL: Shot[] = [], shotsD: Shot[] = [];
+    for (const [name, f] of poses) {
+      const p = base(); f(p); rig.apply(p); obj.updateMatrixWorld(true);
+      const row: string[] = [];
+      for (const [mode, k] of [['lbs', 0], ['dqs', 1], ['dqs', Number(process.env.DQS_MIX ?? 0.6)]] as ['lbs' | 'dqs', number][]) {
+        const P = skinBind(mesh, mode, k);
+        let sum = 0, shrink = 0;
+        for (const [a, c] of edges) { const r = len(P, a, c) / Math.max(1e-6, len(rest, a, c)); sum += Math.log(r); if (r < 0.85) shrink++; }
+        row.push(`${mode === 'lbs' ? 'lbs' : 'dq' + k} mean ${((Math.exp(sum / edges.length) - 1) * 100).toFixed(2)}% shrunk>15% ${shrink}`);
+        // a picture: the posed mesh, as clay (positions overwritten into a copy of the geometry)
+        if (process.env.SKIN_SHOTS !== '0' && name !== 'rest') {
+          const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(P, 3)); gg.setIndex(g.index); gg.computeVertexNormals();
+          const mm = new THREE.Mesh(gg); mm.matrix.copy(mesh.matrixWorld); mm.matrixAutoUpdate = false;
+          const s2 = new THREE.Scene(); s2.add(mm);
+          const cam = new THREE.PerspectiveCamera(30, W / H, 0.05, 50); const yaw = Math.PI + 0.6;
+          cam.position.set(Math.sin(yaw) * 3.6, 1.1, Math.cos(yaw) * 3.6); cam.lookAt(0, 0.95, 0);
+          const s = newShot(W, H); draw(s2, cam, s, { filter: () => true, floor: false });
+          if (k !== 1) (mode === 'lbs' ? shotsL : shotsD).push(s);
+        }
+      }
+      console.log(`  ${name.padEnd(13)} ${row.join(' | ')}`);
+    }
+    if (shotsL.length) save(`cel_skin_${id}.png`, [...shotsL, ...shotsD], shotsL.length);
+  }
+}
+
 // ---------------------------------------------------------------- numbers: knee bends and hip heights through a match
 if (which === 'stats') {
   const chars: [number, number] = [1, 0];

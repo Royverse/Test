@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { bodyMaterial } from '../src/render/fighter';
 import { bakedMaterial } from '../src/render/baked';
 import { royEyeMaterial } from '../src/render/roy_eye';
-import { addOutline } from '../src/render/cel';
+import { addOutline, enableDqs, prepOutline } from '../src/render/cel';
 import { TIERS, type TierCfg } from '../src/render/device';
 import { SkyArena } from '../src/sky/arena';
 import { SkyFX } from '../src/sky/fx';
@@ -44,7 +44,10 @@ export function shaderScenes(): { name: string; scene: THREE.Scene; camera: THRE
     const scene = litScene();
     const { mat, u } = bodyMaterial(tex(), tex(), new THREE.Color(0.6, 0.3, 1));
     const body = skinnedBox(mat);
-    addOutline(body, null, new THREE.Color(0.02, 0.01, 0.03), u);
+    // (the outline's own normals and widths, and dual quaternion skinning, as the game's fighters have them)
+    prepOutline(body.geometry, ['hips'], { c: new THREE.Vector3(0, 0.7, 0), r: 0.1 }, 0.6);
+    const line = addOutline(body, null, new THREE.Color(0.02, 0.01, 0.03), u);
+    enableDqs(body, u, line);
     scene.add(body);
     out.push({ name: 'glass-body', scene, camera });
   }
@@ -54,7 +57,9 @@ export function shaderScenes(): { name: string; scene: THREE.Scene; camera: THRE
     const v = new THREE.Vector3();
     const { mat, u } = bakedMaterial(src, new THREE.Color(0.2, 0.5, 1), { elbowL: v, tipL: v, elbowR: v, tipR: v }, 1.47);
     const body = skinnedBox(mat);
-    addOutline(body, src.map, new THREE.Color(0.2, 0.15, 0.17), u);
+    prepOutline(body.geometry, ['hips'], { c: new THREE.Vector3(0, 0.7, 0), r: 0.1 }, 0.6);
+    const line = addOutline(body, src.map, new THREE.Color(0.2, 0.15, 0.17), u, 0.35);
+    enableDqs(body, u, line);
     scene.add(body);
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.01), royEyeMaterial());
     eye.geometry.setAttribute('_eye', eye.geometry.getAttribute('position'));
