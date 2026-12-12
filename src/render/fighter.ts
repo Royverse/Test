@@ -655,7 +655,7 @@ export class FighterView {
         E.v[i] = e * (E.v[i] - j1 * y * dt);
         goal = E.x[i];
       }
-      this.endWrite(k, NP, goal);
+      write(k, goal);
     }
     back();
   }
