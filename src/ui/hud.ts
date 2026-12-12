@@ -76,6 +76,8 @@ interface Side {
   light: HTMLElement; cells: HTMLElement[]; lightShown: number;
   combo: HTMLElement; comboN: HTMLElement; comboD: HTMLElement; callout: HTMLElement; grade: HTMLElement; gradeT: number;
   shown: number; chipV: number; chipHold: number; comboT: number; lastHp: number; shake: number;
+  /** the head's place on screen (anchor()), eased */
+  ax: number; ay: number;
 }
 
 export class Hud {
@@ -131,7 +133,7 @@ export class Hud {
       const callout = h('div', `hud-callout p${i + 1}`);
       const grade = h('div', `hud-grade p${i + 1}`);
       this.root.append(combo, callout, grade);
-      this.sides.push({ root, fill, chip, guard, pips, name, light, cells, lightShown: 0, combo, comboN, comboD, callout, grade, gradeT: 0, shown: 1, chipV: 1, chipHold: 0, comboT: 0, lastHp: -1, shake: 0 });
+      this.sides.push({ root, fill, chip, guard, pips, name, light, cells, lightShown: 0, combo, comboN, comboD, callout, grade, gradeT: 0, shown: 1, chipV: 1, chipHold: 0, comboT: 0, lastHp: -1, shake: 0, ax: i ? innerWidth * 0.7 : innerWidth * 0.3, ay: innerHeight * 0.35 });
       if (i === 0) {
         this.timer = h('div', 'hud-timer', '60');
         top.append(this.timer);
@@ -168,6 +170,22 @@ export class Hud {
     this.advEl = h('div', 'hud-adv');
     this.root.append(top, this.pauseBtn, annWrap, this.boltBtn, this.sparkBtn, this.stormBtn, this.coachEl, this.trialEl, this.advEl);
     parent.append(this.root);
+  }
+
+  // ---------------------------------------------------------------- diegetic placement
+  /** where fighter i's head is on screen (CSS px): their callouts, grade and combo count hang beside it, on the
+   *  side away from the other fighter, and stay inside the screen */
+  anchor(i: number, x: number, y: number, onScreen: boolean): void {
+    const s = this.sides[i];
+    if (!s) return;
+    const W = innerWidth, H = innerHeight;
+    const other = this.sides[1 - i];
+    void other;
+    s.ax += ((onScreen ? x : s.ax) - s.ax) * 0.35;
+    s.ay += ((onScreen ? y : s.ay) - s.ay) * 0.35;
+    const cx = Math.min(W * 0.82, Math.max(W * 0.18, s.ax)), cy = Math.min(H * 0.62, Math.max(H * 0.2, s.ay));
+    for (const e of [s.combo, s.callout, s.grade]) { e.style.setProperty('--ax', `${cx.toFixed(1)}px`); e.style.setProperty('--ay', `${cy.toFixed(1)}px`); }
+    this.root.classList.add('anchored');
   }
 
   // ---------------------------------------------------------------- training: trials and frame advantage
@@ -262,12 +280,19 @@ export class Hud {
     s.comboT = 1.4;
   }
 
+  /** seconds since anything on the bars changed: past a moment the top of the screen settles back, so the fight is
+   *  what you look at, and lifts again the instant there's news */
+  private calm = 0;
+
   update(dt: number, m: Match): void {
+    this.calm += dt;
+    if (m.phase !== PH.FIGHT || m.f.some((f) => f.meter >= TUNE.meterMax) || m.timer < 10 * 60) this.calm = 0;
+    this.root.classList.toggle('calm', this.calm > 2.4);
     for (let i = 0; i < 2; i++) {
       const f = m.f[i], s = this.sides[i];
       const max = ROSTER[f.char].hp;
       const v = Math.max(0, f.hp / max);
-      if (s.lastHp >= 0 && f.hp < s.lastHp) { s.chipHold = 0.55; s.shake = 1; }
+      if (s.lastHp >= 0 && f.hp < s.lastHp) { s.chipHold = 0.55; s.shake = 1; this.calm = 0; }
       if (f.hp > s.lastHp) { s.chipV = v; } // a new round refills
       s.lastHp = f.hp;
       s.shown += (v - s.shown) * Math.min(1, dt * 30);
@@ -281,6 +306,8 @@ export class Hud {
       s.guard.style.transform = `scaleX(${Math.max(0, g).toFixed(3)})`;
       s.guard.parentElement!.classList.toggle('broken', f.st === 18);
       s.guard.parentElement!.classList.toggle('low', g < 0.3);
+      // the guard only shows once it has been worn
+      s.guard.parentElement!.classList.toggle('full', g > 0.985 && f.st !== 18);
       s.pips.forEach((p, k) => p.classList.toggle('won', m.wins[i] > k));
       // Light: three cells; the bar eases toward the number so a spend drains visibly
       s.lightShown += (f.meter - s.lightShown) * Math.min(1, dt * 12);

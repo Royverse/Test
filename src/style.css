@@ -439,3 +439,30 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .sky-btn.held { transform: scale(1.12); box-shadow: 0 0 0 2px #fff, 0 0 34px rgba(150,220,255,1); }
 .sky-btn.burst.on { background: radial-gradient(circle, rgba(255,240,200,.45), rgba(255,170,60,.2) 60%, rgba(30,16,8,.6) 72%); box-shadow: 0 0 0 1.5px rgba(255,225,180,.85), 0 0 18px rgba(255,170,80,.6); }
 .sky-btn:active { transform: scale(.88); }
+
+/* ---------------------------------------------------------------- minimal, diegetic HUD (the quiet pass)
+   The bars are hairlines that settle back when nothing is happening; the guard appears only once it's worn; the
+   callouts, combo counts and grades hang by the fighter they belong to (Hud.anchor), not in fixed screen corners.
+   The body itself carries the rest: the veins fill with Light, the cracks show the damage. */
+.hud-top { top: calc(var(--safe-t) + 1.6vh); transition: opacity .6s ease; }
+.hud.calm .hud-top { opacity: .5; }
+.hud.calm .hud-pause { opacity: .25; }
+.hud-name { font-weight: 600; font-size: clamp(9px, 2.6vh, 13px); letter-spacing: .26em; opacity: .78; text-shadow: none; }
+.hud-pips b { width: 7px; height: 7px; border-width: 1px; }
+.hud-bar { height: clamp(5px, 1.7vh, 9px); background: rgba(10,12,22,.45); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.hud-side.p2 .hud-bar { clip-path: polygon(0 0, 100% 0, 100% 100%, 6px 100%); }
+.hud-bar-gloss { display: none; }
+.hud-fill { background: linear-gradient(180deg, color-mix(in srgb, var(--c) 40%, white), var(--c)); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 70%, transparent); }
+.hud-chip { opacity: .7; }
+.hud-guard { height: 2px; margin-top: .5vh; transition: opacity .35s; }
+.hud-guard.full { opacity: 0; }
+.hud-light b { height: 4px; }
+.hud-timer { font-size: clamp(15px, 5.4vh, 28px); font-weight: 600; text-shadow: none; opacity: .9; }
+.hud-pause { opacity: .4; }
+.hud.anchored .hud-combo, .hud.anchored .hud-callout, .hud.anchored .hud-grade { top: var(--ay); left: var(--ax); right: auto; }
+.hud.anchored .hud-combo { margin: -9vh 0 0 6vw; }
+.hud.anchored .hud-combo.p2 { margin: -9vh 0 0 -6vw; translate: -100% 0; text-align: right; }
+.hud.anchored .hud-callout { margin: -16vh 0 0 0; translate: -50% 0; white-space: nowrap; }
+.hud.anchored .hud-grade { margin: 3vh 0 0 6vw; }
+.hud.anchored .hud-grade.p2 { margin: 3vh 0 0 -6vw; translate: -100% 0; }
+.hud-combo b { font-size: clamp(22px, 9vh, 48px); }

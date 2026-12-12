@@ -6,13 +6,18 @@ import { LV, ST, type Fighter, type Match } from '../sim/types';
 import { ROSTER, moveOf } from '../fighters';
 import type { FighterArt } from '../fighters/types';
 import { TUNE } from '../sim/match';
-import { measureTorso, Rig, newPose, type Pose, type RigData } from './rig';
+import { measureTorso, Rig, newPose, tightenHinges, windOutward, type Pose, type RigData } from './rig';
 import { Animator } from './anim';
 import { Retarget } from './retarget';
 import { subdivideSkinned } from './subdivide';
 import { bakedMaterial } from './baked';
 import { royEyeMaterial } from './roy_eye';
 import { CEL_GLASS, CEL_PARS, addOutline, celUniforms } from './cel';
+
+const _sepV = new THREE.Vector3();
+/** a model's skin with its hinges tightened, once per model however many views wear it */
+const _hinged = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+const _cA = new THREE.Vector3(), _cB = new THREE.Vector3(), _cC = new THREE.Vector3(), _cD = new THREE.Vector3(), _cE = new THREE.Vector3(), _cF = new THREE.Vector3(), _cM = new THREE.Matrix4();
 
 export const LEVEL_COLOR: Record<number, THREE.Color> = {
   [LV.HIGH]: new THREE.Color(0.2, 0.85, 1.0),
@@ -248,6 +253,11 @@ export class FighterView {
   tellLevel = -1;
   tellAmt = 0;
   private prevX = 0; private prevZ = 0; private curX = 0; private curZ = 0;
+  /** the other fighter (strikes stop at its surface: contact()) */
+  opp: FighterView | null = null;
+  /** the body's girth from its spine (metres), and the visual nudge separate() gives it along the axis */
+  girth = 0.16;
+  private sep = 0; private sepX = 0; private sepZ = 0;
   private mirror = 1;
   /** her eyes, and the glint where a Flashstep is going to land */
   eyes: THREE.Mesh[];
@@ -271,6 +281,24 @@ export class FighterView {
     if (!sk) throw new Error('fighter: no skinned mesh');
     this.skinned = sk;
     // a device with the headroom gets the body subdivided once (subdivide.ts): rounder silhouettes, the same likeness
+    if (this.art.hinge) {
+      // joints that bend at the joint, not along the limb (rig.ts tightenHinges), on this view's own copy of the skin
+      const m = sk as THREE.SkinnedMesh;
+      const hit = _hinged.get(m.geometry);
+      if (hit) m.geometry = hit;
+      else {
+        const src = m.geometry;
+        m.geometry = src.clone();
+        this.body.updateMatrixWorld(true);
+        const toModel = new THREE.Matrix4().copy(this.body.matrixWorld).invert().multiply(m.matrixWorld);
+        const J: Record<string, THREE.Vector3> = {};
+        for (const [k, vv] of Object.entries(assets.rig.joints)) J[k] = new THREE.Vector3(vv[0], vv[1], vv[2]);
+        const nh = tightenHinges(m, J, toModel, this.art.hinge);
+        if (this.art.cull) { m.geometry.setIndex(m.geometry.getIndex()!.clone()); const nf = windOutward(m.geometry); if ((globalThis as { __hingeLog?: boolean }).__hingeLog) console.log(`wound ${nf} triangles outward`); }
+        if ((globalThis as { __hingeLog?: boolean }).__hingeLog) console.log(`hinges: ${nh} vertices re-blended`);
+        _hinged.set(src, m.geometry);
+      }
+    }
     if (smooth) (sk as THREE.SkinnedMesh).geometry = subdivideSkinned((sk as THREE.SkinnedMesh).geometry);
     if (this.art.skin === 'baked') {
       // the atlas, with the tell, the flash, the unmaking and the circuit traces of his Light on top; his own eyes
@@ -279,6 +307,8 @@ export class FighterView {
         { elbowL: j('elbow.L'), tipL: j('handTip.L'), elbowR: j('elbow.R'), tipR: j('handTip.R') }, J.head[1] + 0.025);
       this.u = u;
       (this.skinned as THREE.SkinnedMesh).material = mat;
+      // one side only: his clothes are shells over shells, and their insides showed through wherever a pose folded them
+      if (this.art.cull) mat.side = THREE.FrontSide;
       const eye = royEyeMaterial();
       // his lenses, clear: a coated lens scatters nothing, so it only adds its faint reflection (a few per cent
       // face-on, more at a glancing angle) over his eyes. The exported one was a milky white at 14%, and lit by the
@@ -295,6 +325,8 @@ export class FighterView {
       const { mat, u } = bodyMaterial(normal, masks, hue);
       this.u = u;
       (this.skinned as THREE.SkinnedMesh).material = mat;
+      // one side only: his clothes are shells over shells, and their insides showed through wherever a pose folded them
+      if (this.art.cull) mat.side = THREE.FrontSide;
     }
     this.skinned.frustumCulled = false;
     // the painted-cel look's ink line (cel.ts): coloured from his own atlas; a violet-black edge round her glass
@@ -313,6 +345,9 @@ export class FighterView {
       this.body.updateMatrixWorld(true);
       const toModel = new THREE.Matrix4().copy(this.body.matrixWorld).invert().multiply(this.skinned.matrixWorld);
       this.rig.torso = measureTorso(this.skinned as THREE.SkinnedMesh, toModel, J['hip.L'][1] - 0.1, J.neck[1]);
+      const T = this.rig.torso;
+      // how far the body reaches out from its spine, any way it faces: the space separate() keeps between two bodies
+      this.girth = T.y.length ? Math.max(...T.f, ...T.b.map((b) => -b), ...T.w.map((w) => w * 0.85)) : 0.16;
     }
     if (ribbon) {
       this.ribbon = new Strip(16, hue.clone().multiplyScalar(1.6), 0.35);
@@ -463,6 +498,71 @@ export class FighterView {
     return out.copy(this.rig.P[keys[Math.floor(Math.random() * keys.length)]]).applyMatrix4(this.body.matrixWorld);
   }
 
+  /** Two bodies built differently share one spacing in the sim (its push boxes are the same for everyone), so a
+   *  broad body and a lunging one can sink into each other. After both are posed: if their torsos (the spine's
+   *  joints, out by each body's girth) overlap along the line between them, ease both apart, visually only, by half
+   *  the overlap each. Limbs still reach in (a strike is meant to land); a throw holds them together. */
+  static separate(a: FighterView, b: FighterView, m: Match, dt: number): void {
+    const fa = m.f[a.id], fb = m.f[b.id];
+    const holding = (f: Fighter) => f.st === ST.THROW || f.st === ST.GRABBED || f.st === ST.KO;
+    let dx = b.root.position.x - a.root.position.x, dz = b.root.position.z - a.root.position.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) { dx = m.ax; dz = m.az; } else { dx /= len; dz /= len; }
+    const reach = (v: FighterView, sgn: number) => {
+      // the furthest the torso comes toward the other (sgn +1) or back toward this one (sgn -1), along the line
+      let best = -Infinity;
+      for (const k of ['root', 'spine', 'chest', 'neck', 'head']) {
+        _sepV.copy(v.rig.P[k]).applyMatrix4(v.body.matrixWorld);
+        best = Math.max(best, sgn * (_sepV.x * dx + _sepV.z * dz));
+      }
+      return sgn * best + sgn * v.girth;
+    };
+    let overlap = 0;
+    if (!holding(fa) && !holding(fb)) {
+      const front = reach(a, 1), back = reach(b, -1);
+      overlap = front - back + (a.sep + b.sep); // as if neither were nudged
+    }
+    const want = THREE.MathUtils.clamp(overlap + 0.015, 0, 0.3) / 2;
+    const k = Math.min(1, dt * (want > a.sep ? 20 : 6));
+    for (const [v, sgn] of [[a, -1], [b, 1]] as [FighterView, number][]) {
+      v.sep += (want - v.sep) * k;
+      v.sepX = dx * v.sep * sgn; v.sepZ = dz * v.sep * sgn;
+    }
+  }
+
+  /** if the striking limb's end is inside the other body (its spine, root to head, out by its girth; the head a
+   *  ball), move the limb's target to the surface, straight out from the spine. Returns whether it moved. */
+  private contact(pose: Pose, limb: string): boolean {
+    const o = this.opp!, P = this.rig.P, mw = this.body.matrixWorld;
+    const hand = limb === 'handL' || limb === 'handR';
+    const s = limb.endsWith('L') ? 'L' : 'R';
+    const end = _cA.copy(P[hand ? `wrist.${s}` : `ankle.${s}`]).applyMatrix4(mw);
+    const pad = hand ? 0.07 : 0.09;
+    const om = o.body.matrixWorld, OP = o.rig.P;
+    let best = Infinity, need = 0;
+    const segs: [string, string, number][] = [['root', 'spine', o.girth], ['spine', 'chest', o.girth], ['chest', 'neck', o.girth * 0.9], ['head', 'headTop', 0.12]];
+    for (const [ka, kb, r] of segs) {
+      const a = _cB.copy(OP[ka]).applyMatrix4(om), b = _cC.copy(OP[kb]).applyMatrix4(om);
+      const ab = _cD.subVectors(b, a), t = THREE.MathUtils.clamp(_cE.subVectors(end, a).dot(ab) / Math.max(1e-6, ab.lengthSq()), 0, 1);
+      const c = a.addScaledVector(ab, t);
+      const d = end.distanceTo(c);
+      const lack = r + pad - d;
+      if (lack > need) { need = lack; best = d; _cF.copy(c); }
+    }
+    if (need <= 0.005) return false;
+    // out from the axis to the surface (straight back toward this body if it sits right on the axis)
+    const dir = _cE.subVectors(end, _cF);
+    if (best < 1e-4) dir.copy(this.root.position).sub(_cF).setY(0);
+    dir.normalize();
+    const fixed = _cF.addScaledVector(dir, best + need);
+    // back to model space; a kick measured from the hip becomes an absolute target for this frame
+    const inv = _cM.copy(mw).invert();
+    fixed.applyMatrix4(inv);
+    if (hand) (s === 'L' ? pose.wristL : pose.wristR).copy(fixed);
+    else { (s === 'L' ? pose.ankleL : pose.ankleR).copy(fixed); if (s === 'L') pose.ankleHipL = false; else pose.ankleHipR = false; }
+    return true;
+  }
+
   /** remember where the sim had this fighter before its next step (for interpolation) */
   beforeStep(f: Fighter): void { this.prevX = f.px; this.prevZ = f.pz; }
   afterStep(f: Fighter): void { this.curX = f.px; this.curZ = f.pz; }
@@ -497,7 +597,7 @@ export class FighterView {
     while (d < -Math.PI) d += Math.PI * 2;
     this.yaw += d * Math.min(1, dt * 18);
     this.mirror = f.facing < 0 ? -1 : 1;
-    this.root.position.set(x, 0, z);
+    this.root.position.set(x + this.sepX, 0, z + this.sepZ);
     this.root.rotation.set(0, this.yaw, 0);
     this.root.scale.set(this.mirror, 1, 1);
     const out = this.anim.update(dt, time, m, f, o, alpha, frozen, this.toModel, this.toWorld);
@@ -514,7 +614,7 @@ export class FighterView {
       pose = this.retarget.apply(out.pose, {
         py: f.py,
         lock: { handL: sk0.limb === 'handL' ? lk : 0, handR: sk0.limb === 'handR' ? lk : 0, footL: sk0.limb === 'footL' ? lk : 0, footR: sk0.limb === 'footR' ? lk : 0 },
-        guardL: _g1.set(go, g, gf), guardR: _g2.set(-go, g, gf),
+        guardL: _g1.set(go, g, gf), guardR: _g2.set(-go, g, gf), drop: this.art.motion?.hipDrop ?? 1,
       }, this.rpose);
     }
     // the body's own poses (its intro, its win), placed in its own model space
@@ -528,6 +628,13 @@ export class FighterView {
     if (this.poseHook) this.poseHook(pose, dt);
     this.rig.apply(pose);
     this.body.updateMatrixWorld(true);
+    // a strike lands ON the body it hits: the animator aims limbs at the sim's hitboxes, which sit inside the other
+    // body (and deeper into a broad one), so a fist or a foot that ends up inside the other torso is drawn back out
+    // to its surface, and the limb solved again
+    if (this.opp && out.strike.limb && this.contact(pose, out.strike.limb)) {
+      this.rig.apply(pose);
+      this.body.updateMatrixWorld(true);
+    }
     if (this.bow) this.bowDraw(dt, time, cam);
 
     const P = this.rig.P;

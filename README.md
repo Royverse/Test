@@ -41,6 +41,7 @@ URL options: `?q=lite|medium|high` forces a quality tier, `?perf` shows draw cal
 | `npm run clips` | retarget the CMU motion capture takes onto Vela → `src/render/clips.gen.json` |
 | `npm run shaders` | compile every custom shader as three.js builds it, with glslangValidator (apt: glslang-tools); no browser |
 | `npm run sky:smoke` | whole SKYBREAK bot matches through the real models and the mode on a mocked WebGL context; no browser |
+| `npm run poses [rest\|lab\|ground\|sky\|close\|stats]` | the fighters drawn as clay on the CPU (real frames, held test poses) to `shots/poses/`; no browser |
 | `npm run moves` | regenerate `docs/MOVES.md` from the move data |
 | `npm run balance` | 1,200+ bot matches: side balance and bot ladder → `docs/BALANCE.md` |
 | `npm run e2e` | the build in Chromium at 844×390: loads, browser/Node determinism, gestures, pause, a full match, XP saved, trials and SHOW ME, a bout of the Climb |

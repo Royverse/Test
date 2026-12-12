@@ -131,6 +131,8 @@ export class SkyMode {
       b.attach(d.scene, chars[slot]);
       return b;
     });
+    // the sky's bodies fly apart and come together on their own terms: no ground contact rules between them
+    for (const row of views) for (const v of row) v.opp = null;
     this.skyfx.setHues(hues[0], hues[1]);
     this.newMatch();
     // the HUD and the thumbs

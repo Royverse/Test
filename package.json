@@ -20,7 +20,8 @@
     "gates": "npm run typecheck && npm test && npm run shaders && npm run sky:smoke && npm run moves && npm run balance && npm run e2e && npm run report",
     "clips": "python3 tools/mocap/build_clips.py",
     "shaders": "tsx tools/shader_check.ts",
-    "sky:smoke": "tsx tools/sky_smoke.ts"
+    "sky:smoke": "tsx tools/sky_smoke.ts",
+    "poses": "tsx tools/pose_shots.ts"
   },
   "dependencies": {
     "@fontsource/chakra-petch": "^5.3.0",

@@ -20,6 +20,8 @@ export interface RetargetIn {
   lock: { handL: number; handR: number; footL: number; footR: number };
   /** where his guard sits from where hers would (model space, added to the hands that aren't striking) */
   guardL: THREE.Vector3; guardR: THREE.Vector3;
+  /** how much of her knee drop this body takes (after the leg ratio): a heavy body sinks less into a lunge */
+  drop?: number;
 }
 
 const _q = new THREE.Quaternion(), _e = new THREE.Euler();
@@ -85,7 +87,7 @@ export class Retarget {
     out.reach.armL = p.reach.armL; out.reach.armR = p.reach.armR;
     // the hips: her knee-drop scaled to his legs, the jump whole
     const drop = S.rootY + o.py - p.root.y;
-    out.root.set(p.root.x, D.rootY + o.py - drop * this.kLeg, p.root.z);
+    out.root.set(p.root.x, D.rootY + o.py - drop * this.kLeg * (drop > 0 ? o.drop ?? 1 : 1), p.root.z);
     S.fk(p); D.fk(out);
     // hands: from the shoulder, scaled; a striking hand onto its target
     const rel = new THREE.Vector3();

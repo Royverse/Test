@@ -10,3 +10,4 @@ tools/blender/__pycache__/
 tools/mocap/__pycache__/
 .netlify/
 build/
+/shots/

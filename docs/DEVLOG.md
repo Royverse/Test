@@ -252,3 +252,13 @@ Roy wanted the fighters to have more life and dimension, in an art style that do
 - Bots at five levels; Vela and Roy within 45–55% of each other at levels 3–5.
 
 **Checked without a browser (D56).** `npm run shaders` compiles every custom shader as three.js builds it; `npm run sky:smoke` drives whole bot matches through the real models and the mode on a mocked WebGL context. 171 tests pass. Nobody has seen a frame yet: the next step is a phone.
+
+## 2026-12-12: The models, the motion and a quieter HUD
+
+Roy saw the fighters looking wonky. With no browser on this machine, the first job was a way to see them: `npm run poses` renders real match frames and held test poses as clay (D57). The sheets showed the problems straight away.
+- **Elbows pinched to a neck** on every bend, worst on Roy: the forearm was twisted up to half a turn against the upper arm. Now the forearm and shin only hinge on their parent (D58).
+- **Roy's legs bent like hoses** and his clothes' inner shells showed through: tighter blends at the knees and elbows, inward triangles turned out, front faces only (D59).
+- **Fists sank into bodies** and broad bodies overlapped: strikes now stop at the surface they hit, and the views ease apart when two torsos would overlap. Roy stands taller and sinks less into lunges (D60).
+- **The HUD** is now hairline bars that settle back when nothing is happening, and the callouts hang by the fighters (D61).
+
+Checks: tsc, 171 tests, all shaders, the sky smoke run, moves and balance (the sim is unchanged), the build. Still not seen on a real screen: the e2e run and screenshots need a browser.

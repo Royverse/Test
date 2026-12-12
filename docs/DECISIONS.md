@@ -372,3 +372,18 @@ The sky could have had a bigger meter, but the HUD, the coach marks and the play
 
 ### D56. Checked without a browser
 The machine this was built on couldn't run a browser. So: every custom shader is assembled the way three.js assembles it (a WebGL 2 context mocked far enough for the renderer to build programs) and compiled by glslangValidator (`npm run shaders`); and whole bot matches run through the real models (textures stripped), views, animator, arena, camera and mode on the same mock (`npm run sky:smoke`), failing on any exception or NaN. Both are in the gates. Neither shows what a frame looks like.
+
+### D57. Look at the bodies with no GPU
+The build machine still can't run a browser, and Roy saw the fighters looking wonky. So `npm run poses` (tools/pose_shots.ts) draws them anyway: the real models, views, animator, rig and retarget, posed by real bot matches or held test poses, skinned on the CPU with the same bone matrices the GPU uses, and rasterised as clay to PNG contact sheets (tools/softrender.ts). It can colour each vertex by the bone that carries it. It shows shape, pose and deformation, not the game's shading. Every fix below was found and checked on those sheets.
+
+### D58. The forearm and shin only hinge
+The solver turned each forearm by its own reference (the direction back to the shoulder), which disagreed with the upper arm's by up to half a turn. Linear blend skinning averages the two bones' matrices across the elbow, and two bones twisted against each other average to a pinch: the elbow collapsed to a neck (the "candy wrapper"), worst on Roy. Now the upper arm and thigh turn so their rest hinge faces the way the joint now bends (the pole when the limb is straight, the shortest swing when even that is undefined, so a straight punch never flips), and the forearm and shin are their parent's turn plus a pure hinge. A twist between them is impossible by construction.
+
+### D59. Joints bend at the joint
+Roy's skin blends thigh into shin (and upper arm into forearm) along most of the limb, so his short, baggy legs bent like a rubber hose. At load, `tightenHinges` re-blends just the vertices carried by those two bones across a band of a few centimetres either side of the plane that halves the bend. His triangles that were wound inward are turned out, and his skin is drawn front faces only: his clothes are shells over shells, and with both sides drawn the insides showed through wherever a pose folded them. Through a seam you now see the ink outline's hull, which reads as a drawn line.
+
+### D60. Strikes land on the body, and bodies don't sink into each other
+The animator aims a strike at the sim's hitbox, which sits inside the defender (deeper into a broad body). After posing, a striking fist or foot that ends inside the other fighter's torso (spine segments out by that body's measured girth, the head a ball) is moved to the surface and the limb solved again. And because the sim's push boxes are the same for everyone, a broad body and a lunging one could overlap: if the two torsos overlap along the line between them, both views ease apart by half the overlap. Both are visual only; the sim, the hitboxes and the replays are untouched. Roy stands a little taller and sinks less into a lunge (`hipDrop`), with his knees less splayed.
+
+### D61. A quiet HUD that lives by the fighters
+The bars are hairlines; the guard shows only once it's worn; the top of the screen settles back after a couple of seconds with nothing new on it (damage, full Light, the last ten seconds bring it back). Callouts, combo counts and grades hang beside the head of the fighter they belong to instead of in fixed corners. The bodies carry the rest: veins fill with Light, cracks show the damage.

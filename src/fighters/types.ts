@@ -92,6 +92,10 @@ export interface FighterArt {
   super: 'streak' | 'bow';
   /** the animator's stance for this body: feet (u, w) and how far the guard sits up and out from where Vela's does */
   stance?: { footL: [number, number]; footR: [number, number]; guardUp: number; guardOut: number; guardFwd: number };
+  /** re-blend the skin at the knees and elbows over this band (metres either side of the joint): rig.ts tightenHinges */
+  hinge?: { knee: number; elbow: number };
+  /** draw the skin's front faces only (its triangles turned outward first): for a body whose inner shells showed */
+  cull?: boolean;
   /** how this body moves, where it differs from the animator's own (Vela's) way (render/anim.ts MOTION) */
   motion?: Partial<MotionStyle>;
 }
@@ -103,6 +107,8 @@ export interface MotionStyle {
   bounceHz: number; bounce: number; breathHz: number; breath: number; rockHz: number; rock: number;
   /** how much taller than Vela's the stance stands, and the crouch (metres of her hip height: the knees bend less) */
   stand: number; crouch: number;
+  /** how much of the animator's knee drop (in strikes and stuns) this body takes, after its leg length (1: all) */
+  hipDrop?: number;
   /** how far the knees point out to the sides (1: Vela's; less: forward over the toes) */
   knees: number;
   /** walking: step rate, how far the body drops as each foot lands, how far it rolls onto the standing foot; how

@@ -1,0 +1,333 @@
+// npm run poses: look at the fighters with no GPU. Loads the real models (textures stripped), the real views, animator
+// and rig, plays bot matches on the ground and in the sky, and draws chosen frames through the software rasterizer
+// (softrender.ts) to PNG contact sheets in shots/poses/. Clay, not the game's shading: it is for pose, motion and
+// deformation, and it is how this repo's poses get checked on a machine that can't run a browser.
+//   npx tsx tools/pose_shots.ts [rest|ground|sky|all]
+import fs from 'node:fs';
+import path from 'node:path';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mockGL } from './mockgl';
+import { clone as cloneSkin } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { draw, newShot, png, sheet, type Shot } from './softrender';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const OUT = path.join(ROOT, 'shots/poses');
+fs.mkdirSync(OUT, { recursive: true });
+const which = process.argv[2] ?? 'all';
+(globalThis as { __hingeLog?: boolean }).__hingeLog = !!process.env.VERBOSE;
+const W = Number(process.env.SHOT_W ?? 360), H = Number(process.env.SHOT_H ?? 300);
+
+const stub = (): unknown => {
+  const t = function () { /* callable */ } as unknown as Record<string | symbol, unknown>;
+  return new Proxy(t, {
+    get(o, k) { if (k in o) return o[k]; if (k === Symbol.toPrimitive) return () => ''; if (k === 'then') return undefined; const s = stub(); o[k] = s; return s; },
+    set(o, k, v) { o[k] = v; return true; },
+    apply() { return stub(); },
+  });
+};
+const g = globalThis as unknown as Record<string, unknown>;
+g.window = globalThis; g.self = globalThis;
+g.innerWidth = 844; g.innerHeight = 390; g.devicePixelRatio = 2;
+g.document = { createElement: () => stub() };
+g.requestAnimationFrame = () => 0;
+
+async function body(file: string): Promise<THREE.Group> {
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  const doc = await io.read(path.join(ROOT, 'public/assets', file));
+  for (const t of doc.getRoot().listTextures()) t.dispose();
+  for (const e of doc.getRoot().listExtensionsUsed()) if (e.extensionName === 'KHR_texture_basisu' || e.extensionName === 'EXT_meshopt_compression') e.dispose();
+  const glb = await io.writeBinary(doc);
+  const buf = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer;
+  return new Promise((res, rej) => new GLTFLoader().parse(buf, '', (gl) => res(gl.scene), rej));
+}
+
+const { FighterView } = await import('../src/render/fighter');
+const { ROSTER } = await import('../src/fighters');
+const { createMatch, defaultConfig, step } = await import('../src/sim/match');
+const { Bot } = await import('../src/ai/bot');
+const { ST } = await import('../src/sim/types');
+
+const rigs = { vela: JSON.parse(fs.readFileSync(path.join(ROOT, 'public/assets/vela_rig.json'), 'utf8')), roy: JSON.parse(fs.readFileSync(path.join(ROOT, 'public/assets/roy_rig.json'), 'utf8')) };
+const scenes = { vela: await body('vela.glb'), roy: await body('roy.glb') };
+const bodies: Record<string, { scene: THREE.Object3D; rig: typeof rigs.vela; srcRig?: typeof rigs.vela }> = {
+  vela: { scene: scenes.vela, rig: rigs.vela },
+  roy: { scene: scenes.roy, rig: rigs.roy, srcRig: rigs.vela },
+};
+new THREE.WebGLRenderer({ canvas: { width: 1, height: 1, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => null } as unknown as HTMLCanvasElement, context: mockGL([]) });
+
+const TINT = [new THREE.Color(0.78, 0.62, 0.58), new THREE.Color(0.55, 0.66, 0.8)];
+const tintOf = (views: InstanceType<typeof FighterView>[]) => (m: THREE.Mesh) => {
+  for (let k = 0; k < views.length; k++) { let hit = false; views[k].root.traverse((o) => { if (o === m) hit = true; }); if (hit) return TINT[k % 2]; }
+  return new THREE.Color(0.7, 0.7, 0.7);
+};
+
+function minDist(views: InstanceType<typeof FighterView>[]): number {
+  // the closest any vertex of one body comes to any of the other's (sampled), in metres: below zero isn't possible,
+  // so this is an upper bound on how far apart the surfaces are; ~0 means touching or through
+  const pts = views.map((v) => {
+    const out: THREE.Vector3[] = [];
+    v.root.updateMatrixWorld(true);
+    v.root.traverse((o) => { const sm = o as THREE.SkinnedMesh; if (!sm.isSkinnedMesh) return; const n = sm.geometry.getAttribute('position').count; for (let i = 0; i < n; i += 7) { const p = new THREE.Vector3(); sm.getVertexPosition(i, p); p.applyMatrix4(sm.matrixWorld); out.push(p); } });
+    return out;
+  });
+  let best = Infinity;
+  for (const a of pts[0]) for (const b of pts[1]) { const d = a.distanceToSquared(b); if (d < best) best = d; }
+  return Math.sqrt(best);
+}
+
+function save(name: string, shots: Shot[], cols: number): void {
+  fs.writeFileSync(path.join(OUT, name), png(sheet(shots, cols)));
+  console.log(`  shots/poses/${name}: ${shots.length} frames`);
+}
+
+// ---------------------------------------------------------------- the bodies at rest and in a few held poses
+if (which === 'rest' || which === 'all') {
+  for (const id of ['vela', 'roy'] as const) {
+    const sc = new THREE.Scene();
+    const b = bodies[id];
+    const obj = b.scene.clone(true);
+    sc.add(obj);
+    const shots: Shot[] = [];
+    for (const [yaw, boneTint] of [[0, false], [Math.PI / 2, false], [Math.PI, false], [0.6, true]] as [number, boolean][]) {
+      const cam = new THREE.PerspectiveCamera(30, W / H, 0.05, 50);
+      cam.position.set(Math.sin(yaw) * 4.6, 1.0, Math.cos(yaw) * 4.6);
+      cam.lookAt(0, 0.92, 0);
+      const s = newShot(W, H);
+      draw(sc, cam, s, { boneTint });
+      shots.push(s);
+    }
+    save(`rest_${id}.png`, shots, 4);
+  }
+}
+
+// ---------------------------------------------------------------- a lab: held test poses straight onto each rig
+if (which === 'lab' || which === 'all') {
+  const { Rig, newPose } = await import('../src/render/rig');
+  type P = ReturnType<typeof newPose>;
+  for (const id of ['vela', 'roy'] as const) {
+    const b = bodies[id];
+    const obj = cloneSkin(b.scene);
+    const rig = new Rig(obj, b.rig);
+    const J = rig.J;
+    const sc = new THREE.Scene(); sc.add(obj);
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const base = (): P => {
+      const p = newPose();
+      p.root.copy(J.root);
+      for (const s of ['L', 'R'] as const) {
+        const sg = s === 'L' ? 1 : -1;
+        p[`wrist${s}`].copy(J[`shoulder.${s}`]).add(v(0.06 * sg, -rig.len[`upper${s}`] - rig.len[`fore${s}`] * 0.97, 0.02));
+        p[`elbow${s}`].set(0, 0, -1);
+        p[`ankle${s}`].copy(J[`ankle.${s}`]);
+        p[`knee${s}`].set(0, 0, 1);
+        p[`foot${s}`] = [0, 0.4];
+      }
+      return p;
+    };
+    const L = rig.len, sh = (s: 'L' | 'R') => J[`shoulder.${s}`];
+    const poses: [string, (p: P) => void][] = [
+      ['arms down', () => {}],
+      ['rest', (p) => { for (const s of ['L', 'R'] as const) { p[`wrist${s}`].copy(J[`wrist.${s}`]); p[`elbow${s}`].set(0, 0, -1); } }],
+      ['guard', (p) => { for (const s of ['L', 'R'] as const) { const sg = s === 'L' ? 1 : -1; p[`wrist${s}`].copy(sh(s)).add(v(-0.12 * sg, 0.0, 0.25)); p[`elbow${s}`].set(0.5 * sg, -1, -0.2).normalize(); } }],
+      ['elbows 150', (p) => { for (const s of ['L', 'R'] as const) { const sg = s === 'L' ? 1 : -1; p[`wrist${s}`].copy(sh(s)).add(v(0.02 * sg, -0.02, 0.1)); p[`elbow${s}`].set(0.2 * sg, -1, 0).normalize(); } }],
+      ['arms forward', (p) => { for (const s of ['L', 'R'] as const) p[`wrist${s}`].copy(sh(s)).add(v(0, 0, (L[`upper${s}`] + L[`fore${s}`]) * 0.98)); }],
+      ['arms up', (p) => { for (const s of ['L', 'R'] as const) { const sg = s === 'L' ? 1 : -1; p[`wrist${s}`].copy(sh(s)).add(v(0.1 * sg, (L[`upper${s}`] + L[`fore${s}`]) * 0.95, 0.05)); p[`elbow${s}`].set(sg, 0, 0); } }],
+      ['squat', (p) => { p.root.y -= (J.root.y - J['ankle.L'].y) * 0.38; for (const s of ['L', 'R'] as const) { const sg = s === 'L' ? 1 : -1; p[`knee${s}`].set(0.3 * sg, 0, 1).normalize(); p[`ankle${s}`].x += 0.05 * sg; } }],
+      ['knee up', (p) => { p.ankleL.copy(J['hip.L']).add(v(0.02, -L.thighL * 0.6, L.thighL * 0.7)); }],
+      ['twist + lean', (p) => { p.spine = [0.25, 0.35, 0]; p.chest = [0.1, 0.3, 0.1]; }],
+    ];
+    const shots: Shot[] = [];
+    const only = process.env.POSES ? process.env.POSES.split(',').map(Number) : null;
+    const zoom = Number(process.env.ZOOM ?? 1), look = (process.env.LOOK ?? '0,0.85,0').split(',').map(Number);
+    const yaws = (process.env.YAWS ?? `${Math.PI + 0.5},${Math.PI / 2 + 0.2}`).split(',').map(Number);
+    let count = 0;
+    for (const yaw of yaws) for (const [k, [, f]] of poses.entries()) {
+      if (only && !only.includes(k)) continue;
+      count++;
+      const p = base(); f(p); rig.apply(p);
+      const cam = new THREE.PerspectiveCamera(30 / zoom, W / H, 0.05, 50);
+      cam.position.set(look[0] + Math.sin(yaw) * 3.6, look[1] + 0.15, look[2] + Math.cos(yaw) * 3.6);
+      cam.lookAt(look[0], look[1], look[2]);
+      const s = newShot(W, H);
+      draw(sc, cam, s, { boneTint: !!process.env.BONES, vertexColor: !process.env.CLAY, cull: !!process.env.CULL, filter: () => true });
+      shots.push(s);
+    }
+    save(`lab_${id}.png`, shots, Math.ceil(count / yaws.length));
+  }
+}
+
+// ---------------------------------------------------------------- ground: bot matches, frames picked through moves
+if (which === 'ground' || which === 'all') {
+  for (const [chars, seed] of [[[0, 1], 3], [[1, 0], 7]] as [[number, number], number][]) {
+    const scene = new THREE.Scene();
+    const views = [0, 1].map((slot) => {
+      const d = ROSTER[chars[slot]];
+      return new FighterView({ ...bodies[d.art.model], art: d.art }, slot, new THREE.Color(...d.hue), null, null, false, true);
+    });
+    for (const v of views) scene.add(...v.objects());
+    if (!process.env.NOCONTACT) { views[0].opp = views[1]; views[1].opp = views[0]; }
+    const m = createMatch(defaultConfig(seed, chars));
+    const bots = [new Bot(0, 5, seed * 7 + 1), new Bot(1, 5, seed * 13 + 5)];
+    const cam = new THREE.PerspectiveCamera(32, W / H, 0.05, 80);
+    const shots: Shot[] = [];
+    const labels: string[] = [];
+    let lastShot = -999;
+    const want = 24;
+    for (let i = 0; i < 60 * 70 && shots.length < want; i++) {
+      for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]);
+      step(m, bots[0].think(m), bots[1].think(m));
+      for (let k = 0; k < 2; k++) views[k].afterStep(m.f[k]);
+      for (let k = 0; k < 2; k++) views[k].update(1 / 60, i / 60, m, m.f[k], m.f[1 - k], 1, cam);
+      if (!process.env.NOSEP) FighterView.separate(views[0], views[1], m, 1 / 60);
+      // frame the pair from the side, as the game's camera does
+      const ax = (m.f[0].px + m.f[1].px) / 2, az = (m.f[0].pz + m.f[1].pz) / 2;
+      const nx = -m.az, nz = m.ax;
+      const sep = Math.hypot(m.f[0].px - m.f[1].px, m.f[0].pz - m.f[1].pz);
+      const dist = 2.6 + sep * 1.1;
+      cam.position.set(ax + nx * dist, 1.15, az + nz * dist);
+      cam.lookAt(ax, 0.95, az);
+      // a frame in the middle of a strike's active window, or a hitstun, or now and then anything
+      const f0 = m.f[0], f1 = m.f[1];
+      const interesting = [f0, f1].some((f) => f.st === ST.ATTACK || f.st === ST.HITSTUN || f.st === ST.BLOCKSTUN) || i % 90 === 0;
+      if (i > 120 && interesting && i - lastShot > 14) {
+        const s = newShot(W, H);
+        draw(scene, cam, s, { tint: tintOf(views) });
+        shots.push(s);
+        labels.push(`${i}: ${[f0, f1].map((f) => `${ROSTER[f.char].id} st${f.st} mv${f.move}`).join(' | ')} gap ${Math.hypot(f0.px - f1.px, f0.pz - f1.pz).toFixed(2)} along ${Math.abs((f1.px - f0.px) * m.ax + (f1.pz - f0.pz) * m.az).toFixed(2)} side ${Math.abs((f1.px - f0.px) * -m.az + (f1.pz - f0.pz) * m.ax).toFixed(2)} mind ${minDist(views).toFixed(3)} girth ${views.map((v) => v.girth.toFixed(2)).join(',')} sep ${views.map((v) => (v as unknown as { sep: number }).sep.toFixed(3)).join(',')}`);
+        lastShot = i;
+      }
+    }
+    const name = `ground_${ROSTER[chars[0]].id}_${ROSTER[chars[1]].id}.png`;
+    save(name, shots, 6);
+    fs.writeFileSync(path.join(OUT, name.replace('.png', '.txt')), labels.join('\n'));
+  }
+}
+
+// ---------------------------------------------------------------- one fighter close up, through a match, from two sides
+if (which === 'close') {
+  const focus = Number(process.env.FOCUS ?? 0), chars = (process.env.CHARS ?? '1,0').split(',').map(Number) as [number, number];
+  const at = (process.env.AT ?? '200,260,320,380,440,500,560,620').split(',').map(Number);
+  const scene = new THREE.Scene();
+  const views = [0, 1].map((slot) => {
+    const d = ROSTER[chars[slot]];
+    return new FighterView({ ...bodies[d.art.model], art: d.art }, slot, new THREE.Color(...d.hue), null, null, false, true);
+  });
+  for (const v of views) scene.add(...v.objects());
+  const m = createMatch(defaultConfig(7, chars));
+  const bots = [new Bot(0, 5, 50), new Bot(1, 5, 96)];
+  const cam = new THREE.PerspectiveCamera(30, W / H, 0.05, 80);
+  const shots: Shot[] = [];
+  const labels: string[] = [];
+  const last = Math.max(...at);
+  for (let i = 0; i <= last; i++) {
+    for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]);
+    step(m, bots[0].think(m), bots[1].think(m));
+    for (let k = 0; k < 2; k++) views[k].afterStep(m.f[k]);
+    for (let k = 0; k < 2; k++) views[k].update(1 / 60, i / 60, m, m.f[k], m.f[1 - k], 1, cam);
+    if (!at.includes(i)) continue;
+    const f = m.f[focus];
+    const c = views[focus].chestWorld;
+    for (const ang of (process.env.ANGS ?? '1.5708,0.35').split(',').map(Number)) {
+      // the side (the game's view) and from in front, a little off axis
+      const fx = m.ax * f.facing, fz = m.az * f.facing;
+      const yaw = Math.atan2(fx, fz) + ang;
+      cam.position.set(c.x + Math.sin(yaw) * 3.2, 1.1, c.z + Math.cos(yaw) * 3.2);
+      cam.lookAt(c.x, 0.85, c.z);
+      const s = newShot(W, H);
+      draw(scene, cam, s, { tint: tintOf(views), boneTint: !!process.env.BONES, vertexColor: !process.env.CLAY, filter: (mm) => { let hit = false; views[focus].root.traverse((o) => { if (o === mm) hit = true; }); return hit; } });
+      shots.push(s);
+    }
+    labels.push(`${i}: st${f.st} mv${f.move} mf${f.moveF ?? ''}`);
+  }
+  save(`close_${ROSTER[chars[focus]].id}.png`, shots, 4);
+  fs.writeFileSync(path.join(OUT, `close_${ROSTER[chars[focus]].id}.txt`), labels.join('\n'));
+}
+
+// ---------------------------------------------------------------- numbers: knee bends and hip heights through a match
+if (which === 'stats') {
+  const chars: [number, number] = [1, 0];
+  const views = [0, 1].map((slot) => { const d = ROSTER[chars[slot]]; return new FighterView({ ...bodies[d.art.model], art: d.art }, slot, new THREE.Color(...d.hue), null, null, false, true); });
+  const m = createMatch(defaultConfig(7, chars));
+  const bots = [new Bot(0, 5, 50), new Bot(1, 5, 96)];
+  const cam = new THREE.PerspectiveCamera();
+  const ang = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => THREE.MathUtils.radToDeg(new THREE.Vector3().subVectors(a, b).angleTo(new THREE.Vector3().subVectors(c, b)));
+  const acc: Record<string, number[]> = {};
+  const add = (k: string, v: number) => { (acc[k] ??= []).push(v); };
+  for (let i = 0; i < 60 * 40; i++) {
+    for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]);
+    step(m, bots[0].think(m), bots[1].think(m));
+    for (let k = 0; k < 2; k++) views[k].afterStep(m.f[k]);
+    for (let k = 0; k < 2; k++) views[k].update(1 / 60, i / 60, m, m.f[k], m.f[1 - k], 1, cam);
+    if (i < 150) continue;
+    for (let k = 0; k < 2; k++) {
+      const P = views[k].rig.P, f = m.f[k], id = ROSTER[chars[k]].id, st = f.st;
+      const tag = `${id} st${st}`;
+      add(tag + ' kneeL', ang(P['hip.L'], P['knee.L'], P['ankle.L']));
+      add(tag + ' kneeR', ang(P['hip.R'], P['knee.R'], P['ankle.R']));
+      add(tag + ' hipY', P.root.y);
+      add(tag + ' feetW', Math.abs(P['ankle.L'].x - P['ankle.R'].x));
+      add(tag + ' feetU', Math.abs(P['ankle.L'].z - P['ankle.R'].z));
+      // how far the knee points out of the hip-ankle line's plane (bow): the knee's sideways offset from the line
+      for (const s of ['L', 'R']) {
+        const h = P['hip.' + s], kn = P['knee.' + s], an = P['ankle.' + s];
+        const line = new THREE.Vector3().subVectors(an, h).normalize();
+        const off = new THREE.Vector3().subVectors(kn, h); off.addScaledVector(line, -off.dot(line));
+        add(tag + ' kneeOutX' + s, off.x * (s === 'L' ? 1 : -1));
+      }
+    }
+    m.f[0].hp = Math.max(m.f[0].hp, 500); m.f[1].hp = Math.max(m.f[1].hp, 500);
+  }
+  const keys = Object.keys(acc).sort();
+  for (const k of keys) { const a = acc[k].sort((x, y) => x - y); if (a.length < 30) continue; console.log(k.padEnd(28), 'n', String(a.length).padStart(5), ' p10', a[Math.floor(a.length * 0.1)].toFixed(3), ' med', a[Math.floor(a.length / 2)].toFixed(3), ' p90', a[Math.floor(a.length * 0.9)].toFixed(3)); }
+}
+
+// ---------------------------------------------------------------- the sky
+if (which === 'sky' || which === 'all') {
+  const { FX } = await import('../src/render/fx');
+  const { TIERS } = await import('../src/render/device');
+  const { SkyMode } = await import('../src/sky/mode');
+  const { SkyBot } = await import('../src/sky/bot');
+  const scene = new THREE.Scene();
+  const views = [0, 1].map((slot) => ROSTER.map((d) => new FighterView({ ...bodies[d.art.model], art: d.art }, slot, new THREE.Color(...d.hue), null, null, false, true)));
+  for (const row of views) for (const v of row) scene.add(...v.objects());
+  const fx = new FX(600, true);
+  scene.add(fx.group);
+  const renderer = new THREE.WebGLRenderer({ canvas: { width: 844, height: 390, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => null } as unknown as HTMLCanvasElement, context: mockGL([]) });
+  renderer.debug.checkShaderErrors = false;
+  let camRef: THREE.Camera | null = null;
+  const post = { fx: { aberration: 0, flash: new THREE.Color(), zoomBlur: 0, center: new THREE.Vector2(), sat: 1, exposure: 1 }, render: (_s: THREE.Scene, c: THREE.Camera) => { camRef = c; } };
+  const touch = { onEvents: () => {}, body: { down_: false, trail: [], ox: 0, oy: 0 }, enabled: false, hints: 0, skyHints: false, stickR: 52, haptic() {} };
+  const sky = new SkyMode({
+    renderer, scene, post: post as never, audio: stub() as never, fx, hud: stub() as never, touch: touch as never, tier: { tier: 'medium' as const, pixelRatio: 1, ...TIERS.medium },
+    views: () => views, hideGround: () => { for (const row of views) for (const v of row) for (const o of v.objects()) o.visible = false; }, restoreGround: () => {},
+    hues: (c) => [new THREE.Color(...ROSTER[c[0]].hue), new THREE.Color(...ROSTER[c[1]].altHue)],
+    results: () => {}, haptic: () => {},
+  });
+  sky.resize(W, H);
+  const chars: [number, number] = [0, 1];
+  sky.start(chars, 5);
+  const bot = new SkyBot(0, 5, 11);
+  (sky.controls as unknown as { take: () => unknown }).take = () => bot.think(sky.m);
+  const shots: Shot[] = [];
+  const labels: string[] = [];
+  const active = [views[0][chars[0]], views[1][chars[1]]];
+  for (let i = 0; i < 60 * 50 && shots.length < 24; i++) {
+    sky.draw(1 / 60, true);
+    if (i > 60 && i % 50 === 0 && camRef) {
+      const c = (camRef as THREE.PerspectiveCamera).clone();
+      c.aspect = W / H; c.updateProjectionMatrix();
+      const s = newShot(W, H);
+      draw(scene, c, s, { tint: tintOf(active), floor: false, filter: (mm) => (mm as THREE.SkinnedMesh).isSkinnedMesh });
+      shots.push(s);
+      labels.push(`${i}: ${sky.m.f.map((f: { st: number; act?: number }) => `st${f.st}`).join(' | ')}`);
+    }
+  }
+  sky.stop();
+  save('sky.png', shots, 6);
+  fs.writeFileSync(path.join(OUT, 'sky.txt'), labels.join('\n'));
+}

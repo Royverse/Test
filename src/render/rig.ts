@@ -66,6 +66,48 @@ function alignFrame(dir0: V3, ref0: V3, dir1: V3, ref1: V3, out: THREE.Quaternio
   return out.setFromRotationMatrix(_m);
 }
 
+const _REF_ARM = new THREE.Vector3(0, 0, -1), _REF_LEG = new THREE.Vector3(0, 0, 1), _wd = new THREE.Vector3();
+const _sw = new THREE.Quaternion(), _r0 = new THREE.Vector3(), _r1 = new THREE.Vector3(), _bd = new THREE.Vector3(), _pp = new THREE.Vector3();
+
+/** the first bone of a limb: its rest direction onto the posed one, turned about itself so the rest hinge reference
+ *  (the way the joint bends from) faces the way the middle joint now points. With the limb straight that is the pole;
+ *  with the pole along the limb (a punch straight out with its pole behind) there is no answer, so the turn fades to
+ *  the shortest swing, which never flips. */
+function limbFrame(dir0: V3, ref0: V3, a: V3, mid: V3, end: V3, pole: V3, out: THREE.Quaternion): THREE.Quaternion {
+  const d1 = _bd.subVectors(mid, a).normalize();
+  // the shortest swing, and where it takes the reference
+  _sw.setFromUnitVectors(_a.copy(dir0).normalize(), d1);
+  _r0.copy(ref0).applyQuaternion(_sw).addScaledVector(d1, -ref0.clone().applyQuaternion(_sw).dot(d1)).normalize();
+  // the bend's own direction: the middle joint off the line from the root to the end
+  const line = _pp.subVectors(end, a);
+  const ll = line.length();
+  _r1.subVectors(mid, a);
+  if (ll > 1e-5) { line.multiplyScalar(1 / ll); _r1.addScaledVector(line, -_r1.dot(line)); }
+  _r1.addScaledVector(d1, -_r1.dot(d1));
+  let bendW = THREE.MathUtils.smoothstep(_r1.length(), 0.004, 0.03);
+  if (bendW < 1) {
+    // nearly straight: the pole says which way it would bend
+    const pr = _c.copy(pole).addScaledVector(d1, -pole.dot(d1));
+    const pw = THREE.MathUtils.smoothstep(pr.length() / Math.max(1e-6, pole.length()), 0.08, 0.4);
+    if (_r1.lengthSq() > 1e-12) _r1.normalize(); else _r1.set(0, 0, 0);
+    if (pr.lengthSq() > 1e-12) pr.normalize();
+    _r1.multiplyScalar(bendW).addScaledVector(pr, (1 - bendW) * pw).addScaledVector(_r0, (1 - bendW) * (1 - pw));
+    _r1.addScaledVector(d1, -_r1.dot(d1));
+    if (_r1.lengthSq() < 1e-10) _r1.copy(_r0);
+  }
+  bendW = 1;
+  void bendW;
+  return alignFrame(dir0, ref0, d1, _r1.normalize(), out);
+}
+
+/** a child bone that only hinges on its parent: the parent's turn, then the shortest swing from where that turn
+ *  leaves the child's rest direction to where the child points now */
+function hingeFrom(parent: THREE.Quaternion, dir0: V3, d1: V3, out: THREE.Quaternion): THREE.Quaternion {
+  const carried = _r0.copy(dir0).normalize().applyQuaternion(parent);
+  _sw.setFromUnitVectors(carried, _r1.copy(d1).normalize());
+  return out.copy(_sw).multiply(parent);
+}
+
 /** two-bone IK: from a toward t with lengths l1, l2, bending toward the pole. Writes the middle joint and the end. */
 export function ik2(a: V3, t: V3, l1: number, l2: number, pole: V3, mid: V3, end: V3): void {
   const d = _a.subVectors(t, a);
@@ -237,14 +279,11 @@ export class Rig {
       const sa = this.stretchFor(P[`shoulder.${s}`], wT, this.len[`upper${s}`] + this.len[`fore${s}`], s === 'L' ? p.stretch.armL : p.stretch.armR);
       this.setStretch(`forearm.${s}`, `hand.${s}`, sa);
       ik2(P[`shoulder.${s}`], wT, this.len[`upper${s}`] * sa, this.len[`fore${s}`] * sa, eP, P[`elbow.${s}`], P[`wrist.${s}`]);
-      const bendA = new THREE.Vector3().subVectors(P[`elbow.${s}`], P[`shoulder.${s}`]).normalize();
-      const bendRef = new THREE.Vector3().copy(eP);
-      dq[`upper${s}`] = alignFrame(this.dir(`shoulder.${s}`, `elbow.${s}`, new THREE.Vector3()), new THREE.Vector3(0, 0, -1), bendA, bendRef, new THREE.Quaternion());
-      const foreD = new THREE.Vector3().subVectors(P[`wrist.${s}`], P[`elbow.${s}`]).normalize();
-      // the forearm's reference: the elbow's own point, so the twist carries down the arm
-      const foreRef = new THREE.Vector3().subVectors(P[`elbow.${s}`], P[`shoulder.${s}`]).multiplyScalar(-1).add(eP.clone().multiplyScalar(0.0001));
-      dq[`fore${s}`] = alignFrame(this.dir(`elbow.${s}`, `wrist.${s}`, new THREE.Vector3()), new THREE.Vector3(0, 0, -1), foreD,
-        foreRef.lengthSq() > 1e-6 ? foreRef : bendRef, new THREE.Quaternion());
+      // the upper arm turns so its rest hinge (the elbow's back, -Z) faces the way the elbow now points; the forearm is
+      // the upper arm's turn and then a pure hinge at the elbow, so the two never twist against each other (a twist
+      // between two bones that share skinned vertices pinches the joint to a neck: the "candy wrapper")
+      dq[`upper${s}`] = limbFrame(this.dir(`shoulder.${s}`, `elbow.${s}`, new THREE.Vector3()), _REF_ARM, P[`shoulder.${s}`], P[`elbow.${s}`], P[`wrist.${s}`], eP, new THREE.Quaternion());
+      dq[`fore${s}`] = hingeFrom(dq[`upper${s}`], this.dir(`elbow.${s}`, `wrist.${s}`, new THREE.Vector3()), _wd.subVectors(P[`wrist.${s}`], P[`elbow.${s}`]), new THREE.Quaternion());
       const hb = s === 'L' ? p.handL : p.handR;
       const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(dq[`fore${s}`]);
       dq[`hand${s}`] = new THREE.Quaternion().setFromAxisAngle(axis, hb).multiply(dq[`fore${s}`]);
@@ -255,11 +294,8 @@ export class Rig {
       const sl = this.stretchFor(P[`hip.${s}`], aT, this.len[`thigh${s}`] + this.len[`shin${s}`], s === 'L' ? p.stretch.legL : p.stretch.legR);
       this.setStretch(`shin.${s}`, `foot.${s}`, sl);
       ik2(P[`hip.${s}`], aT, this.len[`thigh${s}`] * sl, this.len[`shin${s}`] * sl, kP, P[`knee.${s}`], P[`ankle.${s}`]);
-      const thD = new THREE.Vector3().subVectors(P[`knee.${s}`], P[`hip.${s}`]).normalize();
-      dq[`thigh${s}`] = alignFrame(this.dir(`hip.${s}`, `knee.${s}`, new THREE.Vector3()), new THREE.Vector3(0, 0, 1), thD, kP, new THREE.Quaternion());
-      const shD = new THREE.Vector3().subVectors(P[`ankle.${s}`], P[`knee.${s}`]).normalize();
-      const shRef = new THREE.Vector3().subVectors(P[`knee.${s}`], P[`hip.${s}`]).add(kP.clone().multiplyScalar(0.0001));
-      dq[`shin${s}`] = alignFrame(this.dir(`knee.${s}`, `ankle.${s}`, new THREE.Vector3()), new THREE.Vector3(0, 0, 1), shD, shRef, new THREE.Quaternion());
+      dq[`thigh${s}`] = limbFrame(this.dir(`hip.${s}`, `knee.${s}`, new THREE.Vector3()), _REF_LEG, P[`hip.${s}`], P[`knee.${s}`], P[`ankle.${s}`], kP, new THREE.Quaternion());
+      dq[`shin${s}`] = hingeFrom(dq[`thigh${s}`], this.dir(`knee.${s}`, `ankle.${s}`, new THREE.Vector3()), _wd.subVectors(P[`ankle.${s}`], P[`knee.${s}`]), new THREE.Quaternion());
       const [fy, fp] = s === 'L' ? p.footL : p.footR;
       const fd = new THREE.Vector3(Math.sin(fy) * Math.cos(fp), -Math.sin(fp), Math.cos(fy) * Math.cos(fp));
       dq[`foot${s}`] = alignFrame(this.dir(`ankle.${s}`, `toe.${s}`, new THREE.Vector3()), new THREE.Vector3(0, 1, 0), fd, new THREE.Vector3(0, 1, 0), new THREE.Quaternion());
@@ -282,4 +318,64 @@ export class Rig {
     }
     this.bones.get('hips')!.position.copy(this.hipsRestLocal).add(_c.subVectors(p.root, J.root));
   }
+}
+
+/** Tighten the blend at the elbows and knees. A skin weighted by distance (as Blender's automatic weights are) spreads
+ *  a knee's bend down the whole thigh and shin of a low-poly limb, and it bends like a rubber hose. A joint reads as a
+ *  joint when its skin changes bone over a short band either side of it: across the plane that halves the bend, over
+ *  `band` metres. Only vertices carried by just the two bones of the limb are touched (the hip, the shoulder, the
+ *  hands and the feet keep their weights). Rest model space: `toModel` takes the mesh's frame to the model's, the
+ *  bones' world matrices must be current. */
+export function tightenHinges(mesh: THREE.SkinnedMesh, J: Record<string, THREE.Vector3>, toModel: THREE.Matrix4, band: { knee: number; elbow: number }): number {
+  const g = mesh.geometry, pos = g.getAttribute('position'), si = g.getAttribute('skinIndex') as THREE.BufferAttribute, sw = g.getAttribute('skinWeight') as THREE.BufferAttribute;
+  const bones = mesh.skeleton.bones, idx = (n: string) => bones.findIndex((b) => b.name === n || b.name === THREE.PropertyBinding.sanitizeNodeName(n));
+  const D = new THREE.Matrix4().multiplyMatrices(bones[0].matrixWorld, mesh.skeleton.boneInverses[0]);
+  const M = new THREE.Matrix4().multiplyMatrices(toModel, mesh.bindMatrixInverse).multiply(D).multiply(mesh.bindMatrix);
+  const hinges: { a: number; b: number; at: V3; n: V3; h: number }[] = [];
+  for (const s of ['L', 'R']) {
+    for (const [ba, bb, j0, j1, j2, h] of [[`thigh.${s}`, `shin.${s}`, `hip.${s}`, `knee.${s}`, `ankle.${s}`, band.knee], [`upperarm.${s}`, `forearm.${s}`, `shoulder.${s}`, `elbow.${s}`, `wrist.${s}`, band.elbow]] as [string, string, string, string, string, number][]) {
+      const a = idx(ba), b = idx(bb);
+      if (a < 0 || b < 0 || !J[j0] || !J[j1] || !J[j2]) continue;
+      const n = new THREE.Vector3().subVectors(J[j1], J[j0]).normalize().add(new THREE.Vector3().subVectors(J[j2], J[j1]).normalize()).normalize();
+      hinges.push({ a, b, at: J[j1].clone(), n, h });
+    }
+  }
+  const v = new THREE.Vector3();
+  let changed = 0;
+  for (let i = 0; i < pos.count; i++) {
+    // the vertex's real influences
+    const ids: number[] = [], ws: number[] = [];
+    for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > 0.01) { ids.push(si.getComponent(i, k)); ws.push(w); } }
+    for (const hg of hinges) {
+      if (!ids.every((x) => x === hg.a || x === hg.b)) continue;
+      v.fromBufferAttribute(pos, i).applyMatrix4(M);
+      const d = v.sub(hg.at).dot(hg.n);
+      if (Math.abs(d) > hg.h * 3) break; // far from the joint: already all one bone, or a blend a long way off (leave it)
+      const wb = THREE.MathUtils.smoothstep(d, -hg.h, hg.h);
+      si.setXYZW(i, hg.a, hg.b, 0, 0);
+      sw.setXYZW(i, 1 - wb, wb, 0, 0);
+      changed++;
+      break;
+    }
+  }
+  si.needsUpdate = true; sw.needsUpdate = true;
+  return changed;
+}
+
+/** Turn every triangle to face the way its own vertex normals say it faces (a modelling slip leaves a few wound
+ *  backwards; with back faces culled each would be a hole). Returns how many it turned. */
+export function windOutward(g: THREE.BufferGeometry): number {
+  const index = g.getIndex(), pos = g.getAttribute('position'), nor = g.getAttribute('normal');
+  if (!index || !nor) return 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), t = new THREE.Vector3();
+  let flipped = 0;
+  for (let i = 0; i < index.count; i += 3) {
+    const i0 = index.getX(i), i1 = index.getX(i + 1), i2 = index.getX(i + 2);
+    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+    t.crossVectors(b.sub(a), c.sub(a));
+    n.fromBufferAttribute(nor, i0).add(a.fromBufferAttribute(nor, i1)).add(b.fromBufferAttribute(nor, i2));
+    if (t.dot(n) < 0) { index.setX(i + 1, i2); index.setX(i + 2, i1); flipped++; }
+  }
+  index.needsUpdate = true;
+  return flipped;
 }

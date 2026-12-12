@@ -330,6 +330,7 @@ async function load(): Promise<void> {
 function useFighters(chars: [number, number], hues?: [Hue | null, Hue | null]): void {
   if (!allViews.length) return;
   views = [allViews[0][chars[0]], allViews[1][chars[1]]];
+  views[0].opp = views[1]; views[1].opp = views[0];
   powers = [allPowers[0][chars[0]], allPowers[1][chars[1]]];
   allViews.forEach((row, slot) => row.forEach((v, c) => {
     const on = c === chars[slot];
@@ -1092,6 +1093,7 @@ function draw(now: number): void {
   const m = match;
   const vdt = running ? dt * (m.slowmo > 0 ? 0.4 : 1) : 0;
   for (const v of views) v.update(vdt, time, m, m.f[v.id], m.f[1 - v.id], alpha, cam.cam);
+  if (views.length === 2) FighterView.separate(views[0], views[1], m, vdt);
   for (const p of powers) p.update(vdt, time, m, m.f[p.id], alpha, cam.cam, fx, stage);
   // the camera
   const koIdx = m.f[0].st === ST.KO ? 0 : m.f[1].st === ST.KO ? 1 : -1;
@@ -1149,7 +1151,14 @@ function draw(now: number): void {
   // draw
   stage.renderReflection(renderer, scene, c, views.flatMap((v) => [v.glyph, v.outline])); // (the ink lines don't show in a blurred reflection)
   post.render(scene, c, time);
-  if (mode === 'fight' || mode === 'training' || mode === 'paused') hud.update(dt, m);
+  if (mode === 'fight' || mode === 'training' || mode === 'paused') {
+    // the callouts and combo counts hang by each fighter's head, where the eye already is
+    for (let i = 0; i < 2; i++) {
+      tmpV.copy(views[i].chestWorld).setY(views[i].chestWorld.y + 0.62).project(c);
+      hud.anchor(i, (tmpV.x * 0.5 + 0.5) * innerWidth, (1 - (tmpV.y * 0.5 + 0.5)) * innerHeight, tmpV.z < 1);
+    }
+    hud.update(dt, m);
+  }
   touch.draw(dt);
   if (resultsAt > 0 && time >= resultsAt && mode === 'fight') {
     resultsAt = -1;
