@@ -1002,6 +1002,11 @@ function onEvent(ev: SimEvent): void {
       const f = match.f[ev.p];
       fx.splash(tmpV.set(f.px, 0.02, f.pz), 0.9);
       ripple(f.px, f.pz, 1.4);
+      // the back meets the floor: a flat ring of their own light runs out across it, a thump through the camera and
+      // a few motes knocked up off them
+      fx.ring(tmpV.set(f.px, 0.03, f.pz), tmpC.copy(views[ev.p].hue).lerp(WHITE, 0.35), 1.5, 0.4, true, 0.05);
+      fx.motes(tmpV2.set(f.px, 0.25, f.pz), views[ev.p].hue, 14);
+      cam.impact(tmpV.set(f.px, 0.2, f.pz), 0.35);
       break;
     }
     case 'wall': break;

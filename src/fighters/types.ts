@@ -37,6 +37,8 @@ export interface MoveDef {
   advance: number;
   launchVy?: number;
   knockdown?: boolean;
+  /** both fists: a two-handed blow, the free fist riding beside the striking one from the wind-up to the recovery */
+  both?: boolean;
   /** homing: re-aims during startup, catches slips */
   tracking?: boolean;
   /** charge window: a held stroke pauses here (frames before the first active frame) */

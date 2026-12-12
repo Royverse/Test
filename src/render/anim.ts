@@ -154,6 +154,8 @@ export class Animator {
   private airSpin = 0;
   /** swept: the legs were taken (a low knockdown), so the fall is a trip, not a launch; seconds since */
   private tripT = -1;
+  /** slammed: a blow from above took them down (an overhead knockdown); seconds since */
+  private slamT = -1;
   /** inertialization (Inertia): the pose's channels last frame and the frame before, the offsets, what the pose is
    *  being driven by (a switch of it starts the decays) */
   private inert = Array.from({ length: INERT_N }, () => new Inertia());
@@ -206,6 +208,7 @@ export class Animator {
   impact(power: number, level: number, blocked: boolean, perfect = false, kd = false): void {
     if (perfect) { this.deflectT = 1; this.chest[0].v += 3; this.root.z.v += 0.4; this.shakeT = 0.5; return; }
     if (kd && !blocked && level === LV.LOW) this.tripT = 0;
+    if (kd && !blocked && level === LV.OVERHEAD) this.slamT = 0;
     const k = (blocked ? 0.35 : 1) * this.mo.impact;
     this.root.z.v -= (0.6 + power * 1.4) * k;
     if (level === LV.HIGH || level === LV.OVERHEAD) { this.head[0].v -= (6 + power * 10) * k; this.chest[0].v -= (2 + power * 3) * k; }
@@ -228,7 +231,7 @@ export class Animator {
     if (f.st !== this.lastSt) {
       if (f.st === ST.HITSTUN || f.st === ST.BLOCKSTUN || f.st === ST.GUARDBREAK) this.stunMax = Math.max(1, f.stun);
       if (f.st === ST.AIR) this.airSpin = 0;
-      if (f.st !== ST.AIR && f.st !== ST.KNOCKDOWN && f.st !== ST.KO) this.tripT = -1;
+      if (f.st !== ST.AIR && f.st !== ST.KNOCKDOWN && f.st !== ST.KO) { this.tripT = -1; this.slamT = -1; }
       this.lastSt = f.st;
     }
     if (f.hitDir) this.lastHitDir = f.hitDir;
@@ -305,16 +308,41 @@ export class Animator {
       case ST.JUMP: case ST.AIR: {
         footLift = 1;
         if (st === ST.AIR && this.tripT >= 0) {
-          // swept: the feet go out from under them toward the sweep, and the body turns over backward about the hips
-          // as it drops. The chin tucks and the arms go out and back, low, to slap the floor as the back lands (a
-          // breakfall: the hands and the hips meet the floor together, which is how a fall shares out its force)
+          // swept (docs/RESEARCH_CONTACT.md §2): the feet are taken first, so the body turns over backward about its
+          // middle, fast, the legs thrown up past the line of the body; a beat with them hanging at hip height, then
+          // the drop, gathering speed (a fall accelerates; it doesn't settle). The chin tucks. The arms fly up and out
+          // as the feet go (the startle), then reach out and back, low, to slap the floor as the back lands: a
+          // breakfall, the hands and the hips meeting the floor together.
           this.tripT += dt;
-          const k = easeOut(clamp01(this.tripT / 0.24));
-          H[0] = -1.5 * k; S[0] = 0.12 * k; C[0] = 0.28 * k; headPitch = 0.55 * k;
-          gL.copy(lv(lerp(0.05, -0.32, k), lerp(1.2, 0.45, k), lerp(0.3, 0.6, k)));
-          gR.copy(lv(lerp(0.0, -0.38, k), lerp(1.15, 0.42, k), lerp(-0.3, -0.58, k)));
+          const tt = this.tripT;
+          const rot = easeOut(clamp01(tt / 0.15));
+          const fall = easeIn(clamp01((tt - 0.06) / 0.16));
+          const fling = Math.sin(clamp01(tt / 0.2) * Math.PI);
+          H[0] = -1.5 * rot; S[0] = 0.06 * rot; C[0] = 0.1 * rot - 0.12 * fling; headPitch = 0.55 * rot;
+          const slap = (u: number, y: number, w: number, u1: number, w1: number) => lv(
+            lerp(lerp(u, -0.05, rot), u1, fall), lerp(y + 0.32 * fling, 0.14, fall), lerp(lerp(w, w * 1.6, rot), w1, fall));
+          gL.copy(slap(0.08, 1.25, 0.3, -0.4, 0.62));
+          gR.copy(slap(0.02, 1.2, -0.3, -0.48, -0.6));
           eL.set(0.6, 0.4, -0.7).normalize(); eR.set(-0.6, 0.4, -0.7).normalize();
-          rootY = lerp(STANCE.rootY + f.py, 0.3, k);
+          rootY = lerp(STANCE.rootY * 0.94, 0.3, fall) + f.py;
+          kL.set(0.3, 1, 0.4).normalize(); kR.set(-0.3, 1, 0.4).normalize(); // knees soft, kneecaps up
+          break;
+        }
+        if (st === ST.AIR && this.slamT >= 0) {
+          // hammered down from above: the head and chest are driven down and the knees buckle under the blow, the
+          // seat drops to the floor and the body goes over backward onto it, arms loose, then out to slap the floor
+          this.slamT += dt;
+          const tt = this.slamT;
+          const drive = easeOut(clamp01(tt / 0.07)) * (1 - smooth(clamp01((tt - 0.05) / 0.14)));
+          const back = smooth(clamp01((tt - 0.06) / 0.2));
+          const drop = easeIn(clamp01((tt - 0.01) / 0.16));
+          H[0] = 0.25 * drive - 1.25 * back; C[0] = 0.4 * drive + 0.1 * back; S[0] = 0.15 * drive;
+          headPitch = 0.6 * drive + 0.4 * back;
+          gL.copy(lv(lerp(0.2, -0.35, back), lerp(1.0, 0.18, back), lerp(0.28, 0.58, back)));
+          gR.copy(lv(lerp(0.16, -0.42, back), lerp(0.98, 0.16, back), lerp(-0.26, -0.56, back)));
+          eL.set(0.7, -0.2, -0.6).normalize(); eR.set(-0.7, -0.2, -0.6).normalize();
+          rootY = lerp(STANCE.rootY, 0.3, drop) + f.py * 0.3;
+          kL.set(0.4, 0.5, 1).normalize(); kR.set(-0.4, 0.5, 1).normalize(); // the knees give, out over the toes
           break;
         }
         if (st === ST.AIR) {
@@ -680,6 +708,12 @@ export class Animator {
         sk.other = tip.clone().add(lv(0, 0, -0.24));
       } else {
         sk.other = lead ? lv(0.14, 1.43, -0.08) : lv(0.2, 1.44, 0.04); // the free hand covers the chin
+        if (mv.both) {
+          // a two-handed blow: the free fist joins the striking one early in the wind-up and rides beside it,
+          // knuckles together, through the blow; it lets go as the arms come home
+          const join = t < tS ? smooth(clamp01(t / (tS * 0.3))) : sk.phase === 'recovery' ? drive : 1;
+          sk.other.lerp(tip.clone().add(lv(-0.02, 0.01, -side * 0.13)), join);
+        }
       }
       if (hook) sk.yaw *= 1.35;
     }
@@ -749,19 +783,28 @@ export class Animator {
     const g = clamp01(f.grabF / tf);
     if (st === ST.THROW) {
       if (f.grabF > tf) { const k = clamp01((f.grabF - tf) / 16); gL.lerp(lv(0.6, 1.3, 0.1), 1 - k); gR.lerp(lv(0.6, 1.3, -0.1), 1 - k); return; }
-      // grip the chest, hoist, pivot, and sling
-      const lift = smooth(clamp01((g - 0.2) / 0.5));
+      // the beats of a throw (the sim holds the pair for tf frames, the break window first): grip and pull in; the
+      // knees give, then the legs drive up and the arms hoist them off their feet; a hard pivot through the hips and
+      // the arms sling them out past the shoulder, which is where the sim's launch takes over
+      const grip = smooth(clamp01(g / 0.25));
+      const lift = smooth(clamp01((g - 0.25) / 0.45));
       const sling = easeIn(clamp01((g - 0.7) / 0.3));
-      gL.copy(lv(0.42 + sling * 0.25, 1.32 + lift * 0.3, 0.12));
-      gR.copy(lv(0.42 + sling * 0.25, 1.28 + lift * 0.32, -0.12));
-      H[1] += lift * 0.5 - sling * 0.9; C[1] += lift * 0.3 - sling * 0.6; C[0] -= lift * 0.18 - sling * 0.35;
-      shift.z += 0.06;
+      const dip = Math.sin(clamp01((g - 0.12) / 0.32) * Math.PI);
+      gL.copy(lv(0.36 + 0.06 * grip + 0.08 * lift + 0.3 * sling, 1.3 + 0.36 * lift + 0.12 * sling, 0.13 - 0.1 * sling));
+      gR.copy(lv(0.36 + 0.06 * grip + 0.08 * lift + 0.3 * sling, 1.26 + 0.38 * lift + 0.12 * sling, -0.13 - 0.1 * sling));
+      H[1] += 0.35 * lift - 1.15 * sling; C[1] += 0.25 * lift - 0.75 * sling;
+      C[0] -= 0.22 * lift - 0.5 * sling; H[0] -= 0.12 * lift - 0.2 * sling;
+      shift.y -= 0.1 * dip; shift.z += 0.04 + 0.04 * grip + 0.08 * sling;
     } else {
-      // held: lifted onto the toes, arms clawing at the grip
-      const lift = smooth(clamp01((g - 0.2) / 0.5));
-      this.out.rootOffset.set(0, lift * 0.16, -0.05 * lift);
-      C[0] -= 0.2 * lift; gL.copy(lv(0.25, 1.38, 0.1)); gR.copy(lv(0.25, 1.36, -0.1));
-      H[1] += Math.sin(m.frame * 0.5) * 0.05 * lift;
+      // held: pulled in, hoisted off the floor, legs kicking and hands clawing at the grip; then slung back over the
+      // line, arching (the launch, ST.AIR, picks the arch up from here)
+      const grip = smooth(clamp01(g / 0.25));
+      const lift = smooth(clamp01((g - 0.25) / 0.45));
+      const sling = easeIn(clamp01((g - 0.7) / 0.3));
+      this.out.rootOffset.set(Math.sin(m.frame * 0.7) * 0.012 * lift, lift * 0.3 + sling * 0.1, 0.06 * grip + 0.05 * lift - 0.3 * sling);
+      C[0] -= 0.18 * lift + 0.3 * sling; H[0] -= 0.5 * sling; H[1] += Math.sin(m.frame * 0.45) * 0.08 * lift;
+      gL.copy(lv(0.3, 1.36 + 0.06 * lift, 0.1)); gR.copy(lv(0.28, 1.34 + 0.06 * lift, -0.1));
+      gL.y += Math.sin(m.frame * 0.9) * 0.03 * lift; gR.y -= Math.sin(m.frame * 0.9) * 0.03 * lift;
     }
     void o;
   }
@@ -825,9 +868,16 @@ export class Animator {
         const tuck = f.st === ST.JUMP ? clamp01(0.3 + f.vy / 0.106 * 0.7) : 0.2;
         const free = lv(ideal[i].z * 0.6 + tuck * 0.12, p.root.y - 0.78 + tuck * 0.3, ideal[i].x * 0.9);
         if (f.st === ST.AIR && this.tripT >= 0) {
-          // swept out from under them: forward and up as the hips go back, knees soft
-          const k = easeOut(clamp01(this.tripT / 0.2));
-          free.set(ideal[i].x * 0.8, p.root.y + lerp(-0.72, 0.1 + i * 0.06, k), lerp(0.3, 0.7 + i * 0.08, k));
+          // taken out from under them: the legs swing up forward about the hips, a little ahead of the body's turn
+          // and past it (thrown higher than the body's line for a moment), the second leg trailing the first
+          const tt = this.tripT - i * 0.025;
+          const phi = 1.42 * easeOut(clamp01(tt / 0.12)) + 0.38 * Math.sin(clamp01(tt / 0.22) * Math.PI);
+          const len = (STANCE.rootY - ANKLE_Y) * 0.9;
+          free.set(ideal[i].x * 0.8, p.root.y - Math.cos(phi) * len, Math.sin(phi) * len + 0.04);
+        } else if (f.st === ST.AIR && this.slamT >= 0) {
+          // the feet stay down as the knees give, then slide out in front as the seat hits and the body goes back
+          const back = smooth(clamp01((this.slamT - 0.08) / 0.2));
+          free.set(ideal[i].x * (1 + 0.3 * back), ANKLE_Y + 0.02 + 0.12 * back, ideal[i].z + 0.45 * back + i * 0.06 * back);
         } else if (f.st === ST.AIR) free.set(ideal[i].x, p.root.y - 0.7, 0.35 + i * 0.1);
         this.freeAnkle[i].to(free, dt, 0.05, target);
         fp[0] = idealYaw[i]; fp[1] = 0.9;

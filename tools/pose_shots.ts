@@ -80,6 +80,16 @@ function minDist(views: InstanceType<typeof FighterView>[]): number {
   return Math.sqrt(best);
 }
 
+/** what main.ts does with the sim's events that move bodies: hits and blocks kick the hit body's springs (and a
+ *  sweep starts its trip), a landing sinks the legs. Without it the views never see a hit land. */
+function feed(m: { events: { t: string }[] }, views: InstanceType<typeof FighterView>[]): void {
+  for (const e of m.events as unknown as Record<string, number & boolean & string>[]) {
+    if (e.t === 'hit') views[e.d].hit(Math.min(1, e.power), e.level, false, false, e.kd);
+    else if (e.t === 'block') views[e.d].hit(Math.min(1, e.power), e.level, true, e.perfect);
+    else if (e.t === 'land') views[e.p].anim.landed(e.hard);
+  }
+}
+
 function save(name: string, shots: Shot[], cols: number): void {
   fs.writeFileSync(path.join(OUT, name), png(sheet(shots, cols)));
   console.log(`  shots/poses/${name}: ${shots.length} frames`);
@@ -181,6 +191,7 @@ if (which === 'ground' || which === 'all') {
     for (let i = 0; i < 60 * 70 && shots.length < want; i++) {
       for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]);
       step(m, bots[0].think(m), bots[1].think(m));
+      feed(m, views);
       for (let k = 0; k < 2; k++) views[k].afterStep(m.f[k]);
       for (let k = 0; k < 2; k++) views[k].update(1 / 60, i / 60, m, m.f[k], m.f[1 - k], 1, cam);
       if (!process.env.NOSEP) FighterView.separate(views[0], views[1], m, 1 / 60);
@@ -205,6 +216,84 @@ if (which === 'ground' || which === 'all') {
     const name = `ground_${ROSTER[chars[0]].id}_${ROSTER[chars[1]].id}.png`;
     save(name, shots, 6);
     fs.writeFileSync(path.join(OUT, name.replace('.png', '.txt')), labels.join('\n'));
+  }
+}
+
+// ---------------------------------------------------------------- every move on its own, frame by frame
+// One sheet per move: the attacker (slot 0) throws it at a standing opponent from where it reaches, and the pair is
+// drawn from the side every STEP frames from its first frame until both are back in stance. This is how motions are
+// isolated and built: change a pose, run `npm run poses moves` (MOVES=id,id CHARS=1,0 to narrow it), look again.
+if (which === 'moves') {
+  const { moveIndex } = await import('../src/fighters');
+  const { NO_INPUT, PH, SK, POWER, encodeStrike } = await import('../src/sim/types');
+  const STEP = Number(process.env.STEP ?? 2);
+  const pick = process.env.MOVES ? process.env.MOVES.split(',') : null;
+  const pairs: [number, number][] = process.env.CHARS ? [process.env.CHARS.split(',').map(Number) as [number, number]] : [[0, 1], [1, 0]];
+  const block = !!process.env.BLOCK;
+  for (const chars of pairs) {
+    const scene = new THREE.Scene();
+    const views = [0, 1].map((slot) => {
+      const d = ROSTER[chars[slot]];
+      return new FighterView({ ...bodies[d.art.model], art: d.art }, slot, new THREE.Color(...d.hue), null, null, false, true);
+    });
+    for (const v of views) scene.add(...v.objects());
+    views[0].opp = views[1]; views[1].opp = views[0];
+    const cam = new THREE.PerspectiveCamera(30, W / H, 0.05, 80);
+    const def = ROSTER[chars[0]];
+    for (const mv of def.moves) {
+      if (pick && !pick.includes(mv.id)) continue;
+      const m = createMatch({ ...defaultConfig(5, chars), introFrames: 1, roundFrames: 99999 });
+      step(m, NO_INPUT, NO_INPUT);
+      if (m.phase !== PH.FIGHT) for (let i = 0; i < 400 && m.phase !== PH.FIGHT; i++) step(m, NO_INPUT, NO_INPUT);
+      // stand them where the move lands: its reach, a little inside
+      const reach = Math.max(mv.from[0], mv.to[0]) + mv.advance + 0.08;
+      const gap = mv.kind === 'power' ? 2.6 : mv.kind === 'super' ? 2.2 : mv.kind === 'grab' ? 0.62 : Math.max(0.62, Math.min(1.6, reach));
+      m.f[0].px = -gap / 2; m.f[1].px = gap / 2;
+      m.f[0].meter = m.f[1].meter = 300;
+      // let them settle into their stance at that gap
+      const idle = (n: number) => { for (let i = 0; i < n; i++) { for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]); step(m, NO_INPUT, { ...NO_INPUT, hold: block, crouch: block && mv.level === 2 }); for (let k = 0; k < 2; k++) views[k].afterStep(m.f[k]); for (let k = 0; k < 2; k++) views[k].update(1 / 60, i / 60, m, m.f[k], m.f[1 - k], 1, cam); } };
+      idle(40);
+      const f = m.f[0];
+      let input = { ...NO_INPUT };
+      if (mv.kind === 'power' || mv.kind === 'super') {
+        input = { ...NO_INPUT, strike: encodeStrike({ kind: SK.SUPER, band: 1, dir: 1, speed: mv.kind === 'super' ? POWER.STRIKELIGHT : mv.id === 'storm' ? POWER.STORM : POWER.SPARK }) };
+      } else {
+        if (mv.air) { f.st = ST.JUMP; f.stF = 6; f.py = 0.9; f.vy = 0.02; }
+        f.st = ST.ATTACK; f.stF = 0; f.move = moveIndex(def, mv.id); f.moveHit = 0; f.chargeF = 0; f.windF = 0;
+        f.crouch = mv.kind === 'crouch' ? 1 : 0; f.guarding = 0; f.moveF = 1; f.dmgMul = 1;
+        f.atkX = m.ax * f.facing; f.atkZ = m.az * f.facing; f.vw = 0;
+        if (mv.air) f.airAttacked = 1; else { f.vu = 0; f.vy = 0; }
+      }
+      const shots: Shot[] = [];
+      const labels: string[] = [];
+      const total = mv.kind === 'power' || mv.kind === 'super' ? 90 : mv.startup + mv.active + mv.recovery + 30;
+      let settled = 0;
+      for (let i = 0; i < total; i++) {
+        for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]);
+        step(m, i === 0 ? input : NO_INPUT, { ...NO_INPUT, hold: block, crouch: block && mv.level === 2 });
+        feed(m, views);
+        for (let k = 0; k < 2; k++) views[k].afterStep(m.f[k]);
+        for (let k = 0; k < 2; k++) views[k].update(1 / 60, i / 60, m, m.f[k], m.f[1 - k], 1, cam);
+        FighterView.separate(views[0], views[1], m, 1 / 60);
+        const ev = m.events.map((e) => e.t).join(',');
+        const ax = (m.f[0].px + m.f[1].px) / 2, az = (m.f[0].pz + m.f[1].pz) / 2;
+        const nx = -m.az, nz = m.ax;
+        cam.position.set(ax + nx * 4.2, 1.05, az + nz * 4.2);
+        cam.lookAt(ax, 0.9, az);
+        if ((i % STEP === 0 || ev) && i + 1 >= Number(process.env.FROM ?? 0) && i + 1 <= Number(process.env.TO ?? 1e9)) {
+          const s = newShot(W, H);
+          draw(scene, cam, s, { tint: tintOf(views) });
+          shots.push(s);
+          labels.push(`f${i + 1} st${m.f[0].st} mf${m.f[0].moveF}${ev ? ' ' + ev : ''} hipY ${views[0].rig.P.root.y.toFixed(2)} | def st${m.f[1].st} hipY ${views[1].rig.P.root.y.toFixed(2)}`);
+        }
+        const back = [m.f[0], m.f[1]].every((x) => x.st === ST.IDLE || x.st === ST.WALK || x.st === ST.CROUCH);
+        settled = back && i > mv.startup ? settled + 1 : 0;
+        if (settled > 8) break;
+      }
+      const name = `move_${ROSTER[chars[0]].id}_${mv.id}.png`;
+      save(name, shots, 8);
+      fs.writeFileSync(path.join(OUT, name.replace('.png', '.txt')), labels.map((l, k) => `${k}: ${l}`).join('\n'));
+    }
   }
 }
 

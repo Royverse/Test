@@ -50,7 +50,7 @@ const moves: MoveDef[] = [
     id: 'thunderclap', name: 'Thunderclap', kind: 'overhead', weight: 'heavy', level: LV.OVERHEAD,
     startup: 18, active: 3, recovery: 26, damage: 115, chip: 5, guardDmg: 16,
     hitstun: 0, blockstun: 12, pushHit: 0.4, pushBlock: 0.3, hitstop: 12,
-    limb: 'handR', windup: [0.1, 2.0], from: [0.5, 1.75], to: [0.8, 1.1], r: 0.15, advance: 0.25,
+    both: true, limb: 'handR', windup: [0.1, 2.0], from: [0.5, 1.75], to: [0.8, 1.1], r: 0.15, advance: 0.25,
     knockdown: true, link: true,
     note: 'Fourth tap. Both fists come down like a hammer: an overhead at the end of a string of highs, so a crouch guard loses it. Very unsafe if blocked.',
   }),

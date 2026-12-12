@@ -29,6 +29,7 @@ export const TUNE = {
   lateralTol: 0.36, trackingTol: 1.1,
   knockdownFrames: 30, getupFrames: 18, getupInvul: 18,
   sweptVy: 0.042, sweptVu: 0.022, // a sweep's knockdown: about 12 frames off the floor, hardly any travel
+  slamVy: 0.026, slamVu: 0.014, // an overhead's knockdown: driven into the floor where they stand, a bounce, not a launch
   guardMax: 100, guardRegen: 0.3, guardRegenDelay: 45, guardBreakFrames: 46, guardAfterBreak: 45,
   meterMax: 300,
   // Light: what fills it (per point of damage dealt / taken, per point of guard drained) and what it buys
@@ -877,9 +878,11 @@ function applyHit(m: Match, h: PendingHit): void {
     launch = true;
   } else if (mv.knockdown) {
     setState(d, ST.AIR);
-    // a sweep takes the legs from under them: a short, low drop where they stood, not a launch
-    const swept = lvl === LV.LOW;
-    d.vy = swept ? TUNE.sweptVy : 0.062; d.vu = away * (swept ? TUNE.sweptVu : 0.045); d.py = 0.01; d.juggle = 2;
+    // a sweep takes the legs from under them, and a blow from above drives them down: both a short, low drop where
+    // they stood, not a launch
+    const swept = lvl === LV.LOW, slam = lvl === LV.OVERHEAD;
+    d.vy = swept ? TUNE.sweptVy : slam ? TUNE.slamVy : 0.062;
+    d.vu = away * (swept ? TUNE.sweptVu : slam ? TUNE.slamVu : 0.045); d.py = 0.01; d.juggle = 2;
     kd = true;
   } else if ((counter || punish) && heavy && mv.kind !== 'super') {
     // a heavy read: they stagger and fold, hittable all the way down (once a combo: they were attacking, so it's a

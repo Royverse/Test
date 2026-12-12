@@ -262,3 +262,11 @@ Roy saw the fighters looking wonky. With no browser on this machine, the first j
 - **The HUD** is now hairline bars that settle back when nothing is happening, and the callouts hang by the fighters (D61).
 
 Checks: tsc, 171 tests, all shaders, the sky smoke run, moves and balance (the sim is unchanged), the build. Still not seen on a real screen: the e2e run and screenshots need a browser.
+
+## 2026-12-12, later: Frame by frame
+
+Roy asked for every motion worked frame by frame. `npm run poses moves` now isolates each move and draws it as a contact sheet (D62). Fixed from the sheets:
+- **The trip** sat them down in an invisible chair. Now their feet are taken, the body turns over with the legs thrown high, a beat, and an accelerating fall into a breakfall (D63).
+- **Thunderclap** raised one fist. Now both come up together and hammer down. Overhead knockdowns (Thunderclap, Ground Fault, Axe Heel) drive them into the floor instead of launching them (D63).
+- **Throws** held the pair still for 40 frames. Now: grip, hoist, sling (D64).
+- **Knockdowns** land with a ring of light across the floor and a thump (D64).

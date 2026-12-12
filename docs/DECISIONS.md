@@ -387,3 +387,12 @@ The animator aims a strike at the sim's hitbox, which sits inside the defender (
 
 ### D61. A quiet HUD that lives by the fighters
 The bars are hairlines; the guard shows only once it's worn; the top of the screen settles back after a couple of seconds with nothing new on it (damage, full Light, the last ten seconds bring it back). Callouts, combo counts and grades hang beside the head of the fighter they belong to instead of in fixed corners. The bodies carry the rest: veins fill with Light, cracks show the damage.
+
+### D62. Every move on its own, frame by frame
+`npm run poses moves` throws each move of each fighter at a standing opponent from where it reaches and draws the pair from the side every few frames, from the first frame until both are back in stance (MOVES, CHARS, STEP, FROM, TO, BLOCK narrow it). The sim's events are passed on to the views as main.ts passes them, so hits, sweeps and landings move the bodies on the sheets too. Without that, the earlier sheets never showed a hit reaction or a trip.
+
+### D63. A trip turns the body over; a blow from above drives it down
+A sweep takes the feet first. The legs swing up about the hips, a little ahead of the body's turn and thrown past its line. The body turns over backward fast, the arms fly up (the startle), there's a beat at hip height, then the drop gathers speed (a fall accelerates) into a breakfall slap. An overhead that knocks down is now a slam in the sim too (`TUNE.slamVy`, `slamVu`): a short, low drop where they stand, like a sweep, not a launch. In the view, the head and chest are driven down, the knees buckle, the seat hits the floor and the body goes back onto it.
+
+### D64. Two-handed blows, throws with beats, a floor that answers
+A move with `both` brings the free fist in beside the striking one from early in the wind-up (Roy's Thunderclap is a double-fisted hammer). A throw now has beats across the sim's 40 held frames: grip, a dip, a hoist that lifts them off their feet with their legs kicking, then a pivot through the hips that slings them out where the sim's launch takes over. When a knocked-down body lands, a flat ring of its own light runs across the floor, with a camera thump.
