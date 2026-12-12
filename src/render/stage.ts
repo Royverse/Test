@@ -229,6 +229,10 @@ const SPLASH_FRAG = /* glsl */ `uniform vec3 uColor; varying vec2 vQ; varying fl
 
 interface NeonPiece { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; base: THREE.Color; flicker: number; phase: number }
 
+const _rw = new THREE.Vector3(), _rv = new THREE.Vector3(), _rl = new THREE.Vector3(), _rt = new THREE.Vector3(), _rp = new THREE.Vector3();
+const _rRot = new THREE.Matrix4(), _rPlane = new THREE.Plane(), _rClip = new THREE.Vector4(), _rQ = new THREE.Vector4();
+const _hideVis: boolean[] = [];
+
 export class PlanarReflection {
   rt: THREE.WebGLRenderTarget;
   cam = new THREE.PerspectiveCamera();
@@ -240,12 +244,13 @@ export class PlanarReflection {
   setSize(w: number, h: number): void { this.rt.setSize(Math.max(64, Math.round(w * this.scale)), Math.max(64, Math.round(h * this.scale))); }
 
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    const n = this.n, cw = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+    // (scratch, not new vectors: this runs every frame)
+    const n = this.n, cw = _rw.setFromMatrixPosition(camera.matrixWorld);
     if (cw.y <= 0.01) return;
-    const view = new THREE.Vector3(0, 0, 0).sub(cw).reflect(n).negate();
-    const rot = new THREE.Matrix4().extractRotation(camera.matrixWorld);
-    const look = new THREE.Vector3(0, 0, -1).applyMatrix4(rot).add(cw);
-    const target = new THREE.Vector3(0, 0, 0).sub(look).reflect(n).negate();
+    const view = _rv.set(0, 0, 0).sub(cw).reflect(n).negate();
+    const rot = _rRot.extractRotation(camera.matrixWorld);
+    const look = _rl.set(0, 0, -1).applyMatrix4(rot).add(cw);
+    const target = _rt.set(0, 0, 0).sub(look).reflect(n).negate();
     const vc = this.cam;
     vc.position.copy(view);
     vc.up.set(0, 1, 0).applyMatrix4(rot).reflect(n);
@@ -256,10 +261,10 @@ export class PlanarReflection {
     this.matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
     this.matrix.multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse);
     // oblique near plane at the floor (Lengyel), so nothing below it shows in the reflection
-    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(0, 0.002, 0)).applyMatrix4(vc.matrixWorldInverse);
-    const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const plane = _rPlane.setFromNormalAndCoplanarPoint(n, _rp.set(0, 0.002, 0)).applyMatrix4(vc.matrixWorldInverse);
+    const clip = _rClip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
     const pm = vc.projectionMatrix, e = pm.elements;
-    const q = new THREE.Vector4((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+    const q = _rQ.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
     clip.multiplyScalar(2 / clip.dot(q));
     e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1; e[14] = clip.w;
     vc.projectionMatrixInverse.copy(pm).invert();
@@ -481,11 +486,11 @@ export class Stage {
   renderReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, hide: THREE.Object3D[]): void {
     if (!this.reflection || !this.arena) return;
     this.arena.material = this.arenaMatPlain;
-    const vis = hide.map((o) => o.visible);
-    for (const o of hide) o.visible = false;
+    _hideVis.length = 0;
+    for (const o of hide) { _hideVis.push(o.visible); o.visible = false; }
     this.rain.visible = false; this.splash.visible = false;
     this.reflection.render(renderer, scene, camera);
-    hide.forEach((o, i) => (o.visible = vis[i]));
+    for (let i = 0; i < hide.length; i++) hide[i].visible = _hideVis[i];
     this.rain.visible = true; this.splash.visible = true;
     this.arena.material = this.arenaMat;
     const u = this.arenaMat.uniforms;

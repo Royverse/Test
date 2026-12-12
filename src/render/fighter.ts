@@ -570,12 +570,17 @@ export class FighterView {
    *  (a kick) is a different space: when a foot switches between them its springs are carried across into it. */
   private ends: { x: Float32Array; v: Float32Array; hip: boolean[] } | null = null;
   private endsRoot = new THREE.Vector3();
+  private endCh: THREE.Vector3[] = [];
+  private endAng: Euler3[] = [];
+  private endHips: boolean[] = [false, false, false, false, false];
   private smoothEnds(pose: Pose, dt: number, sk: AnimOut['strike'], st: number): void {
     // positions: the hands, the feet, the hips joint; angles: the torso's bends (which carry the shoulders, and with
     // them the elbows: unfiltered, a torso snapping round threw the elbows further than any hand moved)
-    const ch: THREE.Vector3[] = [pose.wristL, pose.wristR, pose.ankleL, pose.ankleR, pose.root];
-    const ang: Euler3[] = [pose.hips, pose.spine, pose.chest, pose.neck, pose.head, pose.clavL, pose.clavR];
-    const hips = [false, false, pose.ankleHipL, pose.ankleHipR, false];
+    // (the channel lists are kept, not rebuilt each frame: a frame's garbage is a collector's pause seconds later)
+    const ch = this.endCh, ang = this.endAng, hips = this.endHips;
+    ch.length = 0; ch.push(pose.wristL, pose.wristR, pose.ankleL, pose.ankleR, pose.root);
+    ang.length = 0; ang.push(pose.hips, pose.spine, pose.chest, pose.neck, pose.head, pose.clavL, pose.clavR);
+    hips[2] = pose.ankleHipL; hips[3] = pose.ankleHipR;
     // the feet into the world (the root and body matrices are this frame's: see update)
     const mw = this.body.matrixWorld;
     if (!hips[2]) pose.ankleL.applyMatrix4(mw);
@@ -602,7 +607,7 @@ export class FighterView {
     // a teleport (Flashstep, a round's reset): the feet's world springs go with the body instead of skating after it
     const rp = this.root.position;
     if (Math.hypot(rp.x - this.endsRoot.x, rp.z - this.endsRoot.z) > 0.4) {
-      for (const c of [2, 3]) if (!hips[c]) for (let a = 0; a < 3; a += 2) {
+      for (let c = 2; c <= 3; c++) if (!hips[c]) for (let a = 0; a < 3; a += 2) {
         const d = a === 0 ? rp.x - this.endsRoot.x : rp.z - this.endsRoot.z;
         E.x[c * 3 + a] += d; E.x[N + c * 3 + a] += d;
       }
@@ -630,7 +635,7 @@ export class FighterView {
         // instead of starting again at the new target, which popped the foot at every kick's start and end
         const hipP = this.rig.P[c === 2 ? 'hip.L' : 'hip.R'];
         _m3.setFromMatrix4(mw);
-        for (const s0 of [0, N]) {
+        for (let s0 = 0; s0 <= N; s0 += N) {
           _sx.set(E.x[s0 + k], E.x[s0 + k + 1], E.x[s0 + k + 2]); _sv.set(E.v[s0 + k], E.v[s0 + k + 1], E.v[s0 + k + 2]);
           if (hips[c]) { _cM.copy(mw).invert(); _sx.applyMatrix4(_cM).sub(hipP); _sv.applyMatrix3(_sm3.copy(_m3).invert()); }
           else { _sx.add(hipP).applyMatrix4(mw); _sv.applyMatrix3(_m3); }
@@ -643,14 +648,14 @@ export class FighterView {
       let goal = read(k);
       // an angle takes the short way round from where its spring is
       if (k >= NP) goal = E.x[N + k] + (((goal - E.x[N + k]) % TAU) + TAU * 1.5) % TAU - TAU / 2;
-      for (const s of [0, N]) {
+      for (let s = 0; s <= N; s += N) {
         const i = s + k;
         const j0 = E.x[i] - goal, j1 = E.v[i] + j0 * y;
         E.x[i] = e * (j0 + j1 * dt) + goal;
         E.v[i] = e * (E.v[i] - j1 * y * dt);
         goal = E.x[i];
       }
-      write(k, goal);
+      this.endWrite(k, NP, goal);
     }
     back();
   }

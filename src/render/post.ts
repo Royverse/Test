@@ -138,13 +138,33 @@ export class Post {
     this.fs.add(this.quad);
   }
 
+  /** the scene target's size now (a share of the canvas when dynamic resolution has turned it down) */
+  private w = 4;
+  private h = 4;
+
   setSize(w: number, h: number): void {
+    this.w = w; this.h = h;
     this.scene.setSize(w, h);
     let mw = w, mh = h;
     for (const m of this.mips) {
       mw = Math.max(1, mw >> 1); mh = Math.max(1, mh >> 1);
       m.setSize(mw, mh);
     }
+  }
+
+  /** a quality notch down (a hot phone): a shorter bloom chain (the widest, faintest glow goes; the cost of its passes
+   *  with it). Never below three levels. */
+  setBloomMips(n: number): void {
+    n = Math.max(3, Math.min(this.mips.length, n));
+    while (this.mips.length > n) this.mips.pop()!.dispose();
+  }
+
+  /** a quality notch down: fewer samples on the scene target (it is rebuilt at its size on the next frame) */
+  setMsaa(samples: number): void {
+    if (this.scene.samples === samples) return;
+    this.scene.dispose();
+    this.scene.samples = samples;
+    this.scene.setSize(this.w, this.h);
   }
 
   private pass(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {

@@ -21,6 +21,8 @@ import { InputFrame, type GestureEvent } from './input/frame';
 import { KeyboardMapper, GamepadMapper, type PadState } from './input/devices';
 import { probeDevice, chooseTier } from './render/device';
 import { Post } from './render/post';
+import { FramePacer, DynRes } from './render/pacing';
+import { warmDraw, uploadTextures } from './render/warm';
 import { Stage } from './render/stage';
 import { LakeStage } from './render/lake';
 import { PowerView } from './render/powers';
@@ -290,10 +292,29 @@ async function load(): Promise<void> {
   // compile every shader now, not on the first punch (hidden things are skipped, so show the powers for it); where the
   // browser can compile in the background, the page stays alive while it does
   // (every fighter's view, not just the two in the title's match: each has its own materials)
+  // Compiled against the target the scene is drawn into (linear half float): compiled for the screen (three's default)
+  // the programs carry the screen's colour space in their key, and every one was built again on its first real draw.
+  // Then, for each stage (each has its own lights, so its own programs), one frame with everything shown, so the
+  // buffers, vertex arrays and textures of what is hidden until a hit, a power or a KO are on the GPU before the
+  // fight (render/warm.ts).
   for (const row of allViews) for (const v of row) v.root.visible = true;
   for (const row of allPowers) for (const p of row) p.warm(true);
-  await renderer.compileAsync(scene, cam.cam);
+  const shown = stage;
+  for (const id of (settings.stage === 'lake' ? ['roof', 'lake'] : ['lake', 'roof']) as ('roof' | 'lake')[]) {
+    applyStage(id);
+    renderer.setRenderTarget(post.scene);
+    await renderer.compileAsync(scene, cam.cam);
+    renderer.setRenderTarget(null);
+    uploadTextures(renderer, scene);
+    const st = stage!;
+    warmDraw(scene, [st === roof ? lake.group : roof.group], () => {
+      st.renderReflection(renderer, scene, cam.cam, []);
+      post.render(scene, cam.cam, 0);
+    });
+    await breathe();
+  }
   for (const row of allPowers) for (const p of row) p.warm(false);
+  if (shown) applyStage(shown === lake ? 'lake' : 'roof');
   useFighters([0, 1]);
   skyMode = new SkyMode({
     renderer, scene, post, audio, fx, hud, touch, tier,
@@ -619,6 +640,7 @@ function resume(): void {
   mode = pausedFrom;
   touch.enabled = true;
   last = performance.now();
+  pacer.resync();
 }
 
 function toTitle(): void {
@@ -682,7 +704,11 @@ addEventListener('keyup', (e) => {
   for (const ev of keyboard.keyup(e.code, e.timeStamp)) playerInput.push(ev);
 });
 addEventListener('blur', () => { keyboard.clear(); touch.reset(); skyMode?.controls.clear(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
+  // back from another tab: the next frame is one frame on, not the whole time away
+  else { pacer.resync(); dynRes.settle(10); last = performance.now(); }
+});
 
 function playerFrame(t: number): FrameInput {
   const lists: GestureEvent[][] = [touch.frame(t)];
@@ -1100,18 +1126,57 @@ const SIM_DT = 1 / 60;
 function pace(): number { return settings.pace === 'quick' ? 1 : 0.82; }
 const FIXED = params.has('fixed');
 const rimFrom = new THREE.Vector3();
+// (kept between frames: the frame allocates nothing it can avoid, so the collector has nothing to pause for)
+const fpBuf = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+const inkBuf: THREE.Object3D[] = [];
 const perfEl = params.has('perf') ? Object.assign(document.createElement('pre'), { className: 'perf' }) : null;
 if (perfEl) app.append(perfEl);
 let fpsAcc = 0, fpsN = 0, fps = 60;
 
+// Frame pacing (render/pacing.ts): each frame advances by the display's own beat, not by rAF's jittery gap; a phone
+// on a 90/120 Hz panel draws an even 60 on every other refresh where the panel divides evenly (half the GPU's heat;
+// ?fps=0 lifts the cap, ?fps=N sets one); and the scene's resolution follows the frame time (dynamic resolution),
+// stepping the quality down a notch at a time when a phone heats up.
+const fpsParam = params.get('fps');
+const pacer = new FramePacer(fpsParam !== null ? Number(fpsParam) || 0 : device.handheld ? 60 : 0);
+const dynRes = new DynRes({ min: tier.tier === 'lite' ? 0.7 : 0.6 });
+const dynOn = !FIXED && !params.has('nodrs');
+let renderScale = 1;
+let qualityNotch = 0;
+let cpuMs = 0;
+
 let manual = false; // debug: frames are drawn only when __sl.tick() asks (pose reviews, frame by frame)
 function frame(now: number): void {
   requestAnimationFrame(frame);
-  if (!manual) draw(now);
+  if (manual) return;
+  if (!FIXED && !pacer.shouldDraw(now)) return;
+  const t0 = performance.now();
+  const dt = FIXED ? 1 / 60 : pacer.frame(now);
+  draw(now, dt);
+  if (FIXED) return;
+  // the frame's own cost (our code and the draw calls' submission; the GPU's share shows in the gap between frames)
+  const work = (performance.now() - t0) / 1000;
+  cpuMs += (work * 1000 - cpuMs) * 0.1;
+  if (dynOn && (mode === 'fight' || mode === 'training' || mode === 'sky' || mode === 'title')) {
+    const act = dynRes.update(dt, work, pacer.target);
+    if (act?.kind === 'scale') { renderScale = act.scale; sizeTargets(); }
+    else if (act?.kind === 'stepDown') stepQualityDown();
+  } else dynRes.settle(2);
 }
-function draw(now: number): void {
-  // ?fixed: every drawn frame is exactly 1/60 s (screenshots and tests on slow software renderers)
-  const dt = FIXED ? 1 / 60 : Math.min(0.1, Math.max(0, (now - last) / 1000));
+
+/** a phone that has heated up: one notch of quality down (the reflection's resolution, then the bloom's widest
+ *  level, then the scene's multisampling), each also letting the resolution go a little lower */
+function stepQualityDown(): void {
+  qualityNotch++;
+  if (qualityNotch === 1) {
+    for (const st of [roof, lake]) if (st?.reflection) st.reflection.scale *= 0.6;
+  } else if (qualityNotch === 2) post.setBloomMips(post.mips.length - 1);
+  else if (qualityNotch === 3 && tier.msaa > 2) post.setMsaa(2);
+  dynRes.opts.min = Math.max(0.5, dynRes.opts.min - 0.05);
+  sizeTargets();
+}
+
+function draw(now: number, dt: number): void {
   last = now;
   time += dt;
   if (mode === 'loading' || !stage || !fx) return;
@@ -1150,7 +1215,8 @@ function draw(now: number): void {
     else if (m.phase === PH.INTRO) cam.mode = 'intro';
     else if (cam.mode !== 'intro' || m.phase === PH.FIGHT) cam.mode = 'fight';
   }
-  const fp = views.map((v, i) => ({ x: v.root.position.x, y: m.f[i].py, z: v.root.position.z }));
+  for (let i = 0; i < views.length; i++) { const p = fpBuf[i]; p.x = views[i].root.position.x; p.y = m.f[i].py; p.z = views[i].root.position.z; }
+  const fp = views.length === 2 ? fpBuf : fpBuf.slice(0, views.length);
   cam.update(vdt || dt * 0.2, m, fp, koIdx >= 0 ? views[koIdx].chestWorld : null);
   // shadows under the bodies and the feet
   views.forEach((v, i) => {
@@ -1197,7 +1263,9 @@ function draw(now: number): void {
   audio.setIntensity(mode === 'title' ? 0.25 : 0.3 + (1 - hpMin) * 0.6 + (m.timer < 15 * 60 ? 0.2 : 0));
   audio.tick();
   // draw
-  stage.renderReflection(renderer, scene, c, views.flatMap((v) => [v.glyph, v.outline])); // (the ink lines don't show in a blurred reflection)
+  inkBuf.length = 0;
+  for (const v of views) inkBuf.push(v.glyph, v.outline);
+  stage.renderReflection(renderer, scene, c, inkBuf); // (the ink lines don't show in a blurred reflection)
   post.render(scene, c, time);
   if (mode === 'fight' || mode === 'training' || mode === 'paused') {
     // the callouts and combo counts hang by each fighter's head, where the eye already is
@@ -1219,7 +1287,7 @@ function draw(now: number): void {
   if (fpsAcc >= 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   if (perfEl) {
     const i = renderer.info;
-    perfEl.textContent = `${tier.tier} ${fps.toFixed(0)} fps  calls ${i.render.calls}  tris ${(i.render.triangles / 1000).toFixed(1)}k  dpr ${tier.pixelRatio}\n${device.gpu}`;
+    perfEl.textContent = `${tier.tier} ${fps.toFixed(0)} fps (${Math.round(1 / pacer.refresh)} Hz /${pacer.interval})  cpu ${cpuMs.toFixed(1)} ms  calls ${i.render.calls}  tris ${(i.render.triangles / 1000).toFixed(1)}k\ndpr ${tier.pixelRatio} x${renderScale.toFixed(2)}  load ${dynRes.load.toFixed(2)}  notch ${qualityNotch}\n${device.gpu}`;
   }
 }
 
@@ -1273,13 +1341,21 @@ function resize(): void {
   renderer.setSize(w, h, false);
   canvas.style.width = w + 'px';
   canvas.style.height = h + 'px';
-  const pw = Math.round(w * tier.pixelRatio), ph = Math.round(h * tier.pixelRatio);
-  post.setSize(pw, ph);
-  roof?.setSize(pw, ph); lake?.setSize(pw, ph);
+  sizeTargets();
+  dynRes.settle(4);
+  pacer.resync();
   cam.setAspect(w / h);
   skyMode?.resize(w, h);
   resizeCel(h);
   touch.resize();
+}
+/** the offscreen targets at the canvas's size times the dynamic resolution scale (the composite stretches them back
+ *  over the canvas; the HUD is DOM and stays sharp) */
+function sizeTargets(): void {
+  const k = tier.pixelRatio * renderScale;
+  const pw = Math.max(64, Math.round(innerWidth * k)), ph = Math.max(64, Math.round(innerHeight * k));
+  post.setSize(pw, ph);
+  roof?.setSize(pw, ph); lake?.setSize(pw, ph);
 }
 addEventListener('resize', resize);
 resize();
@@ -1337,7 +1413,9 @@ window.__sl = {
   script: (inputs: Partial<FrameInput>[]) => { script.push(...inputs); },
   encodeStrike: (c: StrikeCmd) => encodeStrike(c),
   manual: (on: boolean) => { manual = on; },
-  tick: (n = 1) => { for (let i = 0; i < n; i++) { last = performance.now(); draw(last); } },
+  tick: (n = 1) => { for (let i = 0; i < n; i++) { last = performance.now(); draw(last, 1 / 60); } },
+  /** frame pacing and dynamic resolution, as they stand */
+  get pacing() { return { hz: Math.round(1 / pacer.refresh), interval: pacer.interval, scale: renderScale, load: dynRes.load, notch: qualityNotch }; },
   pin(pos: [number, number, number], at: [number, number, number], fov = 30) {
     cam.mode = 'pinned';
     cam.cam.position.set(...pos); cam.cam.lookAt(...at); cam.cam.fov = fov; cam.cam.updateProjectionMatrix();

@@ -55,6 +55,10 @@ export function probeDevice(gl: WebGL2RenderingContext): Device {
   for (const [re, s] of GPUS) if (re.test(gpu)) { score = s; break; }
   if (/apple gpu/i.test(gpu)) score = phone ? 1.4 : handheld ? 2.2 : 3;
   if (software) score = 0.05;
+  // a phone with little memory or few cores is a budget phone whatever its GPU says (and WebKit hides the GPU's
+  // name): it starts on lite rather than throttling into it
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  if (handheld && ((nav.deviceMemory !== undefined && nav.deviceMemory <= 3) || (navigator.hardwareConcurrency || 8) <= 4)) score = Math.min(score, 0.7);
   return { gpu, handheld, phone, score, software };
 }
 
