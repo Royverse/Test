@@ -33,6 +33,7 @@ import { FX } from './render/fx';
 import { Audio } from './audio/audio';
 import { Hud } from './ui/hud';
 import { TouchControls } from './ui/touch';
+import { Drill, drillSeen } from './ui/drill';
 import { Menus, loadSettings, saveSettings, matchup } from './ui/menu';
 import { SummaryBuilder } from './meta/summary';
 import { GRADES } from './meta/style';
@@ -81,6 +82,19 @@ audio.enabled = settings.sound;
 const hud = new Hud(app);
 const touch = new TouchControls(app);
 touch.haptics = settings.haptics;
+hud.bindTouch(touch);
+// FIRST STEPS (src/ui/drill.ts): a new player's first FIGHT goes through it; How to play offers it again
+const drill = new Drill(app);
+let drillThenFight = false;
+drill.onDemo = (d) => { touch.demo = d; };
+drill.onTick = () => { touch.cue('tick'); audio.ui('select'); };
+drill.onDone = () => { if (drillThenFight) startMatch(false); };
+function startBasics(thenFight: boolean): void {
+  startMatch(true);
+  drillThenFight = thenFight;
+  hud.coaching = false;
+  drill.start(hud.device);
+}
 
 // ------------------------------------------------------------------ game state
 type Mode = 'loading' | 'title' | 'fight' | 'training' | 'paused' | 'results' | 'sky';
@@ -136,7 +150,9 @@ const tmpC = new THREE.Color();
 // ------------------------------------------------------------------ menus
 setCelLook(settings.look === 'cel');
 const menus = new Menus(app, settings, {
-  fight: () => startMatch(false),
+  // (an automated browser, the e2e and screenshot tools, isn't a new player; ?nodrill skips it too)
+  fight: () => { if (!drillSeen() && profile.records.matches === 0 && !navigator.webdriver && !params.has('nodrill')) startBasics(true); else startMatch(false); },
+  basics: () => startBasics(false),
   sky: () => startSky(),
   training: () => startMatch(true),
   climb: () => startClimb(),
@@ -402,24 +418,37 @@ function startMatch(training: boolean, pick?: [number, number]): void {
  *  home screen (the manifest asks for fullscreen, landscape), and the title says how once. */
 function goFullscreen(): void {
   if (!device.handheld) return;
+  // installed to the home screen (fullscreen or standalone display): the page already has the screen; hold it sideways
+  if (standaloneDisplay()) { lockLandscape(); return; }
   const d = document as Document & { webkitFullscreenElement?: Element };
-  if (document.fullscreenElement || d.webkitFullscreenElement) return;
+  if (document.fullscreenElement || d.webkitFullscreenElement || fsPending) return;
   const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
-  const lock = () => {
-    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-    return o && o.lock ? o.lock('landscape').catch(() => { /* not allowed */ }) : undefined;
-  };
-  // refused inside a sandboxed frame (the claude.ai viewer) and by some browsers: playing on is fine
+  // refused inside a sandboxed frame (the claude.ai viewer) and by some browsers: playing on is fine. One request at a
+  // time: a second tap while the first is being granted would be refused and could drop the first.
   try {
-    if (el.requestFullscreen) Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' })).then(lock).catch(() => { /* not allowed */ });
-    else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); lock(); }
-  } catch { /* not allowed */ }
+    if (el.requestFullscreen) {
+      fsPending = true;
+      Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' })).then(lockLandscape).catch(() => { /* not allowed */ }).finally(() => { fsPending = false; });
+    } else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); lockLandscape(); }
+  } catch { fsPending = false; }
 }
+let fsPending = false;
+function standaloneDisplay(): boolean {
+  return !!(navigator as Navigator & { standalone?: boolean }).standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+}
+/** the Screen Orientation API locks only in fullscreen (or an installed app) and only on some browsers (MDN): a refusal is fine */
+function lockLandscape(): void {
+  const o = screen.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined;
+  try { o?.lock?.('landscape').catch(() => { /* not allowed */ }); } catch { /* not supported */ }
+}
+// fullscreen granted (by any route): hold it sideways; the screen turning: measure again once it has settled (some
+// browsers report the old size on the first resize), and let go of any thumb the turn stranded
+document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) lockLandscape(); });
+screen.orientation?.addEventListener?.('change', () => { touch.reset(); setTimeout(resize, 150); });
 /** iPhone Safari can't go full screen from a page; from the home screen it can. Said on the title, three times at most. */
 function homeScreenTip(): void {
-  const nav = navigator as Navigator & { standalone?: boolean };
   const iphone = /iPhone|iPod/i.test(navigator.userAgent);
-  if (!iphone || nav.standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) return;
+  if (!iphone || standaloneDisplay()) return;
   let n = 0;
   try { n = Number(localStorage.getItem('strikelight.fsTip') || 0); } catch { /* private mode */ }
   if (n >= 3) return;
@@ -438,6 +467,7 @@ addEventListener('pointerdown', () => { if (mode === 'fight' || mode === 'traini
 
 /** onto the roof (or the water) for a fight: a bot at `level`, or the training dummy at 0 */
 function beginFight(training: boolean, chars: [number, number], level: number, p2name: string, echo = false): void {
+  drill.stop();
   audio.unlock();
   goFullscreen();
   newMatch(training, [0, level], chars, matchHues(chars, echo));
@@ -465,6 +495,7 @@ function beginFight(training: boolean, chars: [number, number], level: number, p
 function startSky(): void {
   if (!skyMode) return;
   climb = null; trial = null;
+  drill.stop();
   audio.unlock();
   goFullscreen();
   const chars = matchup(settings.fighter);
@@ -623,6 +654,7 @@ function resume(): void {
 
 function toTitle(): void {
   skyMode?.stop();
+  drill.stop();
   climb = null; trial = null; script.length = 0;
   hud.trial(null); hud.advantage(null);
   applyStage(settings.stage);
@@ -1206,6 +1238,7 @@ function draw(now: number): void {
       hud.anchor(i, (tmpV.x * 0.5 + 0.5) * innerWidth, (1 - (tmpV.y * 0.5 + 0.5)) * innerHeight, tmpV.z < 1);
     }
     hud.update(dt, m);
+    if (mode === 'training') drill.update(dt, m);
   }
   touch.draw(dt);
   if (resultsAt > 0 && time >= resultsAt && mode === 'fight') {

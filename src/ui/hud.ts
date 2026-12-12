@@ -8,6 +8,7 @@ import type { Match } from '../sim/types';
 import { PH, ST } from '../sim/types';
 import { ROSTER } from '../fighters';
 import { TUNE } from '../sim/match';
+import type { TouchControls } from './touch';
 
 const h = (tag: string, cls = '', html = ''): HTMLElement => {
   const e = document.createElement(tag);
@@ -148,12 +149,11 @@ export class Hud {
     annWrap.append(this.ann, this.annSub);
     this.boltBtn = h('button', 'hud-bolt', BOLT_SVG + '<span>STRIKELIGHT</span>') as HTMLButtonElement;
     this.boltBtn.setAttribute('aria-label', 'STRIKELIGHT');
-    this.boltBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (this.boltBtn.classList.contains('on')) this.onSuper(); });
     this.coachEl = h('div', 'hud-coach');
     const pw = (cls: string, svg: string, label: string, which: number) => {
       const b = h('button', 'hud-pw ' + cls, svg + '<span>' + label + '</span>') as HTMLButtonElement;
       b.setAttribute('aria-label', label);
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (b.classList.contains('on')) this.onPower(which); });
+      b.dataset.which = String(which);
       return b;
     };
     this.sparkBtn = pw('spark', SPARK_SVG, 'SPARK', 1);
@@ -171,6 +171,22 @@ export class Hud {
     this.root.append(top, this.pauseBtn, annWrap, this.boltBtn, this.sparkBtn, this.stormBtn, this.coachEl, this.trialEl, this.advEl);
     parent.append(this.root);
   }
+
+  /** The power buttons take their touches through the touch layer (TouchControls.buttons): a hit circle at least 52 px
+   *  across, a tap that fires on the lift or a short still hold, a slide that stays a strike. And the reads it calls out
+   *  for the player (COUNTER, PUNISH, CRUMPLE, PERFECT GUARD, GUARD BREAK) each get their own buzz. */
+  bindTouch(t: TouchControls): void {
+    const live = (b: HTMLElement) => () => this.root.classList.contains('on') && b.classList.contains('on');
+    t.buttons = [
+      { el: this.boltBtn, live: live(this.boltBtn), fire: () => this.onSuper() },
+      { el: this.sparkBtn, live: live(this.sparkBtn), fire: () => this.onPower(1) },
+      { el: this.stormBtn, live: live(this.stormBtn), fire: () => this.onPower(2) },
+    ];
+    this.onCue = (k) => t.cue(k);
+  }
+  /** a felt cue for the player's own reads (see bindTouch) */
+  onCue: (kind: string) => void = () => {};
+  private lowWarned = false;
 
   // ---------------------------------------------------------------- diegetic placement
   /** where fighter i's head is on screen (CSS px): their callouts, grade and combo count hang beside it, on the
@@ -267,6 +283,7 @@ export class Hud {
     c.className = `hud-callout p${p + 1} ${kind}`;
     void c.offsetWidth;
     c.classList.add('in');
+    if (p === 0 && (kind === 'counter' || kind === 'punish' || kind === 'crumple' || kind === 'perfect' || kind === 'break')) this.onCue(kind);
   }
 
   combo(p: number, hits: number, dmg: number): void {
@@ -293,7 +310,10 @@ export class Hud {
       const max = ROSTER[f.char].hp;
       const v = Math.max(0, f.hp / max);
       if (s.lastHp >= 0 && f.hp < s.lastHp) { s.chipHold = 0.55; s.shake = 1; this.calm = 0; }
-      if (f.hp > s.lastHp) { s.chipV = v; } // a new round refills
+      if (f.hp > s.lastHp) { s.chipV = v; if (i === 0) this.lowWarned = false; } // a new round refills
+      // the player's own health crossing into the last quarter: one heartbeat in the hand (Beyond the HUD's
+      // player-avatar link: internal state felt rather than read)
+      if (i === 0 && m.phase === PH.FIGHT && v < 0.25 && v > 0 && !this.lowWarned && s.lastHp >= 0) { this.lowWarned = true; this.onCue('heart'); }
       s.lastHp = f.hp;
       s.shown += (v - s.shown) * Math.min(1, dt * 30);
       if (s.chipHold > 0) s.chipHold -= dt;
