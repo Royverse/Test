@@ -211,6 +211,8 @@ export class PowerView {
   /** a Flashstep's vanish point, for the bolt to where she reappears */
   vanishAt = new THREE.Vector3();
   private dashSpray = 0;
+  /** 0..1: how full the hand is through a power's startup */
+  private charge = 0;
 
   get id(): number { return this.view.id; }
 
@@ -276,6 +278,24 @@ export class PowerView {
     const camPos = (cam as THREE.PerspectiveCamera).position;
     const frozen = m.hitstop > 0;
     const a = frozen ? 0 : alpha;
+    // ---------------------------------------------------------------- the charge: the Light gathering in the hand
+    // Through a power's or the super's startup the hand it comes from fills: motes drawn in from round it, faster and
+    // closer as it nears release, and a small sun in the palm that grows (the anticipation the release pays off; the
+    // Spark then leaves from that same point, so charge and throw are one motion)
+    const cmv = f.st === ST.ATTACK && f.move >= 0 ? moveOf(f.char, f.move) : null;
+    const charging = !!cmv && (cmv.kind === 'power' || cmv.kind === 'super') && f.moveF < cmv.startup;
+    const ck = charging ? Math.min(1, (f.moveF + a) / Math.max(1, cmv!.startup)) : 0;
+    this.charge = charging ? ck : Math.max(0, this.charge - dt * 10);
+    if (charging && dt > 0) {
+      const hand = this.view.tipWorld;
+      const n = Math.random() < 0.5 + ck ? 1 + Math.floor(ck * 2.5) : 0;
+      for (let i = 0; i < n; i++) {
+        const off = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(0.55 - ck * 0.3);
+        const life = 0.11 + Math.random() * 0.04;
+        fx.ember(off.clone().add(hand), off.multiplyScalar(-1 / life), new THREE.Color().copy(this.hot).multiplyScalar(2 + ck * 2), 0.008 + ck * 0.006, life, 0, 0);
+      }
+      if (f.sparkF <= 0) stage.lamp(this, hand.x, hand.y, hand.z, this.hue, 0.6 + ck * 2.2, 1.6);
+    }
     // ---------------------------------------------------------------- the Spark
     if (f.sparkF > 0) {
       const smv = moveOf(f.char, f.sparkMove);
@@ -292,6 +312,12 @@ export class PowerView {
         fx.ember(this.orbPos, v, new THREE.Color().copy(this.hot).multiplyScalar(2 + Math.random() * 2), 0.01, 0.25 + Math.random() * 0.2, 2, 1.5);
       }
       stage.lamp(this, x, 1.1, z, this.hue, 2.4, 2.4);
+    } else if (this.charge > 0.01) {
+      // the sun in the palm
+      this.orbPos.copy(this.view.tipWorld);
+      this.orbAmt = Math.min(1, this.charge * 1.4);
+      this.shotKind = 'orb';
+      this.tailPts.length = 0;
     } else this.orbAmt = Math.max(0, this.orbAmt - dt * 12);
     while (this.tailPts.length > 18) this.tailPts.pop();
     while (this.tailPts.length && time - this.tailPts[this.tailPts.length - 1].t > 0.16) this.tailPts.pop();
@@ -303,7 +329,8 @@ export class PowerView {
     if (this.orb.visible) {
       this.orb.position.copy(this.orbPos);
       // the orb is the whole Spark; on a bolt or an arrow it is only the hot point at the head
-      const s = (kind === 'orb' ? 0.55 : kind === 'bolt' ? 0.34 : 0.3) + Math.sin(time * 31) * 0.04;
+      const s = f.sparkF <= 0 && this.charge > 0.01 ? 0.08 + this.charge * this.charge * 0.32 + Math.sin(time * 37) * 0.02 * this.charge
+        : (kind === 'orb' ? 0.55 : kind === 'bolt' ? 0.34 : 0.3) + Math.sin(time * 31) * 0.04;
       this.orb.scale.set(s, s, 1);
     }
     if (this.tailPts.length >= 2 && this.orbAmt > 0.01) {

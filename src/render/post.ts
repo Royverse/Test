@@ -72,7 +72,7 @@ const UP = /* glsl */ `
 const COMPOSITE = /* glsl */ `
   uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uBloom; uniform float uExposure;
   uniform float uAberration; uniform vec3 uFlash; uniform float uVignette; uniform float uTime; uniform float uGrain;
-  uniform float uSat; uniform vec2 uCenter; uniform float uZoomBlur;
+  uniform float uSat; uniform vec2 uCenter; uniform float uZoomBlur; uniform float uInk; uniform vec3 uInkHue;
   varying vec2 vUv;
   ${GLSL_AGX}
   float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -94,6 +94,13 @@ const COMPOSITE = /* glsl */ `
     col = agx(col);
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = mix(vec3(l), col, uSat);
+    if (uInk > 0.001) {
+      // the impact frame: for a frame or two the picture becomes ink and light, everything lit thrown to the blow's
+      // colour near white, everything else to near black (the anime impact frame), then straight back
+      float lit = smoothstep(0.22, 0.34, l);
+      vec3 ink = mix(vec3(0.015, 0.012, 0.03), mix(uInkHue, vec3(1.0), 0.55), lit);
+      col = mix(col, ink, uInk);
+    }
     float v = smoothstep(1.15, 0.35, length(d * vec2(1.25, 1.0)));
     col *= mix(1.0, v, uVignette);
     // the display: sRGB, then film grain on the encoded value so it is even across the range
@@ -114,7 +121,7 @@ export class Post {
   private up: THREE.ShaderMaterial;
   comp: THREE.ShaderMaterial;
   /** live knobs the game drives */
-  fx = { aberration: 0, flash: new THREE.Color(0, 0, 0), zoomBlur: 0, center: new THREE.Vector2(0.5, 0.5), sat: 1, exposure: 1 };
+  fx = { aberration: 0, flash: new THREE.Color(0, 0, 0), zoomBlur: 0, center: new THREE.Vector2(0.5, 0.5), sat: 1, exposure: 1, ink: 0, inkHue: new THREE.Color(1, 1, 1) };
 
   constructor(renderer: THREE.WebGLRenderer, private tier: TierCfg) {
     this.renderer = renderer;
@@ -132,6 +139,7 @@ export class Post {
       tScene: { value: this.scene.texture }, tBloom: { value: null }, uBloom: { value: 0.22 }, uExposure: { value: 1 },
       uAberration: { value: 0 }, uFlash: { value: new THREE.Color() }, uVignette: { value: 0.55 }, uTime: { value: 0 },
       uGrain: { value: 0.025 }, uSat: { value: 1 }, uCenter: { value: new THREE.Vector2(0.5, 0.5) }, uZoomBlur: { value: 0 },
+      uInk: { value: 0 }, uInkHue: { value: new THREE.Color(1, 1, 1) },
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.comp);
     this.quad.frustumCulled = false;
@@ -181,6 +189,8 @@ export class Post {
     (u.uCenter.value as THREE.Vector2).copy(this.fx.center);
     u.uSat.value = this.fx.sat;
     u.uExposure.value = this.fx.exposure;
+    u.uInk.value = this.fx.ink;
+    (u.uInkHue.value as THREE.Color).copy(this.fx.inkHue);
     this.pass(this.comp, null);
   }
 

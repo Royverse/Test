@@ -1,9 +1,27 @@
 // The fight camera. It stands off the fight axis (screen-right is always +axis), as close as the fighters' spacing
 // allows, a little above eye level looking slightly down so the floor's reflections and the hit levels both read.
-// Impacts punch it in and shake it (trauma, squared, so small hits barely move it and big ones really do); a KO
-// slows into an orbit round the fallen; the intro sweeps in from the city.
+// Impacts punch it in and shake it: trauma (0..1) that each blow adds to and that drains at a steady rate, the shake
+// being trauma squared so small hits barely move it and big ones really do (Eiserloh, "Juicing Your Cameras With
+// Math"), driven by smooth noise, not random jumps or a sum of sines, and mostly as a turn of the head (yaw, pitch,
+// roll) rather than a slide, so it never moves the camera into anything. The shake leans along the blow, and grows
+// with the camera's distance so it reads the same near and far (Sakurai). A KO is a beat: a held push in on the blow,
+// then a slow orbit round the fallen that swings away from the one standing. The camera never stands inside a body.
 import * as THREE from 'three';
 import { PH, type Match } from '../sim/types';
+
+/** smooth 1D value noise in -1..1: a fixed table of random values, eased between with a quintic so its slope is
+ *  continuous (no kinks: a shake that changes direction smoothly, as a held camera does) */
+const NOISE = (() => { let s = 0x9e3779b9; const t = new Float32Array(256); for (let i = 0; i < 256; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; t[i] = ((s >>> 0) / 4294967296) * 2 - 1; } return t; })();
+export function noise1(x: number): number {
+  const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10);
+  const a = NOISE[i & 255], b = NOISE[(i + 1) & 255];
+  return a + (b - a) * u;
+}
+/** two octaves: the main wobble and a faster, smaller one on top */
+const fbm1 = (x: number): number => (noise1(x) * 0.72 + noise1(x * 2.13 + 31.7) * 0.28) / 0.8;
+
+/** the shapes of shake (Eiserloh): how far a full-trauma shake turns the view and moves it */
+export const SHAKE = { yaw: 0.022, pitch: 0.018, roll: 0.028, move: 0.035, freq: 17, decay: 1.5, along: 0.65 };
 
 export type CamMode = 'fight' | 'title' | 'ko' | 'intro' | 'pinned';
 
@@ -15,6 +33,14 @@ export class FightCam {
   private vLook = new THREE.Vector3();
   trauma = 0;
   punch = 0; // 0..1: a push in toward the impact
+  /** the shake as it stands this frame (yaw, pitch, roll in radians): read by tools/cam_metrics.ts */
+  shakeOffset = new THREE.Vector3();
+  private shakeT = 0;
+  /** the screen direction the last big blow went (x right, y up), so the shake leans along it */
+  private shakeDir = new THREE.Vector2(1, 0);
+  /** the KO beat: seconds since the knockout, and which side of the fallen the winner stands */
+  private koT = -1;
+  private koSide = 1;
   /** STRIKELIGHT: a low, close look up at the one who called the storm, while the world holds still */
   private focusAt = new THREE.Vector3();
   private focusSide = new THREE.Vector3();
@@ -40,12 +66,24 @@ export class FightCam {
   }
 
   shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount); }
+  /** a blow's direction in the world: the shake leans along it as the camera sees it */
+  private lean(dir: THREE.Vector3 | undefined): void {
+    if (!dir) return;
+    const r = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion);
+    const x = dir.x * r.x + dir.z * r.z, y = dir.y;
+    const l = Math.hypot(x, y);
+    if (l > 0.05) this.shakeDir.set(x / l, y / l);
+  }
   /** a jolt along the blow (world space, metres): a sideways hit knocks the view sideways, an overhead down, an
    *  uppercut up; it springs back in a few frames */
   jolt(dir: THREE.Vector3, amount: number): void { this.joltV.addScaledVector(dir, amount * 32); }
   private joltO = new THREE.Vector3();
   private joltV = new THREE.Vector3();
-  impact(at: THREE.Vector3, power: number): void { this.punch = Math.max(this.punch, power); this.punchAt.copy(at); this.shake(0.18 + power * 0.45); }
+  impact(at: THREE.Vector3, power: number, dir?: THREE.Vector3): void {
+    this.punch = Math.max(this.punch, Math.min(1.2, power)); this.punchAt.copy(at); this.shake(0.18 + power * 0.45); this.lean(dir);
+  }
+  /** the knockout: start the beat (a held push in, then the orbit) */
+  ko(): void { this.koT = 0; }
 
   private damp(cur: THREE.Vector3, target: THREE.Vector3, vel: THREE.Vector3, time: number, dt: number): void {
     const w = 2 / time, x = w * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
@@ -116,7 +154,13 @@ export class FightCam {
       const nx = m.az, nz = -m.ax; // into the screen
       const air = Math.max(a.y, b.y);
       // far enough that an overhead's wind-up (hands ~2.3 m up) stays under the HUD
-      const D = Math.min(7.6, Math.max(4.2, 3.1 + sep * 0.9));
+      // ...and far enough for both to fit with room: the pair's outer edges with half a metre to spare each side inside
+      // 88% of the width (somewhere to back off to), and a jump's head and hands under the HUD (pulling back for a
+      // jump instead of only rising, so the floor stays in frame: Nesky, move distance and framing together)
+      const tv = Math.tan((this.baseFov * Math.PI) / 360), th = tv * this.cam.aspect;
+      const Dh = (sep / 2 + 0.42 + 0.5) / (0.88 * th);
+      const Dv = (2.1 + air - (1.06 + air * 0.45)) / (0.8 * tv);
+      const D = Math.min(7.6 + air * 1.2, Math.max(4.2, 3.1 + sep * 0.9, Dh, Dv));
       // ...but always inside the walls: swing round the pair toward open roof, and only then come in closer and higher
       const fit = this.fitInside(mx, mz, -nx, -nz, D);
       // what it couldn't get back, it makes up in height: up and looking down over the pair, the floor framing them
@@ -136,16 +180,30 @@ export class FightCam {
         smoothT = 0.05;
       }
       if (this.mode === 'ko' && koAt) {
-        // the fallen, slowly circled
-        this.orbit += dt * 0.32;
-        const ang = this.orbit;
+        if (this.koT < 0) this.koT = 0;
+        // the beat: for a moment, held close on the blow from the fight's own side, the pair still in frame; then the
+        // fallen, slowly circled, the orbit turning away from the one still standing so it never passes through them
+        if (this.koT === 0) {
+          // the one standing is the one further from the fallen
+          const w = Math.hypot(fighters[0].x - koAt.x, fighters[0].z - koAt.z) < Math.hypot(fighters[1].x - koAt.x, fighters[1].z - koAt.z) ? fighters[1] : fighters[0];
+          // which way round puts the winner behind the orbit's start: turn the other way
+          this.koSide = ((w.x - koAt.x) * nz - (w.z - koAt.z) * nx) >= 0 ? -1 : 1;
+        }
+        this.koT += dt;
+        const hold = 0.55, k = Math.min(1, Math.max(0, (this.koT - hold) / 0.9)), e = k * k * (3 - 2 * k);
+        this.orbit += dt * 0.32 * e;
+        const ang = this.orbit * this.koSide;
         const ox = -nx * 3.1, oz = -nz * 3.1;
-        P.set(koAt.x + ox * Math.cos(ang) - oz * Math.sin(ang), 0.9, koAt.z + ox * Math.sin(ang) + oz * Math.cos(ang));
-        L.set(koAt.x, 0.55, koAt.z);
+        const orbitP = new THREE.Vector3(koAt.x + ox * Math.cos(ang) - oz * Math.sin(ang), 0.9, koAt.z + ox * Math.sin(ang) + oz * Math.cos(ang));
+        // the held push: two thirds of the way from the fight's framing toward the fallen, a little lower
+        const heldP = new THREE.Vector3().copy(P).lerp(new THREE.Vector3(koAt.x - nx * 2.6, 1.1, koAt.z - nz * 2.6), 0.55);
+        P.copy(heldP).lerp(orbitP, e);
+        L.lerp(new THREE.Vector3(koAt.x, 0.55 + (1 - e) * 0.35, koAt.z), 0.6 + 0.4 * e);
         // never round behind a wall
         P.x = Math.max(-this.bounds.x, Math.min(this.bounds.x, P.x)); P.z = Math.max(-this.bounds.zMax, Math.min(this.bounds.zMax, P.z));
-        smoothT = 0.45;
-      } else this.orbit = 0;
+        smoothT = this.koT < hold ? 0.09 : 0.45;
+        fovK *= 1 - 0.12 * (1 - e) * Math.min(1, this.koT / 0.08);
+      } else { this.orbit = 0; this.koT = -1; }
       if (this.focusT > 0) {
         // low and close, a little in front of her, looking up: she fills the frame and the opponent drops out of it
         const k = Math.min(1, (this.focusDur - this.focusT) / 0.12) * Math.min(1, this.focusT / 0.1);
@@ -157,29 +215,53 @@ export class FightCam {
       }
       // a punch-in toward the impact
       if (this.punch > 0.001) {
+        // a little way in toward it, and the look only a little toward it: most of the punch is the lens (below), so the
+        // heads stay under the HUD and the pair stays framed
         const k = this.punch * 0.45;
-        P.lerp(this.punchAt, k * 0.35);
-        L.lerp(this.punchAt, k * 0.5);
+        P.lerp(this.punchAt, k * 0.22);
+        L.lerp(this.punchAt, k * 0.18);
+      }
+      // the camera never stands inside a body (Nesky's gap between the model and the camera's own collision radius;
+      // Haigh-Hutchinson's collision volume): out along the floor from each body's capsule, kept soft by the damping
+      for (const f of fighters) {
+        const dx = P.x - f.x, dz = P.z - f.z, d = Math.hypot(dx, dz), R = 1.0;
+        if (d < R && P.y < f.y + 2.2) {
+          const ux = d > 1e-3 ? dx / d : -nx, uz = d > 1e-3 ? dz / d : -nz;
+          P.x = f.x + ux * R; P.z = f.z + uz * R;
+        }
       }
     }
     this.damp(this.pos, P, this.vPos, smoothT, dt);
     this.damp(this.look, L, this.vLook, smoothT * 0.8, dt);
     this.punch = Math.max(0, this.punch - dt * 3.2);
-    this.trauma = Math.max(0, this.trauma - dt * 1.6);
+    this.trauma = Math.max(0, this.trauma - dt * SHAKE.decay);
+    // the shake: trauma squared, through smooth noise, mostly a turn of the head; leaning along the last blow (the
+    // along-axis gets SHAKE.along of it, across the rest); bigger the further back the camera stands
     const s = this.trauma * this.trauma;
-    const n = (f: number, o: number) => Math.sin(this.t * f + o) * 0.6 + Math.sin(this.t * f * 2.31 + o * 1.7) * 0.4;
-    // a breath of handheld drift, always
-    const drift = new THREE.Vector3(n(0.9, 1) * 0.012, n(0.7, 2) * 0.01, 0);
+    this.shakeT += dt * SHAKE.freq;
+    const far = Math.min(1.5, Math.max(0.75, this.pos.distanceTo(this.look) / 5));
+    const n1 = fbm1(this.shakeT), n2 = fbm1(this.shakeT + 57.3), n3 = fbm1(this.shakeT + 113.9);
+    const along = n1 * SHAKE.along * 1.35, across = n2 * (1 - SHAKE.along) * 1.35;
+    const sx = this.shakeDir.x * along - this.shakeDir.y * across, sy = this.shakeDir.y * along + this.shakeDir.x * across;
+    this.shakeOffset.set(sx * SHAKE.yaw * s * far, sy * SHAKE.pitch * s * far, n3 * SHAKE.roll * s);
+    // a breath of handheld drift, always (the same noise, slow)
+    const drift = new THREE.Vector3(fbm1(this.t * 0.35 + 7) * 0.012, fbm1(this.t * 0.28 + 19) * 0.01, 0);
     // the jolt: an underdamped spring, so it snaps and settles
     const jdt = Math.min(dt, 1 / 30);
     this.joltV.addScaledVector(this.joltO, -900 * jdt).multiplyScalar(Math.max(0, 1 - 28 * jdt));
     this.joltO.addScaledVector(this.joltV, jdt);
-    this.cam.position.copy(this.pos).add(this.joltO).add(drift).add(new THREE.Vector3(n(41, 3) * 0.06 * s, n(37, 5) * 0.06 * s, n(29, 7) * 0.03 * s));
+    this.cam.position.copy(this.pos).add(this.joltO).add(drift);
     this.cam.lookAt(this.look);
-    this.cam.rotateZ(n(31, 9) * 0.02 * s);
+    // a small slide with the turn (a camera is held at arm's length, not on a tripod), along the view's own right and up
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.cam.quaternion);
+    this.cam.position.addScaledVector(right, sx * SHAKE.move * s).addScaledVector(up, sy * SHAKE.move * s * 0.7);
+    this.cam.rotateY(-this.shakeOffset.x);
+    this.cam.rotateX(this.shakeOffset.y);
+    this.cam.rotateZ(this.shakeOffset.z);
     // closer than it wanted (a wall behind it): wider, so both still fit
     this.fovK += (Math.min(1.45, fovK) - this.fovK) * Math.min(1, dt * 6);
-    this.cam.fov = Math.min(70, this.baseFov * this.fovK) - this.punch * 4;
+    // the punch is mostly the lens: a quick narrowing that springs back as the punch drains
+    this.cam.fov = Math.min(70, this.baseFov * this.fovK) * (1 - this.punch * 0.11);
     this.cam.updateProjectionMatrix();
   }
 }

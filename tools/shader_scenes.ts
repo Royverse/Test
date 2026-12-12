@@ -8,6 +8,8 @@ import { addOutline } from '../src/render/cel';
 import { TIERS, type TierCfg } from '../src/render/device';
 import { SkyArena } from '../src/sky/arena';
 import { SkyFX } from '../src/sky/fx';
+import { FX } from '../src/render/fx';
+import { Post } from '../src/render/post';
 
 const tex = (): THREE.DataTexture => { const t = new THREE.DataTexture(new Uint8Array(16), 2, 2); t.needsUpdate = true; return t; };
 
@@ -74,6 +76,17 @@ export function shaderScenes(): { name: string; scene: THREE.Scene; camera: THRE
     const lite = litScene();
     lite.add(new SkyArena({ tier: 'lite', pixelRatio: 1, ...TIERS.lite }).group);
     out.push({ name: 'sky-arena-lite', scene: lite, camera });
+  }
+  {
+    // the ground fight's effects (sparks, rings, bolts, hit marks) and the post composite (flash, ink frame)
+    const scene = litScene();
+    const fx = new FX(64, true);
+    fx.group.traverse((o) => { o.visible = true; });
+    scene.add(fx.group);
+    const tier: TierCfg = { tier: 'high', pixelRatio: 1, ...TIERS.high };
+    const post = new Post({} as THREE.WebGLRenderer, tier);
+    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post.comp));
+    out.push({ name: 'ground-fx-post', scene, camera });
   }
   return out;
 }
