@@ -284,6 +284,24 @@ export class Bot {
         this.strike(SK.HORIZ, BAND.MID, fwd, SPEED.FAST, 'poke_in');
         return this.input.take();
       }
+      // they walked in and it let the poke go: give the ground back with a backdash, out past their reach (a walk
+      // back is slower than their walk in; the Pokkén primer), rather than be walked into the corner
+      if (view && view.st === ST.WALK && closing > 0.1 && dist < edge && dist > 1.0 && me.wall < 0 && this.r() < 0.06 + this.lv.read * 0.14) {
+        this.input.push({ k: 'act', act: fwd > 0 ? ACT.DASH_L : ACT.DASH_R });
+        this.usage.giveGround = (this.usage.giveGround ?? 0) + 1;
+        this.walkHold = 0;
+        return this.input.take();
+      }
+      // holding the edge, now and then it steps round them, a slip or two (Tekken's sidewalk), to come at them along
+      // a new line; never from inside their reach, where a step is a guess against a strike
+      if (!this.stepIn && dist > mine && dist < edge + 0.45 && (op.st === ST.IDLE || op.st === ST.WALK) && this.r() < this.lv.slip * 1.5) {
+        const act = this.r() < 0.5 ? ACT.SLIP_L : ACT.SLIP_R;
+        this.input.push({ k: 'act', act });
+        if (this.r() < 0.5) this.pendingAct = { at: now + TUNE.slipChainFrom + 1, act };
+        this.usage.circle = (this.usage.circle ?? 0) + 1;
+        this.walkHold = 0;
+        return this.input.take();
+      }
       if (me.meter >= TUNE.meterMax && dist < 2.0 && this.r() < this.lv.power * 0.2) {
         this.strike(SK.SUPER, BAND.MID, fwd, SPEED.NORMAL, 'super_raw');
         return this.input.take();

@@ -7,6 +7,9 @@
 //   flick forward / back         dash / backdash
 //   flick down-left / down-right slip left / right (the way the view turns); straight down slips left
 //   lift                         neutral: no guard
+//   flick, flick, flick down-L/R the slips run on into each other: a circle round them
+// A flick that comes straight back the other way within returnMs of the last one is the thumb going home, not a new
+// action: flicking down to slip and back up would otherwise jump, and a dash's return stroke would backdash.
 // A flick is fast AND far over a short window; after one the anchor moves to where the thumb landed, so the flick's own
 // travel never reads as a crouch or a walk.
 import { ACT } from '../sim/types';
@@ -20,6 +23,8 @@ export interface BodyCfg {
   crouchPx: number;
   walkFullPxPerFrame: number;
   walkWindowMs: number;
+  /** a flick back the way the last one came, this soon after it, is the thumb's return stroke */
+  returnMs: number;
 }
 
 export function bodyConfig(screenH: number): BodyCfg {
@@ -32,6 +37,7 @@ export function bodyConfig(screenH: number): BodyCfg {
     crouchPx: 26 * u,
     walkFullPxPerFrame: 2.4 * u,
     walkWindowMs: 66,
+    returnMs: 180,
   };
 }
 
@@ -47,6 +53,7 @@ export class BodyStick {
   /** for the overlay: where the thumb is, and its recent trail */
   trail: S[] = [];
   lastAct = 0; lastActT = -1e9;
+  private lastDx = 0; private lastDy = 0;
   /** where the thumb came down (or last landed a flick): SKYBREAK reads the thumb as a stick from here */
   ox = 0; oy = 0;
 
@@ -73,11 +80,13 @@ export class BodyStick {
     const v = d / dt;
     const out: GestureEvent[] = [];
     if (this.armed && d >= c.flickPx && v >= c.flickPxMs) {
-      const act = flickAct(dx, dy);
+      const back = t - this.lastActT < c.returnMs && dx * this.lastDx + dy * this.lastDy < -0.7 * d * Math.hypot(this.lastDx, this.lastDy);
       this.armed = false;
       this.ax = x; this.ay = y; this.ox = x; this.oy = y; this.crouching = false;
       this.s = [{ x, y, t }];
-      this.lastAct = act; this.lastActT = t;
+      if (back) { this.lastActT = -1e9; return out; } // the thumb going home: re-anchored, nothing sent
+      const act = flickAct(dx, dy);
+      this.lastAct = act; this.lastActT = t; this.lastDx = dx; this.lastDy = dy;
       out.push({ k: 'act', act, t });
       return out;
     }

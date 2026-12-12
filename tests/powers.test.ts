@@ -219,8 +219,9 @@ describe('Lantern Spark and Stormcall', () => {
     expect(evS).toContain('hit');
     expect(stay.f[0].meter).toBeLessThan(200);
     const walk = fightReady(2.0, 200);
-    // P2 walks away (screen right) as soon as the ring appears
-    const evW = run(walk, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(2) : 0 }), (i) => ({ ...NO_INPUT, walk: i > 18 ? 100 : 0 }));
+    // P2 walks away (screen right) as the ring appears. (From frame 19 it cleared the ring by 4 mm with an instant
+    // walk; a walk now takes a few frames to reach full speed, so the step out starts three frames sooner)
+    const evW = run(walk, (i) => ({ ...NO_INPUT, strike: i === 0 ? power(2) : 0 }), (i) => ({ ...NO_INPUT, walk: i > 15 ? 100 : 0 }));
     expect(evW).toContain('stormStrike');
     expect(evW).not.toContain('hit');
   });

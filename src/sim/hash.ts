@@ -17,7 +17,7 @@ export const FIGHTER_KEYS: (keyof Fighter)[] = [
   'id', 'char', 'px', 'pz', 'py', 'vu', 'vw', 'vy', 'facing', 'hp', 'guard', 'meter', 'st', 'stF', 'stun', 'move',
   'moveF', 'moveHit', 'speed', 'dmgMul', 'windF', 'chargeF', 'atkX', 'atkZ', 'crouch', 'guarding', 'guardF', 'guardV', 'held', 'juggle',
   'comboHits', 'comboDmg', 'buf', 'bufF', 'supF', 'bufRefine', 'grabF', 'sinceBlock', 'invul', 'slipDir', 'walk', 'wall',
-  'airAttacked', 'knockdowns', 'lastHitBy', 'hitDir', 'jdir', 'flashDir', 'flashX', 'flashZ',
+  'airAttacked', 'knockdowns', 'actB', 'actF', 'slipR', 'lastHitBy', 'hitDir', 'jdir', 'flashDir', 'flashX', 'flashZ',
   'sparkF', 'sparkX', 'sparkZ', 'sparkDX', 'sparkDZ', 'stormF', 'stormX', 'stormZ', 'sparkMove', 'stormMove',
 ];
 
