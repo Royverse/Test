@@ -591,7 +591,7 @@ export class Animator {
     if (this.inHave >= 2 && (key !== this.inKey || restart)) {
       // gone by the strike's first active frame, so it lands on its hitbox; a little longer for anything else
       const striking = f.st === ST.ATTACK && f.move >= 0;
-      const T = striking ? THREE.MathUtils.clamp((moveOf(f.char, f.move).startup - 1) / 60 * 0.85, 0.04, 0.14) : 0.16;
+      const T = striking ? THREE.MathUtils.clamp((moveOf(f.char, f.move).startup - 1) / 60 * 0.85, 0.04, 0.14) : 0.24;
       for (let i = 0; i < INERT_N; i++) {
         let x0 = this.inPrev[i] - raw[i];
         if (i >= 9) x0 -= TAU * Math.round(x0 / TAU);

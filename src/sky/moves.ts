@@ -39,8 +39,8 @@ const m = (d: SkyMove): SkyMove => d;
 
 export const SKY_MOVES: SkyMove[] = [
   // ---------------------------------------------------------------- the rush: tap, keep tapping
-  m({ id: 'rush1', name: 'Rush', kind: 'rush', startup: 7, active: 3, recovery: 12, dmg: 38, hitstun: 22, blockstun: 14, hitstop: 4, reach: 2.2, edge: 6, next: 'rush2', close: 1.15, closeMax: 28,
-    note: 'Tap. Out of reach, you fly in first (up to 30 m).' }),
+  m({ id: 'rush1', name: 'Rush', kind: 'rush', startup: 7, active: 3, recovery: 12, dmg: 38, hitstun: 22, blockstun: 14, hitstop: 4, reach: 2.2, edge: 6, next: 'rush2', close: 0.75, closeMax: 17,
+    note: 'Tap. Out of reach, you fly in first (up to 12 m); further off, fly closer or throw Light.' }),
   m({ id: 'rush2', name: 'Rush', kind: 'rush', startup: 7, active: 3, recovery: 12, dmg: 40, hitstun: 22, blockstun: 14, hitstop: 4, reach: 2.2, edge: 6, next: 'rush3', close: 0.6, closeMax: 8,
     note: 'Tap again as the first one lands.' }),
   m({ id: 'rush3', name: 'Rush', kind: 'rush', startup: 8, active: 3, recovery: 12, dmg: 45, hitstun: 22, blockstun: 14, hitstop: 5, reach: 2.2, edge: 7, next: 'rush4', close: 0.6, closeMax: 8,
@@ -95,12 +95,12 @@ export function skyDef(char: number): SkyFighterDef { return SKY_FIGHTERS[ROSTER
 
 /** the numbers the sim runs on */
 export const SKY = {
-  fly: 0.2, // m/frame at full stick (12 m/s)
-  climb: 0.16,
+  fly: 0.15, // m/frame at full stick (9 m/s): slow enough to steer round them, not just in or out
+  climb: 0.12,
   accel: 0.08, // how quickly the velocity reaches what the stick asks (per frame)
   drag: 0.9,
-  dash: 0.78, dashF: 16, // a dash: speed and frames
-  minRange: 1.35, // two bodies never overlap closer than this
+  dash: 0.62, dashF: 16, // a dash: speed and frames
+  minRange: 1.6, // two chests never come closer than this (a broad body and a reaching arm still clear)
   arenaR: 78, ceiling: 56, waterY: 0.6, // where they can fly
   turn: 0.2, // how fast a fighter turns to face the opponent (lerp per frame)
   edgeRegen: 0.55, vanishCost: 32, vanishF: 18, vanishInvul: 14, vanishAt: 10,

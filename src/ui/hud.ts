@@ -314,7 +314,10 @@ export class Hud {
       s.cells.forEach((c, k) => {
         const v = Math.max(0, Math.min(1, (s.lightShown - k * 100) / 100));
         (c.firstChild as HTMLElement).style.transform = `scaleX(${v.toFixed(3)})`;
-        c.classList.toggle('lit', f.meter >= (k + 1) * 100);
+        const lit = f.meter >= (k + 1) * 100;
+        // a cell filling is an event: it flares once
+        if (lit && !c.classList.contains('lit') && m.phase === PH.FIGHT) { c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); }
+        c.classList.toggle('lit', lit);
       });
       const full = f.meter >= TUNE.meterMax;
       s.light.classList.toggle('full', full);

@@ -270,3 +270,13 @@ Roy asked for every motion worked frame by frame. `npm run poses moves` now isol
 - **Thunderclap** raised one fist. Now both come up together and hammer down. Overhead knockdowns (Thunderclap, Ground Fault, Axe Heel) drive them into the floor instead of launching them (D63).
 - **Throws** held the pair still for 40 frames. Now: grip, hoist, sling (D64).
 - **Knockdowns** land with a ring of light across the floor and a thump (D64).
+
+## 2026-12-12: A steadier pace, after a live playtest
+
+Roy played it live: too fast to engage, too much clipping, and it should take the whole phone screen.
+- **Pace** (D62): a new setting, steady by default (the fight runs at 82% of real time), quick for the old speed. In the sky, slower flight and dashes, and the rush's fly-in cut from 30 m to 12 m so there's room to manoeuvre.
+- **Clipping and smoothness** (D63): more room between bodies in the air, strikes stop at the body there too, a wider camera up close, longer blends between states.
+- **Light**: a cell that fills flares once; the power buttons are bigger.
+- **Full screen** (D64): asked for at every fight and on any tap that finds it gone; an install manifest for the home screen, with a tip on iPhone.
+
+Checks: tsc, 171 tests, shaders, the sky smoke run, moves and balance, the build; sky bots even after the changes. Not seen on a phone.

@@ -311,6 +311,7 @@ async function load(): Promise<void> {
       menus.showResults({ ...o, buttons: [['REMATCH', 'sky-rematch', true], ['TITLE', 'quit']] });
     },
     haptic: (ms) => touch.haptic(ms),
+    pace,
   });
   skyMode.resize(innerWidth, innerHeight);
   menus.setLoading(0.97, 'Opening the sky…');
@@ -322,6 +323,7 @@ async function load(): Promise<void> {
   menus.doneLoading();
   menus.showTitle();
   mode = 'title';
+  homeScreenTip();
 }
 
 // ------------------------------------------------------------------ flow
@@ -393,18 +395,51 @@ function startMatch(training: boolean, pick?: [number, number]): void {
     training ? `${ROSTER[chars[1]].name} · DUMMY` : `${ROSTER[chars[1]].name} · BOT ${settings.level}`);
 }
 
+// ------------------------------------------------------------------ the whole screen
+/** On a phone, a fight takes the whole screen: the browser's bars go and the screen is held in landscape. Browsers only
+ *  allow it from a tap, so it's asked for as each fight starts and again on any tap in a fight that finds it gone (a
+ *  swipe down from the edge, an alert). iPhone Safari has no fullscreen for pages at all: there the game runs from the
+ *  home screen (the manifest asks for fullscreen, landscape), and the title says how once. */
+function goFullscreen(): void {
+  if (!device.handheld) return;
+  const d = document as Document & { webkitFullscreenElement?: Element };
+  if (document.fullscreenElement || d.webkitFullscreenElement) return;
+  const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+  const lock = () => {
+    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    return o && o.lock ? o.lock('landscape').catch(() => { /* not allowed */ }) : undefined;
+  };
+  // refused inside a sandboxed frame (the claude.ai viewer) and by some browsers: playing on is fine
+  try {
+    if (el.requestFullscreen) Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' })).then(lock).catch(() => { /* not allowed */ });
+    else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); lock(); }
+  } catch { /* not allowed */ }
+}
+/** iPhone Safari can't go full screen from a page; from the home screen it can. Said on the title, three times at most. */
+function homeScreenTip(): void {
+  const nav = navigator as Navigator & { standalone?: boolean };
+  const iphone = /iPhone|iPod/i.test(navigator.userAgent);
+  if (!iphone || nav.standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) return;
+  let n = 0;
+  try { n = Number(localStorage.getItem('strikelight.fsTip') || 0); } catch { /* private mode */ }
+  if (n >= 3) return;
+  try { localStorage.setItem('strikelight.fsTip', String(n + 1)); } catch { /* private mode */ }
+  const tip = document.createElement('div');
+  tip.className = 'fs-tip';
+  tip.innerHTML = 'For full screen on iPhone: tap <b>Share</b>, then <b>Add to Home Screen</b>, and play from there.';
+  tip.addEventListener('pointerdown', () => tip.remove());
+  app.append(tip);
+  setTimeout(() => tip.classList.add('in'), 600);
+  setTimeout(() => tip.remove(), 9000);
+}
+
+// a tap in a fight that finds the full screen gone asks for it back
+addEventListener('pointerdown', () => { if (mode === 'fight' || mode === 'training' || mode === 'sky') goFullscreen(); }, { capture: true, passive: true });
+
 /** onto the roof (or the water) for a fight: a bot at `level`, or the training dummy at 0 */
 function beginFight(training: boolean, chars: [number, number], level: number, p2name: string, echo = false): void {
   audio.unlock();
-  if (device.handheld && document.documentElement.requestFullscreen && !document.fullscreenElement) {
-    // refused inside a sandboxed frame (the claude.ai viewer) and by some browsers: playing on is fine
-    try {
-      Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).then(() => {
-        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-        return o && o.lock ? o.lock('landscape') : undefined;
-      }).catch(() => { /* not allowed */ });
-    } catch { /* not allowed */ }
-  }
+  goFullscreen();
   newMatch(training, [0, level], chars, matchHues(chars, echo));
   summary = new SummaryBuilder(match, { mode: training ? 'training' : climb ? 'climb' : 'fight', stage: stage === lake ? 'lake' : 'roof', botLevel: level }, (c, tier) => {
     if (tier < 0 || (mode !== 'fight' && mode !== 'training')) return;
@@ -431,6 +466,7 @@ function startSky(): void {
   if (!skyMode) return;
   climb = null; trial = null;
   audio.unlock();
+  goFullscreen();
   const chars = matchup(settings.fighter);
   hud.trial(null); hud.advantage(null);
   menus.hide();
@@ -595,6 +631,7 @@ function toTitle(): void {
   menus.showTitle();
   mode = 'title';
   attract();
+  homeScreenTip();
 }
 
 // ------------------------------------------------------------------ input
@@ -1055,6 +1092,10 @@ function onEvent(ev: SimEvent): void {
 
 // ------------------------------------------------------------------ the frame
 const SIM_DT = 1 / 60;
+/** the pace of a fight: the sim keeps its 60 frames a second of game time, fed at this share of real time (and the
+ *  bodies, effects and camera with it). Steady is the default: room to see a strike coming, to move round them and
+ *  pick a moment; quick is the original speed. Determinism, frame data and replays are untouched. */
+function pace(): number { return settings.pace === 'quick' ? 1 : 0.82; }
 const FIXED = params.has('fixed');
 const rimFrom = new THREE.Vector3();
 const perfEl = params.has('perf') ? Object.assign(document.createElement('pre'), { className: 'perf' }) : null;
@@ -1083,7 +1124,7 @@ function draw(now: number): void {
   const running = mode !== 'paused';
   if (running && !simHold) {
     // slow motion on the last hit of a round (the sim keeps its own 60 Hz; we just feed it slower)
-    const scale = match.slowmo > 0 ? 0.28 : match.phase === PH.KO ? 0.6 : slowT > 0 ? 0.45 : 1;
+    const scale = (match.slowmo > 0 ? 0.28 : match.phase === PH.KO ? 0.6 : slowT > 0 ? 0.45 : 1) * (mode === 'title' ? 1 : pace());
     if (slowT > 0) slowT -= dt;
     acc += dt * scale;
     let n = 0;
@@ -1096,7 +1137,7 @@ function draw(now: number): void {
   }
   const alpha = running ? acc / SIM_DT : 1;
   const m = match;
-  const vdt = running ? dt * (m.slowmo > 0 ? 0.4 : 1) : 0;
+  const vdt = running ? dt * (m.slowmo > 0 ? 0.4 : 1) * (mode === 'title' ? 1 : pace()) : 0;
   for (const v of views) v.update(vdt, time, m, m.f[v.id], m.f[1 - v.id], alpha, cam.cam);
   if (views.length === 2) FighterView.separate(views[0], views[1], m, vdt);
   for (const p of powers) p.update(vdt, time, m, m.f[p.id], alpha, cam.cam, fx, stage);

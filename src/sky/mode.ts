@@ -33,6 +33,8 @@ export interface SkyDeps {
   hues: (chars: [number, number]) => [THREE.Color, THREE.Color];
   results: (o: { won: boolean | null; sub: string; stats: [string, string][] }) => void;
   haptic: (ms: number | number[]) => void;
+  /** the fight's pace: the share of real time the sim and the bodies run at (main.ts PACE) */
+  pace?: () => number;
 }
 
 const SIM_DT = 1 / 60;
@@ -131,8 +133,10 @@ export class SkyMode {
       b.attach(d.scene, chars[slot]);
       return b;
     });
-    // the sky's bodies fly apart and come together on their own terms: no ground contact rules between them
+    // a strike stops at the body it meets, in the air as on the ground (FighterView.contact)
     for (const row of views) for (const v of row) v.opp = null;
+    const pair = [views[0][chars[0]], views[1][chars[1]]];
+    pair[0].opp = pair[1]; pair[1].opp = pair[0];
     this.skyfx.setHues(hues[0], hues[1]);
     this.newMatch();
     // the HUD and the thumbs
@@ -219,7 +223,7 @@ export class SkyMode {
     this.time += dt;
     const time = this.time;
     if (running) {
-      const scale = m.slowmo > 0 ? 0.3 : m.phase === SPH.KO ? 0.6 : 1;
+      const scale = (m.slowmo > 0 ? 0.3 : m.phase === SPH.KO ? 0.6 : 1) * (d.pace ? d.pace() : 1);
       this.acc += dt * scale;
       let n = 0;
       while (this.acc >= SIM_DT && n < 6) {
@@ -229,7 +233,7 @@ export class SkyMode {
       if (n === 6) this.acc = 0;
     }
     const alpha = running ? this.acc / SIM_DT : 1;
-    const vdt = running ? dt * (m.slowmo > 0 ? 0.45 : 1) : 0;
+    const vdt = running ? dt * (m.slowmo > 0 ? 0.45 : 1) * (d.pace ? d.pace() : 1) : 0;
     // bodies (each needs the other's position: the first pass places them, the second poses them)
     for (let i = 0; i < 2; i++) this.bodies[i].update(vdt, time, m, m.f[i], m.f[1 - i], this.bodies[1 - i], alpha, this.cam.cam);
     const chests = this.bodies.map((b) => b.pos);

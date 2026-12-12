@@ -466,3 +466,12 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .hud.anchored .hud-grade { margin: 3vh 0 0 6vw; }
 .hud.anchored .hud-grade.p2 { margin: 3vh 0 0 -6vw; translate: -100% 0; }
 .hud-combo b { font-size: clamp(22px, 9vh, 48px); }
+/* a Light cell that has just filled flares once; the power buttons are easier to hit */
+.hud-light b.pop { animation: cellPop .5s cubic-bezier(.2,1.4,.4,1); }
+@keyframes cellPop { 0% { transform: skewX(-24deg) scaleY(1); box-shadow: 0 0 0 rgba(170,225,255,0); } 35% { transform: skewX(-24deg) scaleY(2.4); box-shadow: 0 0 22px #bfe8ff, inset 0 0 0 1px #fff; } 100% { transform: skewX(-24deg) scaleY(1); } }
+.hud-pw { width: clamp(50px, 15vh, 66px); height: clamp(50px, 15vh, 66px); }
+.hud-pw.spark { left: calc(50% + clamp(56px, 17vh, 74px) * .5 + 2.2vw); }
+.hud-pw.storm { left: calc(50% + clamp(56px, 17vh, 74px) * .5 + 2.2vw + clamp(50px, 15vh, 66px) + 1.8vw); }
+.fs-tip { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 3vh); transform: translate(-50%, 10px); z-index: 20; max-width: 80vw; padding: 1vh 1.4vw; font: 500 clamp(10px, 3vh, 14px) system-ui, sans-serif; color: #eef; background: rgba(12,14,26,.82); border: 1px solid rgba(255,255,255,.16); border-radius: 8px; opacity: 0; transition: opacity .4s, transform .4s; pointer-events: auto; text-align: center; }
+.fs-tip.in { opacity: 1; transform: translate(-50%, 0); }
+.fs-tip b { color: #fff; }

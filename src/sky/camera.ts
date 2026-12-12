@@ -110,9 +110,11 @@ export class SkyCam {
       }
       default: {
         // over the right shoulder: further back as they get further away, a little higher when they're below
-        const back = 3.3 + Math.min(3.2, dist * 0.09);
-        const up = 0.85 + Math.min(1.6, dist * 0.04) + Math.max(0, -d.y) * 0.12;
-        tp.copy(me).addScaledVector(flat, -back).addScaledVector(right, 0.95 + Math.min(0.8, dist * 0.02)).add(_h.set(0, up, 0));
+        // (up close, further out to the side: in a rush your own body would otherwise stand between you and them)
+        const near = Math.max(0, 1 - dist / 6);
+        const back = 3.3 + Math.min(3.2, dist * 0.09) + near * 0.5;
+        const up = 0.85 + Math.min(1.6, dist * 0.04) + Math.max(0, -d.y) * 0.12 + near * 0.25;
+        tp.copy(me).addScaledVector(flat, -back).addScaledVector(right, 0.95 + Math.min(0.8, dist * 0.02) + near * 0.75).add(_h.set(0, up, 0));
         // look between, weighted to them but never so far that you leave the frame
         tl.copy(me).addScaledVector(fwd, Math.min(dist * 0.6, 9));
         break;

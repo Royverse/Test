@@ -23,16 +23,17 @@ export type Quality = 'auto' | 'lite' | 'medium' | 'high';
 export const DEFAULT_FIGHTER = Math.max(0, ROSTER.findIndex((d) => d.id === 'roy'));
 
 /** look: the painted-cel fighters (cel.ts) or the original lit look */
-export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number; fighter: number; stage: 'roof' | 'lake'; look: 'cel' | 'classic' }
+export interface Settings { quality: Quality; sound: boolean; haptics: boolean; level: number; fighter: number; stage: 'roof' | 'lake'; look: 'cel' | 'classic'; pace: 'steady' | 'quick' }
 
 const KEY = 'strikelight.settings.v1';
 export function loadSettings(): Settings {
-  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2, fighter: DEFAULT_FIGHTER, stage: 'lake', look: 'cel' };
+  const d: Settings = { quality: 'auto', sound: true, haptics: true, level: 2, fighter: DEFAULT_FIGHTER, stage: 'lake', look: 'cel', pace: 'steady' };
   let s = d;
   try { s = { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode */ }
   if (!(s.fighter >= 0 && s.fighter < ROSTER.length)) s.fighter = DEFAULT_FIGHTER;
   if (s.stage !== 'roof' && s.stage !== 'lake') s.stage = 'lake';
   if (s.look !== 'cel' && s.look !== 'classic') s.look = 'cel';
+  if (s.pace !== 'steady' && s.pace !== 'quick') s.pace = 'steady';
   return s;
 }
 export function saveSettings(s: Settings): void {
@@ -220,6 +221,7 @@ export class Menus {
       <div class="panel sheet opts">
         <h2>Settings</h2>
         <div class="opt"><span>Graphics</span><div class="seg" data-k="quality">${['auto', 'lite', 'medium', 'high'].map((q) => `<button data-v="${q}">${q}</button>`).join('')}</div></div>
+        <div class="opt"><span>Pace</span><div class="seg" data-k="pace"><button data-v="steady">steady</button><button data-v="quick">quick</button></div></div>
         <div class="opt"><span>Fighters</span><div class="seg" data-k="look"><button data-v="cel">painted</button><button data-v="classic">classic</button></div></div>
         <div class="opt"><span>Sound</span><div class="seg" data-k="sound"><button data-v="true">on</button><button data-v="false">off</button></div></div>
         <div class="opt"><span>Vibration</span><div class="seg" data-k="haptics"><button data-v="true">on</button><button data-v="false">off</button></div></div>

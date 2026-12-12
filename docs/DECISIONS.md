@@ -396,3 +396,12 @@ A sweep takes the feet first. The legs swing up about the hips, a little ahead o
 
 ### D64. Two-handed blows, throws with beats, a floor that answers
 A move with `both` brings the free fist in beside the striking one from early in the wind-up (Roy's Thunderclap is a double-fisted hammer). A throw now has beats across the sim's 40 held frames: grip, a dip, a hoist that lifts them off their feet with their legs kicking, then a pivot through the hips that slings them out where the sim's launch takes over. When a knocked-down body lands, a flat ring of its own light runs across the floor, with a camera thump.
+
+### D62. A steadier pace, by default
+After playing it live Roy found it too fast to engage: either in contact or not. The sim keeps its 60 frames a second of game time; Settings → Pace feeds it, and the bodies, effects and camera with it, at a share of real time: steady (0.82, the default) or quick (1, the old speed). Every frame count, every replay and every test stays as it was. In the sky, flight is slower (9 m/s at full stick, from 12), dashes shorter, and the first tap of the rush flies you in from up to 12 m instead of 30, so there's a middle distance to fly round them, throw Light and choose when to go in. The bots stay even (Vela 53% at level 3, 47% at 5, over 30 matches each).
+
+### D63. Less clipping in the air, and a camera that keeps them in view
+The sky keeps the two chests 1.6 m apart (from 1.35), strikes stop at the body they meet as on the ground (D60), and the over-the-shoulder camera swings wider, higher and further back up close, so your own body doesn't stand between you and them in a rush. Transitions between states (not strikes, which still land on time) blend over a quarter second instead of a sixth.
+
+### D64. The whole screen on a phone
+Fullscreen is asked for (and the screen held in landscape) as every fight starts, ground or sky, and again on any tap in a fight that finds it gone. iPhone Safari has no fullscreen for a page, so the game ships an install manifest (fullscreen, landscape, icons) and the title tells iPhone players, three times at most, to add it to the home screen and play from there.

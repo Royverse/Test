@@ -69,10 +69,10 @@ describe('skybreak: the sim', () => {
     for (const k of ['hit', 'block', 'tumble', 'chase', 'vanish', 'shot', 'beamFire', 'crash', 'recover', 'ko', 'matchEnd']) expect(kinds, k).toContain(k);
   });
 
-  it('a tap flies in from 20 m and lands the rush; five taps string, the fifth knocks them off', () => {
+  it('a tap flies in from 11 m and lands the rush; five taps string, the fifth knocks them off', () => {
     const m = fight();
     const [a, b] = m.f;
-    b.x = a.x + 20; b.y = a.y; b.z = a.z;
+    b.x = a.x + 11; b.y = a.y; b.z = a.z;
     let hits = 0;
     const evs = run(m, 160, (i) => inp({ strike: i % 6 === 0 ? tap : 0 }));
     for (const e of evs) { if (e.t === 'tumble') break; if (e.t === 'hit' && e.a === 0) hits++; }
@@ -87,8 +87,10 @@ describe('skybreak: the sim', () => {
     b.x = a.x + 2; b.y = a.y + 12; b.z = a.z; a.y += 12;
     const evs = run(m, 240, (i) => inp({ strike: i === 0 ? swipe(SK.HORIZ) : i > 30 && i % 4 === 0 ? tap : 0 }));
     expect(evs.some((e) => e.t === 'tumble' && e.p === 1)).toBe(true);
-    const chases = evs.filter((e) => e.t === 'chase');
-    expect(chases.length).toBe(2);
+    // two chases in the combo (taps after it ends may start a fresh one, which can chase again)
+    const chases = evs.filter((e) => e.t === 'chase') as { n: number }[];
+    expect(chases.slice(0, 2).map((e) => e.n)).toEqual([1, 2]);
+    expect(chases.every((e) => e.n <= 2)).toBe(true);
     expect(evs.filter((e) => e.t === 'hit' && e.a === 0).length).toBeGreaterThanOrEqual(3);
   });
 
