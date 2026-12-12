@@ -382,6 +382,8 @@ if (which === 'stats') {
 if (which === 'pops') {
   const joints = ['root', 'chest', 'head', 'wrist.L', 'wrist.R', 'elbow.L', 'elbow.R', 'ankle.L', 'ankle.R', 'knee.L', 'knee.R', 'shoulder.L', 'shoulder.R'];
   const tally = new Map<string, { n: number; worst: number }>();
+  const byPhase = new Map<string, number>();
+  const slide = new Map<string, { n: number; sum: number; over: number }>();
   let frames = 0, total = 0;
   const limit = Number(process.env.POP ?? 0.035); // metres per frame per frame (126 m/s² at 60 fps)
   for (const [chars, seed] of [[[0, 1], 3], [[1, 0], 7], [[0, 0], 11], [[1, 1], 13]] as [[number, number], number][]) {
@@ -392,6 +394,10 @@ if (which === 'pops') {
     const cam = new THREE.PerspectiveCamera();
     const hist: THREE.Vector3[][][] = [[], []];
     const states: string[][] = [[], []];
+    const phases: string[][] = [[], []];
+    const mirrors: number[][] = [[], []];
+    const fpos: THREE.Vector3[][][] = [[], []];
+    const planted: boolean[][][] = [[], []];
     for (let i = 0; i < 60 * 45; i++) {
       for (let k = 0; k < 2; k++) views[k].beforeStep(m.f[k]);
       step(m, bots[0].think(m), bots[1].think(m));
@@ -400,29 +406,69 @@ if (which === 'pops') {
       FighterView.separate(views[0], views[1], m, 1 / 60);
       for (let k = 0; k < 2; k++) {
         const v = views[k];
+        v.root.updateMatrixWorld(true);
         hist[k].push(joints.map((j) => v.rig.P[j].clone().applyMatrix4(v.body.matrixWorld)));
         const f = m.f[k];
+        mirrors[k].push(f.facing);
         states[k].push(`${f.st}${m.hitstop > 0 ? 'h' : ''}${f.st === 9 ? ':' + f.move + '@' + f.moveF : ''}`);
+        // which part of a strike: its wind-up (anticipation), the drive (the last of the startup through the active
+        // frames and the snap at contact: the jerks a strike is meant to have), or the recovery
+        let ph = 'x';
+        if (f.st === ST.ATTACK && f.move >= 0) {
+          const mv = ROSTER[f.char].moves[f.move];
+          ph = f.moveF < mv.startup * 0.55 ? 'wind' : f.moveF <= mv.startup + mv.active + 3 ? 'drive' : 'recover';
+        }
+        phases[k].push(ph);
+        // a planted foot: on the floor, not stepping, the fighter standing (not flying, lying, thrown or kicking with it)
+        const sk = v.anim.out.strike;
+        const grounded = f.py < 0.01 && ![ST.JUMP, ST.AIR, ST.KNOCKDOWN, ST.KO, ST.GETUP, ST.THROW, ST.GRABBED, ST.CRUMPLE, ST.FLASH].includes(f.st as never);
+        if (process.env.DBG && f.st === Number(process.env.DBG) && k === Number(process.env.DBGK ?? 0) && i > 300 && i < 900) {
+          const fw = v.anim.feet[0].pos, dw = v.rig.P['ankle.L'].clone().applyMatrix4(v.body.matrixWorld);
+          console.log(i, ROSTER[chars[k]].id, 'foot', fw.x.toFixed(3), fw.z.toFixed(3), 't', v.anim.feet[0].t.toFixed(2), 'drawn', dw.x.toFixed(3), dw.y.toFixed(3), dw.z.toFixed(3), 'root', v.root.position.x.toFixed(3), v.root.position.z.toFixed(3), 'sep', (v as unknown as { sep: number }).sep.toFixed(3));
+        }
+        fpos[k].push(v.anim.feet.map((ft) => ft.pos.clone()));
+        planted[k].push([0, 1].map((i) => grounded && v.anim.feet[i].plant === 1 && v.anim.feet[i].t >= 1 && sk.limb !== (i ? 'footR' : 'footL') && !sk.clip));
       }
       m.f[0].hp = Math.max(m.f[0].hp, 300); m.f[1].hp = Math.max(m.f[1].hp, 300);
     }
     for (let k = 0; k < 2; k++) for (let t = 2; t < hist[k].length; t++) {
+      // a cross-up mirrors the whole model in a frame (the sides swap): not a joint's motion
+      if (mirrors[k][t] !== mirrors[k][t - 1] || mirrors[k][t - 1] !== mirrors[k][t - 2]) continue;
+      // foot slide: a planted foot's drawn ankle, horizontal drift this frame (frozen frames shake on purpose)
+      if (!states[k][t].includes('h') && !states[k][t - 1].includes('h')) for (let i = 0; i < 2; i++) {
+        if (!planted[k][t][i] || !planted[k][t - 1][i]) continue;
+        const a = hist[k][t][joints.indexOf(i ? 'ankle.R' : 'ankle.L')], b = hist[k][t - 1][joints.indexOf(i ? 'ankle.R' : 'ankle.L')];
+        if (a.y > 0.16 || b.y > 0.16) continue;
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (d > 0.6) continue;
+        const sk = `${process.env.SLIDECHAR ? ROSTER[chars[k]].id + " " : ""}${states[k][t].replace(/[:h].*/, "")}`;
+        const e = slide.get(sk) ?? { n: 0, sum: 0, over: 0 };
+        e.n++; e.sum += d; if (d > 0.003) e.over++;
+        if (process.env.BIGSLIDE && d > 0.1) for (let q = t - 8; q <= t; q++) { const aa = hist[k][q][joints.indexOf(i ? 'ankle.R' : 'ankle.L')]; console.log(`    q${q} ${states[k][q]} pl ${planted[k][q][i]} ft ${fpos[k][q][i].x.toFixed(3)},${fpos[k][q][i].z.toFixed(3)} drawn ${aa.x.toFixed(3)},${aa.y.toFixed(3)},${aa.z.toFixed(3)} mir ${mirrors[k][q]}`); }
+        if (process.env.BIGSLIDE && d > 0.01) console.log(`  slide ${(d * 1000).toFixed(0)}mm ${ROSTER[chars[k]].id} ${i ? 'R' : 'L'} ${states[k][t - 3]} ${states[k][t - 2]} ${states[k][t - 1]} ${states[k][t]} t${t} ft ${fpos[k][t][i].x.toFixed(3)},${fpos[k][t][i].z.toFixed(3)} was ${fpos[k][t - 1][i].x.toFixed(3)},${fpos[k][t - 1][i].z.toFixed(3)} drawn ${a.x.toFixed(3)},${a.z.toFixed(3)} was ${b.x.toFixed(3)},${b.z.toFixed(3)}`);
+        slide.set(sk, e);
+      }
       if (states[k][t].includes('h') || states[k][t - 1].includes('h') || states[k][t].startsWith('21')) continue;
       frames++;
+      const changed = states[k][t].replace(/[:h].*/, '') !== states[k][t - 1].replace(/[:h].*/, '') || states[k][t - 1].replace(/[:h].*/, '') !== states[k][t - 2].replace(/[:h].*/, '');
+      const ph = changed ? 'trans' : phases[k][t];
       joints.forEach((j, ji) => {
         const a = hist[k][t][ji], b = hist[k][t - 1][ji], c = hist[k][t - 2][ji];
         if (a.distanceTo(b) > 0.6) return; // a teleport
         const acc = new THREE.Vector3().copy(a).sub(b).sub(b).add(c).length();
         total++;
         if (acc < limit) return;
-        if (process.env.WHY && j === 'elbow.R' && acc > 0.4) {
+        if (process.env.WHY && j === (process.env.WHYJ ?? 'elbow.R') && states[k][t].includes(process.env.WHY) && ROSTER[chars[k]].id === (process.env.WHYC ?? 'vela')) {
           const d = (jj: string, tt: number) => hist[k][tt][joints.indexOf(jj)];
           const mv = (jj: string) => `${jj} ${d(jj, t).clone().sub(d(jj, t - 1)).length().toFixed(3)}/${d(jj, t - 1).clone().sub(d(jj, t - 2)).length().toFixed(3)}`;
-          console.log(`  why ${ROSTER[chars[k]].id} t${t} ${states[k][t - 2]} ${states[k][t - 1]} ${states[k][t]}: ${mv('elbow.R')} ${mv('wrist.R')} ${mv('shoulder.R')} ${mv('chest')} ${mv('root')} armlen ${d('wrist.R', t).distanceTo(d('shoulder.R', t)).toFixed(3)}`);
+          const sd = j.endsWith('L') ? 'L' : 'R';
+          console.log(`  why ${ROSTER[chars[k]].id} t${t} ${states[k][t - 2]} ${states[k][t - 1]} ${states[k][t]}: acc ${acc.toFixed(3)} ${mv('elbow.' + sd)} ${mv('wrist.' + sd)} ${mv('shoulder.' + sd)} ${mv('chest')} ${mv('root')} armlen ${d('wrist.' + sd, t).distanceTo(d('shoulder.' + sd, t)).toFixed(3)}`);
         }
         const detail = process.env.DETAIL && j === process.env.DETAIL;
         const key = detail ? `${ROSTER[chars[k]].id} ${j} ${states[k][t]}` : `${ROSTER[chars[k]].id} ${j.padEnd(8)} ${states[k][t - 1].replace(/:.*/, '')}→${states[k][t].replace(/:.*/, '')}`;
         if (process.env.DETAIL && !detail) return;
+        byPhase.set(ph, (byPhase.get(ph) ?? 0) + 1);
+        if (process.env.PHASE && ph !== process.env.PHASE) return;
         const e = tally.get(key) ?? { n: 0, worst: 0 };
         e.n++; e.worst = Math.max(e.worst, acc);
         tally.set(key, e);
@@ -432,6 +478,15 @@ if (which === 'pops') {
   const rows = [...tally.entries()].sort((a, b) => b[1].n - a[1].n);
   let pops = 0; for (const [, e] of rows) pops += e.n;
   console.log(`pops: ${pops} jerks over ${limit} m/frame² in ${frames} body-frames (${(pops / frames * 100).toFixed(2)}% of frames have one)`);
+  // the drive of a strike (its last wind-up frames, the active frames, the contact) is meant to snap; everything
+  // else (wind-ups, recoveries, changes of state, standing, walking) should be smooth
+  const drive = byPhase.get('drive') ?? 0;
+  console.log(`  by phase: ${[...byPhase.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+  console.log(`  unwanted (all but a strike's drive): ${pops - drive} (${((pops - drive) / frames * 100).toFixed(2)}% of frames); intended snaps: ${drive}`);
+  let sn = 0, ss = 0, so = 0;
+  for (const [, e] of slide) { sn += e.n; ss += e.sum; so += e.over; }
+  console.log(`foot slide: planted feet drift ${(ss / Math.max(1, sn) * 1000).toFixed(2)} mm/frame on average over ${sn} planted foot-frames; ${(so / Math.max(1, sn) * 100).toFixed(2)}% of them move over 3 mm`);
+  for (const [k, e] of [...slide.entries()].sort((a, b) => b[1].sum - a[1].sum).slice(0, 8)) console.log(`  st${k.padEnd(3)} ${String(e.n).padStart(6)} frames  mean ${(e.sum / e.n * 1000).toFixed(2)} mm  >3mm ${(e.over / e.n * 100).toFixed(1)}%`);
   for (const [k, e] of rows.slice(0, Number(process.env.TOP ?? 30))) console.log(`  ${String(e.n).padStart(4)}  worst ${e.worst.toFixed(3)}  ${k}`);
 }
 
