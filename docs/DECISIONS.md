@@ -354,3 +354,21 @@ Every hit has a transient, a body, a saturated sub and a tail, sent to a short r
 
 ### D50. Smoother bodies, finer edges
 On medium and high devices, each fighter's skinned body gets one level of Phong-tessellated subdivision at load. Silhouettes round off while every original vertex, including all of Roy's face, stays where it was. Multisampling (4×) is on for every tier except software renderers, and the lite tier's pixel ratio cap rises to 1.5.
+
+### D51. The painted-cel look
+Fighters are lit the way Arc System Works makes 3D read as drawn (Motomura, GDC 2015): one key light per fighter fixed to the camera, a hard terminator, the shade colour a cool tint of the albedo, a warm band where skin is lit through, a crisp highlight on glossy parts and a hard back rim. The face's threshold is biased toward the light and softened, so a shadow never cuts it in half (Arc hand-edits face normals for the same reason; we can't, so we bias). An inverted hull draws the ink line: the same skinned body pushed out by a constant number of pixels and drawn from behind, coloured from the body's own atlas at about a fifth, so lines on skin are brown and on denim navy. It changes how light lands on Roy's model, not the model: his face, atlas and rig are untouched. A share of the stage's own light still lands on top, so flashes and lamps read. One uniform blends it in, so the setting (*painted / classic*) switches live. Vela keeps her glass and gains the rim and the line. The lines stay out of the planar reflections.
+
+### D52. SKYBREAK is its own sim
+The sky's fight (src/sky/sim.ts) is a second deterministic sim, not flags on the ground's. The ground sim is a line fight: one axis, heights by band, frame data computed against a plane. Flight changes every rule (range, facing, what a guard means, where a body can be), so bending match.ts to fit would have put 1,000 lines of tested ground fight at risk for every sky rule. They share the input encoding (the same swipes), the bots' shape and the hashing discipline.
+
+### D53. One animator, a stand-in, and a holder
+The sky doesn't get a second animator. Each frame the sky fighter is translated into a stand-in ground fighter that the animator already understands (a rush hit plays a jab and its string's links, a smash a heavy straight, a tumble a launch, a vanish a Flashstep, Roy's beam STORMBOW's draw), with the sky's frames mapped phase to phase onto the ground move's so contact lines up. The animator's new `sky` flag keeps the feet hanging in every state. The whole body then sits in a holder that the sky places and turns: at the chest, facing them, leaning into flight, banking round a strafe, tumbling head over heels. Poses the ground never needed go over the top through a pose hook: the flying fist, the charge, the blasts, Vela's beam and the Burst. Every strike, mocap clip, hit reaction, tell and colour carries over for free.
+
+### D54. In the air the left thumb is a stick
+On the ground the left thumb is a trackpad (you move at the thumb's speed, and stop when it stops). In the air that fails: flight should hold its speed while the thumb holds still. So in SKYBREAK the thumb is a stick from wherever it lands: across strafes round them, up and down climbs. Held inside a small still zone it guards, which keeps the ground's rule (thumb down and still is guard). Flicks keep their meaning by direction: up dashes in, down backs off, sideways dashes that way, and two flicks down vanish (the ground's two flicks back for a Fade).
+
+### D55. Light is three cells in the sky too
+The sky could have had a bigger meter, but the HUD, the coach marks and the player's habits all read three cells. Blasts cost a quarter cell, the special one, Burst two, the beam all three. Charging gathers Light in the open at a risk.
+
+### D56. Checked without a browser
+The machine this was built on couldn't run a browser. So: every custom shader is assembled the way three.js assembles it (a WebGL 2 context mocked far enough for the renderer to build programs) and compiled by glslangValidator (`npm run shaders`); and whole bot matches run through the real models (textures stripped), views, animator, arena, camera and mode on the same mock (`npm run sky:smoke`), failing on any exception or NaN. Both are in the gates. Neither shows what a frame looks like.

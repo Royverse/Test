@@ -73,6 +73,7 @@ const sky = new SkyMode({
   results: () => { results++; }, haptic: () => {},
 });
 sky.resize(844, 390);
+await sky.warm(new THREE.PerspectiveCamera());
 
 const finite = (v: THREE.Vector3) => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 let frames = 0, hits = 0, beams = 0, chases = 0, maxCalls = 0, maxTris = 0;

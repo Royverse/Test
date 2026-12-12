@@ -236,3 +236,19 @@ Roy: the fighting itself needed the work. His fighter's arms vanished on a low s
 - **Powers.** The Spark gets swirling plasma, arcs and a spiral tail. Roy's Arc Bolt forks. Burst has its own gather, rings and flare.
 - **Sound.** Every hit is built from four layers (transient, body, saturated sub, tail), with a room and a hall, a warm master and a limiter. The glassy highs are gone.
 - **Models.** Phong-tessellated subdivision of both bodies on capable devices, and 4× MSAA on every real GPU.
+
+## 2026-12-12: SKYBREAK, and a painted look
+
+Roy wanted the fighters to have more life and dimension, in an art style that doesn't try to be true to life, and a whole new way to play: fully 3D, flying, with burst attacks, blastaways, special moves with their own animations and beam supers, still on the swipe. The design and the research are in [SKYBREAK.md](SKYBREAK.md); the decisions are D51–D56.
+
+**The look (D51).** Painted cel: one key light per fighter fixed to the camera, hard shadows tinted cool, a warm band where skin is lit through, a crisp highlight, a hard rim, and ink lines coloured from the body's own texture. Faces are biased toward the light. Roy's model, face and atlas are unchanged; the change is in how light lands on them. *Settings → Fighters: painted / classic* switches it live.
+
+**SKYBREAK (D52–D55).** A new mode from the title screen.
+- Locked-on flight over **Azure Reach** (Shallows opened out, with spires you can crash into and islands adrift).
+- The **rush** flies you in from 30 m; five taps string; any swipe finishes with a smash: **Blastaway**, **Skyward**, **Meteor Drop**, **Guard Crusher**, **Sky Throw**. Tap as they fly to **chase** (twice a combo).
+- **Crashes** into spires and the water; **Perfect Guard**; **Afterimage** vanishes; **Burst** out of a combo or as a charge.
+- Light: homing **blasts**, Vela's **Comet Dive** and Roy's **Grid Cage**, and the beams, **Dawnline** and **Stormbow Volley**, with their own charge poses and camera. Two beams that meet **clash**: tap fast.
+- An over-the-shoulder camera with intro, beam, clash and KO shots; a lock-on reticle and an off-screen arrow.
+- Bots at five levels; Vela and Roy within 45–55% of each other at levels 3–5.
+
+**Checked without a browser (D56).** `npm run shaders` compiles every custom shader as three.js builds it; `npm run sky:smoke` drives whole bot matches through the real models and the mode on a mocked WebGL context. 171 tests pass. Nobody has seen a frame yet: the next step is a phone.

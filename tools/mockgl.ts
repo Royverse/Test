@@ -25,7 +25,8 @@ export function mockGL(sources: { type: 'vert' | 'frag'; src: string }[]): WebGL
     createShader: (t) => { const s = {}; shaders.set(s, { type: t === VERT ? 'vert' : 'frag', src: '' }); return s; },
     shaderSource: (s, src) => { const r = shaders.get(s as object); if (r) { r.src = src as string; sources.push(r); } },
     getShaderParameter: () => true,
-    getProgramParameter: (_p, k) => (names.get(k as number) === 'LINK_STATUS' ? true : 0),
+    // linked, and done (37297: KHR_parallel_shader_compile's COMPLETION_STATUS_KHR, which three hard-codes)
+    getProgramParameter: (_p, k) => (k === 37297 || names.get(k as number) === 'LINK_STATUS' ? true : 0),
     getProgramInfoLog: () => '',
     getShaderInfoLog: () => '',
     getShaderSource: (s) => shaders.get(s as object)?.src ?? '',

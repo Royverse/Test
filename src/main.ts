@@ -313,6 +313,11 @@ async function load(): Promise<void> {
     haptic: (ms) => touch.haptic(ms),
   });
   skyMode.resize(innerWidth, innerHeight);
+  menus.setLoading(0.97, 'Opening the sky…');
+  await breathe();
+  for (const row of allViews) for (const v of row) v.root.visible = true;
+  await skyMode.warm(cam.cam);
+  useFighters([0, 1]);
   attract();
   menus.doneLoading();
   menus.showTitle();

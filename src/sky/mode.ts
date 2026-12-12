@@ -86,6 +86,23 @@ export class SkyMode {
     this.buildUI();
   }
 
+  /** at load: build the arena hidden and compile its shaders, and the fighters' under its haze, so the first flight
+   *  doesn't stall on the GPU */
+  async warm(cam: THREE.Camera): Promise<void> {
+    this.ensureArena();
+    const d = this.d, fog = d.scene.fog;
+    this.arena!.group.visible = true;
+    this.skyfx.group.visible = true;
+    this.skyfx.group.traverse((o) => { o.userData.slWas = o.visible; o.visible = true; });
+    d.scene.fog = new THREE.FogExp2(this.arena!.haze, 0.0068);
+    try { await d.renderer.compileAsync(d.scene, cam); } catch { /* compiled on first use instead */ }
+    d.scene.fog = fog;
+    this.skyfx.group.traverse((o) => { o.visible = o.userData.slWas !== false; });
+    this.skyfx.hideAll();
+    this.arena!.group.visible = false;
+    this.skyfx.group.visible = false;
+  }
+
   start(chars: [number, number], level: number, training = false): void {
     this.ensureArena();
     if (this.active) this.stopBodies();
