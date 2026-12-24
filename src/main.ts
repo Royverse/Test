@@ -1207,6 +1207,17 @@ let qualityNotch = 0;
 let cpuMs = 0;
 
 let manual = false; // debug: frames are drawn only when __sl.tick() asks (pose reviews, frame by frame)
+let gapTick = 0;
+/** the open space on the title between the logo's column and the menu, as fractions of the screen's width */
+function measureTitleGap(): void {
+  const l = menus.title.querySelector('.title-left')?.getBoundingClientRect();
+  const r = menus.title.querySelector('.title-menu')?.getBoundingClientRect();
+  const logo = menus.title.querySelector('.title-left .logo')?.getBoundingClientRect();
+  const top = Math.min(logo?.top ?? innerHeight, r?.top ?? innerHeight) / innerHeight;
+  if (!l || !r || !l.width || !r.width || r.left <= l.right) { cam.titleGap = { center: 0.5, width: 1, top }; return; }
+  const W = innerWidth;
+  cam.titleGap = { center: (l.right + r.left) / 2 / W, width: (r.left - l.right) / W, top };
+}
 let rotateLive = false; // the upright-phone card lets the title's sparring show through
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -1217,6 +1228,7 @@ function frame(now: number): void {
   const live = mode === 'title';
   if (live !== rotateLive) { rotateLive = live; menus.rotate.classList.toggle('live', live); }
   touch.keyHints = hud.device === 'keys';
+  if (live && ++gapTick % 30 === 1) measureTitleGap();
   draw(now, dt);
   if (FIXED) return;
   // the frame's own cost (our code and the draw calls' submission; the GPU's share shows in the gap between frames)

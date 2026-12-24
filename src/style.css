@@ -253,6 +253,12 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .rot-ask { display: flex; align-items: center; gap: 16px; margin-top: 1.5vh; padding: 12px 18px; border: 1px solid rgba(255,255,255,.16); background: rgba(6,7,13,.55); }
 .rot-ask p { margin: 0; font-size: 12px; text-align: left; max-width: 17ch; line-height: 1.4; }
 .rot-ask .phone { flex: none; width: 18px; height: 31px; border-width: 2px; border-radius: 4px; }
+/* an upright screen that still plays (a Fold open): the logo and menu sit along the foot, the sparring pair above them */
+@media (orientation: portrait) and (min-aspect-ratio: 3/4) {
+  .title { align-items: flex-end; background: linear-gradient(0deg, rgba(4,5,12,.82) 0%, rgba(4,5,12,.5) 40%, rgba(4,5,12,0) 62%); }
+  .title-left { justify-content: flex-end; }
+  .title .logo { font-size: clamp(44px, 11vw, 110px); }
+}
 /* only a narrow upright screen is turned away: an unfolded phone (a Galaxy Z Fold open is about 4:5) plays as it is */
 @media (orientation: portrait) and (pointer: coarse) and (max-aspect-ratio: 3/4) {
   .rotate { display: flex; }
