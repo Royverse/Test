@@ -728,6 +728,8 @@ function readPad(): PadState | null {
 
 touch.onEvents = (evs) => { for (const e of evs) playerInput.push(e); };
 touch.onFirstTouch = () => { audio.unlock(); hud.device = 'touch'; };
+// a desktop with no touch screen starts on the keys: its hints and coach marks name keys, not thumbs
+if (typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches && !(navigator.maxTouchPoints > 0)) hud.device = 'keys';
 
 addEventListener('keydown', (e) => {
   audio.unlock();
@@ -740,6 +742,7 @@ addEventListener('keydown', (e) => {
   if (!keyboard.handles(e.code)) return;
   e.preventDefault();
   hud.device = 'keys';
+  if (!e.repeat) touch.keyUsed();
   for (const ev of keyboard.keydown(e.code, e.timeStamp, e.repeat)) playerInput.push(ev);
 });
 addEventListener('keyup', (e) => {
@@ -1204,12 +1207,16 @@ let qualityNotch = 0;
 let cpuMs = 0;
 
 let manual = false; // debug: frames are drawn only when __sl.tick() asks (pose reviews, frame by frame)
+let rotateLive = false; // the upright-phone card lets the title's sparring show through
 function frame(now: number): void {
   requestAnimationFrame(frame);
   if (manual) return;
   if (!FIXED && !pacer.shouldDraw(now)) return;
   const t0 = performance.now();
   const dt = FIXED ? 1 / 60 : pacer.frame(now);
+  const live = mode === 'title';
+  if (live !== rotateLive) { rotateLive = live; menus.rotate.classList.toggle('live', live); }
+  touch.keyHints = hud.device === 'keys';
   draw(now, dt);
   if (FIXED) return;
   // the frame's own cost (our code and the draw calls' submission; the GPU's share shows in the gap between frames)
