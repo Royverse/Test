@@ -293,3 +293,13 @@ Not seen on a phone.
 ## 2026-12-12, night: The team pass
 
 Seven parts researched and rebuilt side by side, then merged (D69 to D76): planted feet and cleaner motion, readable hits with a calmer camera and a KO beat, walking with weight and slips that circle, a cleaner cel look with less pinching, SKYBREAK with weight and a camera that doesn't whip, a friendlier phone layout with a first-steps drill, and smooth frame pacing with no mid-fight shader hitches. 216 tests, 45 shader stages, sky smoke, moves and balance all pass. Not seen on a phone.
+
+## 2026-12-24: First impressions, seen in a browser
+
+Looked at in Chromium (SwiftShader) at a phone held both ways, a Galaxy Z Fold closed and open, and a desktop.
+- **A phone held upright** showed a black screen with "turn your phone sideways". Now the title's sparring match plays on behind the logo and a small card that asks for the phone sideways.
+- **A Fold open** (about 4:5) was turned away too. Only a narrow upright screen (3:4 or narrower) is now; on the Fold open the logo and menu sit along the foot, the pair above them.
+- **The title's pair** is drawn in the open space between the logo's column and the menu (a view offset measured from the page), so neither stands behind the buttons.
+- **A desktop** started on thumb hints. With no touch screen it now starts on the keys: the hints and coach marks name keys.
+- **Shallows' dawn** reaches further round the sun: apricot toward it, blue away, instead of an even pale blue.
+- The milestone footer on the title is gone.

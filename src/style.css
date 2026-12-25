@@ -247,7 +247,25 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 1px; 
 .rotate { position: absolute; inset: 0; z-index: 9; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: var(--bg); text-align: center; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; }
 .rotate .phone { width: 44px; height: 76px; border: 3px solid #fff; border-radius: 9px; animation: turn 2s ease-in-out infinite; box-shadow: 0 0 20px rgba(160,130,255,.6); }
 @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) and (pointer: coarse) { .rotate { display: flex; } }
+.rot-card { display: flex; flex-direction: column; align-items: center; gap: 2.2vh; }
+.rot-card .logo { font-size: clamp(40px, 15vw, 72px); text-transform: none; letter-spacing: .02em; }
+.rot-card .tag { margin: 0; font-weight: 500; font-size: 12px; letter-spacing: .3em; color: rgba(226,220,246,.8); }
+.rot-ask { display: flex; align-items: center; gap: 16px; margin-top: 1.5vh; padding: 12px 18px; border: 1px solid rgba(255,255,255,.16); background: rgba(6,7,13,.55); }
+.rot-ask p { margin: 0; font-size: 12px; text-align: left; max-width: 17ch; line-height: 1.4; }
+.rot-ask .phone { flex: none; width: 18px; height: 31px; border-width: 2px; border-radius: 4px; }
+/* an upright screen that still plays (a Fold open): the logo and menu sit along the foot, the sparring pair above them */
+@media (orientation: portrait) and (min-aspect-ratio: 3/4) {
+  .title { align-items: flex-end; background: linear-gradient(0deg, rgba(4,5,12,.82) 0%, rgba(4,5,12,.5) 40%, rgba(4,5,12,0) 62%); }
+  .title-left { justify-content: flex-end; }
+  .title .logo { font-size: clamp(44px, 11vw, 110px); }
+}
+/* only a narrow upright screen is turned away: an unfolded phone (a Galaxy Z Fold open is about 4:5) plays as it is */
+@media (orientation: portrait) and (pointer: coarse) and (max-aspect-ratio: 3/4) {
+  .rotate { display: flex; }
+  /* at the title, the sparring match shows through: the fight above, the card on a soft dark rise at the foot */
+  .rotate.live { justify-content: flex-end; padding-bottom: calc(7vh + env(safe-area-inset-bottom, 0px)); background: linear-gradient(0deg, rgba(6,7,13,.94) 0%, rgba(6,7,13,.7) 30%, rgba(6,7,13,0) 52%); }
+  .title.on, .hud { visibility: hidden; }
+}
 .perf { position: absolute; left: 8px; bottom: 6px; z-index: 10; margin: 0; font: 11px/1.3 ui-monospace, monospace; color: #9f9; text-shadow: 0 1px 2px #000; pointer-events: none; white-space: pre; }
 @media (max-height: 420px) { .how-grid { gap: 1.2vh 3vw; } .sheet h2 { margin-bottom: 1.6vh; font-size: 7vh; } }
 @media (prefers-reduced-motion: reduce) { .hud-ann.in, .hud-combo.in, .hud-callout.in { animation-duration: .01s; } }

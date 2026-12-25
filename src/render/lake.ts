@@ -30,16 +30,17 @@ const SKY = /* glsl */ `
   uniform vec3 uSunDir; uniform float uTime; uniform float uGlow;
   vec3 horizonCol(vec3 d){
     float sd = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSunDir.x, 0.0, uSunDir.z))), 0.0);
-    return mix(vec3(0.20, 0.44, 0.66), vec3(0.72, 0.56, 0.44), pow(sd, 4.0) * 0.4);
+    // blue round the lake, warming to apricot toward the sun: dawn reaches a long way round a low sun
+    return mix(vec3(0.20, 0.42, 0.66), vec3(0.98, 0.58, 0.38), pow(sd, 2.2) * 0.72);
   }
   vec3 skyCol(vec3 d){
     float h = d.y;
     float sd = max(dot(d, uSunDir), 0.0);
     vec3 hor = horizonCol(d);
-    vec3 zen = vec3(0.015, 0.15, 0.46);
+    vec3 zen = vec3(0.012, 0.11, 0.40);
     vec3 c = mix(hor, zen, pow(clamp(h, 0.0, 1.0), 0.45));
     // the dawn: a warm glow low round the sun, the disc itself
-    c += vec3(0.8, 0.5, 0.32) * pow(sd, 8.0) * 0.35 * exp(-max(h, 0.0) * 3.0);
+    c += vec3(0.95, 0.52, 0.30) * pow(sd, 6.0) * 0.5 * exp(-max(h, 0.0) * 3.0);
     c += vec3(1.0, 0.88, 0.74) * (smoothstep(0.9997, 0.99985, sd) * 1.6 + pow(sd, 120.0) * 0.12);
     // high thin cloud, lit from below on the sun's side
     if (h > 0.0) {
