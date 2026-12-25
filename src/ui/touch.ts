@@ -82,11 +82,6 @@ export class TouchControls {
   hints = 1;
   /** SKYBREAK: the left thumb is a stick, so its hint (and its overlay) says so */
   skyHints = false;
-  /** playing on a keyboard (a desktop, or keys pressed): the hints name the keys instead of the thumbs */
-  keyHints = false;
-  private keyUses = 0;
-  /** a key pressed in a fight: after a few dozen the key hints have done their job */
-  keyUsed(): void { if (++this.keyUses > 40) this.hints = Math.max(0, this.hints - 0.02); }
   /** the stick's reach (SKYBREAK), CSS px */
   stickR = 52;
   private uses = 0;
@@ -280,30 +275,15 @@ export class TouchControls {
     g.save();
     g.scale(d, d);
     const w = innerWidth, hh = innerHeight;
-    const sx = w * this.split;
-    const base = hh - Math.max(22, this.inset.b + 16);
-    if (this.keyHints) {
-      // keys: one quiet line under each half of the fight, nothing drawn across the screen
-      if (this.hints > 0) {
-        g.font = '600 12px "Chakra Petch", system-ui, sans-serif';
-        g.textAlign = 'center';
-        g.fillStyle = `rgba(230,236,255,${0.6 * this.hints})`;
-        const [l, r] = this.skyHints
-          ? ['A D  ROUND THEM  ·  W S  UP / DOWN  ·  SHIFT  GUARD', 'SPACE  RUSH  ·  J I K U L  SMASH  ·  G  BLAST']
-          : ['A D  MOVE  ·  W  JUMP  ·  S  CROUCH  ·  TAP TWICE TO DASH', 'SPACE  JAB  ·  J I K U L  STRIKE  ·  HOLD FOR HEAVY'];
-        g.fillText(l, w * 0.27, base);
-        g.fillText(r, w * 0.73, base);
-      }
-      g.restore();
-      return;
-    }
     // the seam between the zones: barely there, brighter while the hints are on
+    const sx = w * this.split;
     const grad = g.createLinearGradient(0, hh * 0.25, 0, hh);
     grad.addColorStop(0, 'rgba(255,255,255,0)');
     grad.addColorStop(1, `rgba(255,255,255,${0.05 + this.hints * 0.08})`);
     g.fillStyle = grad;
     g.fillRect(sx - 0.5, hh * 0.25, 1, hh * 0.75);
     // the hints keep clear of the home bar and the notch (the safe area), and the edges where the system takes swipes
+    const base = hh - Math.max(22, this.inset.b + 16);
     const L = Math.max(this.inset.l, 0), R = w - Math.max(this.inset.r, 0);
     if (this.hints > 0 && !this.skyHints) {
       g.font = '600 12px "Chakra Petch", system-ui, sans-serif';

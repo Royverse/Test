@@ -144,6 +144,7 @@ export class Menus {
             <button class="btn small" data-a="opts">SETTINGS</button>
           </div>
         </nav>
+        <div class="foot">M2 · reads, trials and the Climb</div>
       </div>`);
     this.how = el(`
       <div class="panel sheet how">
@@ -255,9 +256,7 @@ export class Menus {
     this.trialsEl = el(`<div class="panel sheet tall trials"><h2>Trials</h2>
         <div class="pick" role="radiogroup" aria-label="Fighter">${ROSTER.map((d, i) => `<button data-f="${i}" role="radio" style="--fc:rgb(${d.hue.map((c) => Math.round(Math.min(1, c * 1.1 + 0.15) * 255)).join(',')})"><b>${d.name}</b></button>`).join('')}</div>
         <div class="trial-list"></div><button class="btn small close" data-a="close">BACK</button></div>`);
-    // held upright on a phone: the title's sparring match plays on behind, and a card at the foot asks for the phone sideways
-    this.rotate = el(`<div class="rotate"><div class="rot-card"><div class="logo"><span>STRIKE</span><span>LIGHT</span></div>
-        <p class="tag">Your thumb draws the strike.</p><div class="rot-ask"><div class="phone"></div><p>Turn your phone sideways to fight</p></div></div></div>`);
+    this.rotate = el(`<div class="rotate"><div class="phone"></div><p>Turn your phone sideways to fight</p></div>`);
     if (!this.loading.isConnected) parent.append(this.loading);
     parent.append(this.title, this.how, this.opts, this.pause, this.results, this.profileEl, this.trialsEl, this.rotate);
 
