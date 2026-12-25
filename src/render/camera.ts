@@ -63,8 +63,6 @@ export class FightCam {
     // portrait or narrow screens: widen so both fighters still fit
     this.baseFov = a >= 1.6 ? 38 : a >= 1.2 ? 44 : 56;
     this.cam.updateProjectionMatrix();
-    // a view offset is kept in the aspect's own units: lay it again for the new one
-    const ox = this.offsetX, oy = this.offsetY; this.offsetX = this.offsetY = 0; this.cam.clearViewOffset(); this.setOffset(ox, oy);
   }
 
   /** with the system's reduced-motion setting on, shake and punch-ins run at 40% (WCAG 2.3.3; the ui research) */
@@ -137,28 +135,8 @@ export class FightCam {
     return { dx: best.dx, dz: best.dz, d: Math.max(2.3, best.d) };
   }
 
-  /** the title: where across the screen (0..1) the open space between the logo and the menu is centred, and how wide
-   *  it is; the sparring pair is drawn there (a view offset), pulled back when the space is narrow */
-  titleGap = { center: 0.5, width: 1, top: 1 };
-  private offsetX = 0;
-  private offsetY = 0;
-  private setOffset(fx: number, fy = this.offsetY): void {
-    if (Math.abs(fx - this.offsetX) < 1e-4 && Math.abs(fy - this.offsetY) < 1e-4) return;
-    this.offsetX = fx; this.offsetY = fy;
-    const w = 1000 * this.cam.aspect, h = 1000;
-    if (Math.abs(fx) < 1e-4 && Math.abs(fy) < 1e-4) this.cam.clearViewOffset();
-    else this.cam.setViewOffset(w, h, fx * w, fy * h, w, h);
-  }
-
   update(dt: number, m: Match | null, fighters: { x: number; y: number; z: number }[], koAt: THREE.Vector3 | null): void {
     this.t += dt;
-    // the title's pair sits in the gap between logo and menu (landscape only); everywhere else the view is centred
-    // on an upright screen that plays (3:4 and wider), the pair stands in the open space above the menu instead
-    const title = this.mode === 'title', a = this.cam.aspect;
-    const wantX = title && a >= 1.2 ? 0.5 - this.titleGap.center : 0;
-    const wantY = title && a < 1.2 && a >= 0.75 ? Math.max(0, 0.5 - this.titleGap.top * 0.6) : 0;
-    const k = Math.min(1, dt * (title ? 3 : 12));
-    this.setOffset(this.offsetX + (wantX - this.offsetX) * k, this.offsetY + (wantY - this.offsetY) * k);
     let fovK = 1;
     if (this.mode === 'pinned') return; // debug: the camera stays where it was put (pose reviews)
     const P = new THREE.Vector3(), L = new THREE.Vector3();
@@ -167,8 +145,7 @@ export class FightCam {
       // a slow drift round the fight, low over the wet floor, a little off to one side so the title has room
       const a = this.t * 0.06 + 0.6;
       const c = fighters.length === 2 ? new THREE.Vector3((fighters[0].x + fighters[1].x) / 2, 0, (fighters[0].z + fighters[1].z) / 2) : new THREE.Vector3();
-      const narrow = this.cam.aspect >= 1.2 ? Math.min(1.3, Math.max(1, 0.4 / Math.max(0.1, this.titleGap.width))) : 1;
-      const r = (4.6 + Math.sin(this.t * 0.13) * 0.4) * narrow;
+      const r = 4.6 + Math.sin(this.t * 0.13) * 0.4;
       L.set(c.x, 1.0, c.z);
       P.set(c.x + Math.sin(a) * r, 1.15 + Math.sin(this.t * 0.21) * 0.2, c.z + Math.cos(a) * r);
       smoothT = 0.7;
